@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "source": {
+    "title": "Aerodynamics of a Spinning Table Tennis Ball ~Lift Crisis~",
+    "authors": "Sakai, Miyazaki, Komatsu, Takahashi, Himeno",
+    "year": 2016,
+    "doi": "10.1299/jsmemecj.2016.j2340102",
+    "url": "https://www.jstage.jst.go.jp/article/jsmemecj/2016/0/2016_J2340102/_pdf/-char/en",
+    "accessed": "2026-11-29",
+    "pdf_sha256": "e50cc1df5e88a703e19bb0105d0626037787df675448cbb7bd1fd24a5100e2af",
+    "location": "PDF page 4, Tables 1–2, Present study rows only",
+    "extraction": "Manually transcribed numeric table text using bundled ClawPDF; no plot digitization",
+    "ball": "Nittaku Premium 3-Star",
+    "reported_mass_kg": 0.00274,
+    "notes": [
+      "Backspin experiment; ball marked for spin measurement, not a perception benchmark.",
+      "Reported uncertainty is sample standard deviation, not a confidence interval or coefficient-fit error.",
+      "Two camera views are not asserted to be independent experimental datasets.",
+      "Negative mean lift near crisis is within reported scatter; authors do not establish a negative-Magnus regime.",
+      "PDF diameter exponent appears erroneous; do not use it without corroboration.",
+      "Sparse anchors are not a continuous Reynolds/spin coefficient surface."
+    ]
+  },
+  "rows": [
+    {
+      "id": "t1_re40000_sp1",
+      "table": 1,
+      "view": "front",
+      "reynolds": 40000,
+      "spin_parameter": 1,
+      "samples": 24,
+      "cd": 0.419,
+      "cd_sd": 0.009,
+      "cl": 0.322,
+      "cl_sd": 0.01
+    },
+    {
+      "id": "t1_re90000_sp05",
+      "table": 1,
+      "view": "front",
+      "reynolds": 90000,
+      "spin_parameter": 0.5,
+      "samples": 31,
+      "cd": 0.324,
+      "cd_sd": 0.012,
+      "cl": -0.005,
+      "cl_sd": 0.018
+    },
+    {
+      "id": "t2_re40000_sp0_front",
+      "table": 2,
+      "view": "front",
+      "reynolds": 40000,
+      "spin_parameter": 0,
+      "samples": 33,
+      "cd": 0.421,
+      "cd_sd": 0.008,
+      "cl": null,
+      "cl_sd": null
+    },
+    {
+      "id": "t2_re40000_sp0_side",
+      "table": 2,
+      "view": "side",
+      "reynolds": 40000,
+      "spin_parameter": 0,
+      "samples": 30,
+      "cd": 0.421,
+      "cd_sd": 0.018,
+      "cl": null,
+      "cl_sd": null
+    },
+    {
+      "id": "t2_re90000_sp048_front",
+      "table": 2,
+      "view": "front",
+      "reynolds": 90000,
+      "spin_parameter": 0.48,
+      "samples": 29,
+      "cd": 0.354,
+      "cd_sd": 0.017,
+      "cl": null,
+      "cl_sd": null
+    },
+    {
+      "id": "t2_re90000_sp048_side",
+      "table": 2,
+      "view": "side",
+      "reynolds": 90000,
+      "spin_parameter": 0.48,
+      "samples": 50,
+      "cd": 0.358,
+      "cd_sd": 0.016,
+      "cl": null,
+      "cl_sd": null
+    }
+  ]
+}

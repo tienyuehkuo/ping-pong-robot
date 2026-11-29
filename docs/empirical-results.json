@@ -1,0 +1,577 @@
+{
+  "dataset_url": "https://raw.githubusercontent.com/cogsys-tuebingen/spindoe/ebc8a9eac32e42cdbe2978767ef0134d67dfc123/data/trajectories/trajectories.zip",
+  "archive_sha256": "c2a5e0597117c5af59d0e56a95aa3e35f541ad255b3e2687d92dc3e0c5fb5474",
+  "index_records": 232,
+  "accepted_records": 194,
+  "excluded_records": [
+    {
+      "id": 1,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 7,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 19,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 24,
+      "reason": "spin_outside_declared_1000_rad_s"
+    },
+    {
+      "id": 26,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 27,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 28,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 30,
+      "reason": "spin_outside_declared_1000_rad_s"
+    },
+    {
+      "id": 40,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 49,
+      "reason": "spin_outside_declared_1000_rad_s"
+    },
+    {
+      "id": 56,
+      "reason": "nonmonotonic_timestamps"
+    },
+    {
+      "id": 67,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 74,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 95,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 104,
+      "reason": "spin_outside_declared_1000_rad_s"
+    },
+    {
+      "id": 109,
+      "reason": "nonmonotonic_timestamps"
+    },
+    {
+      "id": 124,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 130,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 134,
+      "reason": "spin_outside_declared_1000_rad_s"
+    },
+    {
+      "id": 135,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 141,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 145,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 154,
+      "reason": "spin_outside_declared_1000_rad_s"
+    },
+    {
+      "id": 155,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 167,
+      "reason": "nonmonotonic_timestamps"
+    },
+    {
+      "id": 181,
+      "reason": "spin_outside_declared_1000_rad_s"
+    },
+    {
+      "id": 185,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 217,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 220,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 225,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 226,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 231,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 237,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 240,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 254,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 269,
+      "reason": "insufficient_precontact_records"
+    },
+    {
+      "id": 282,
+      "reason": "nonmonotonic_timestamps"
+    },
+    {
+      "id": 294,
+      "reason": "insufficient_precontact_records"
+    }
+  ],
+  "protocol": {
+    "split": "integer trajectory ID mod5:0=test,1=validation,other=train",
+    "initial_state": "quadratic fit to first5 positions ONLY; measured spin label unchanged",
+    "horizon": "next up to100ms after prefix; at least5 future points",
+    "precontact_cutoff": "stop before first measured z<=0.04m; table top z=0",
+    "exclusions": "fixed pre-fit range/format checks; no residual-based rejection",
+    "prediction": "offline RK4 max1ms; NOT MuJoCo contact or camera validation"
+  },
+  "fitted_model": {
+    "profile": "conti2026v2",
+    "boundary_policy": "strict",
+    "air_density": 1.225,
+    "drag_scale": 1.08125018927828,
+    "magnus_scale": 0.5375564942751312,
+    "spin_decay_per_second": 0.0
+  },
+  "fit": {
+    "train_trajectory_ids": [
+      2,
+      3,
+      4,
+      9,
+      12,
+      13,
+      18,
+      22,
+      23,
+      29,
+      32,
+      33,
+      34,
+      37,
+      42,
+      43,
+      44,
+      47,
+      48,
+      53,
+      54,
+      57,
+      59,
+      62,
+      63,
+      68,
+      69,
+      72,
+      73,
+      78,
+      79,
+      82,
+      84,
+      89,
+      92,
+      93,
+      94,
+      97,
+      98,
+      99,
+      103,
+      107,
+      108,
+      112,
+      117,
+      118,
+      119,
+      122,
+      127,
+      128,
+      137,
+      138,
+      139,
+      143,
+      144,
+      147,
+      148,
+      149,
+      153,
+      157,
+      158,
+      159,
+      162,
+      163,
+      164,
+      168,
+      172,
+      173,
+      174,
+      177,
+      179,
+      182,
+      184,
+      187,
+      188,
+      189,
+      193,
+      194,
+      197,
+      199,
+      202,
+      203,
+      207,
+      208,
+      209,
+      212,
+      213,
+      219,
+      224,
+      227,
+      228,
+      229,
+      232,
+      233,
+      234,
+      238,
+      239,
+      242,
+      244,
+      247,
+      249,
+      252,
+      253,
+      257,
+      258,
+      259,
+      263,
+      267,
+      268,
+      272,
+      273,
+      274,
+      277,
+      278,
+      279,
+      283,
+      284,
+      287,
+      292,
+      293
+    ],
+    "local_windows": 3126,
+    "rank": 2,
+    "condition_number": 2.309184091588367,
+    "acceleration_rmse_m_s2": 16.054129893675753,
+    "method": "unweighted least-squares on 7-frame quadratic local acceleration, train only",
+    "interpretation": "dataset-specific effective scales; not material-only coefficients"
+  },
+  "split_metrics": {
+    "train": {
+      "eligible_trajectories": 120,
+      "common_success_trajectories": 120,
+      "common_ids": [
+        2,
+        3,
+        4,
+        9,
+        12,
+        13,
+        18,
+        22,
+        23,
+        29,
+        32,
+        33,
+        34,
+        37,
+        42,
+        43,
+        44,
+        47,
+        48,
+        53,
+        54,
+        57,
+        59,
+        62,
+        63,
+        68,
+        69,
+        72,
+        73,
+        78,
+        79,
+        82,
+        84,
+        89,
+        92,
+        93,
+        94,
+        97,
+        98,
+        99,
+        103,
+        107,
+        108,
+        112,
+        117,
+        118,
+        119,
+        122,
+        127,
+        128,
+        137,
+        138,
+        139,
+        143,
+        144,
+        147,
+        148,
+        149,
+        153,
+        157,
+        158,
+        159,
+        162,
+        163,
+        164,
+        168,
+        172,
+        173,
+        174,
+        177,
+        179,
+        182,
+        184,
+        187,
+        188,
+        189,
+        193,
+        194,
+        197,
+        199,
+        202,
+        203,
+        207,
+        208,
+        209,
+        212,
+        213,
+        219,
+        224,
+        227,
+        228,
+        229,
+        232,
+        233,
+        234,
+        238,
+        239,
+        242,
+        244,
+        247,
+        249,
+        252,
+        253,
+        257,
+        258,
+        259,
+        263,
+        267,
+        268,
+        272,
+        273,
+        274,
+        277,
+        278,
+        279,
+        283,
+        284,
+        287,
+        292,
+        293
+      ],
+      "models": {
+        "baseline": {
+          "failures": 0,
+          "paired_median_rmse_m": 0.027387535248795204,
+          "paired_mean_rmse_m": 0.0398189912666104
+        },
+        "published": {
+          "failures": 0,
+          "paired_median_rmse_m": 0.02572479269967777,
+          "paired_mean_rmse_m": 0.03877176765122313
+        },
+        "calibrated": {
+          "failures": 0,
+          "paired_median_rmse_m": 0.024908502380325832,
+          "paired_mean_rmse_m": 0.038007430471981164
+        }
+      }
+    },
+    "validation": {
+      "eligible_trajectories": 37,
+      "common_success_trajectories": 37,
+      "common_ids": [
+        6,
+        11,
+        21,
+        36,
+        41,
+        46,
+        66,
+        71,
+        76,
+        81,
+        86,
+        96,
+        106,
+        111,
+        126,
+        136,
+        156,
+        161,
+        166,
+        171,
+        186,
+        191,
+        201,
+        211,
+        216,
+        221,
+        236,
+        241,
+        246,
+        251,
+        256,
+        266,
+        271,
+        276,
+        281,
+        286,
+        291
+      ],
+      "models": {
+        "baseline": {
+          "failures": 0,
+          "paired_median_rmse_m": 0.03349871430368108,
+          "paired_mean_rmse_m": 0.0413745480992517
+        },
+        "published": {
+          "failures": 0,
+          "paired_median_rmse_m": 0.03391106155227932,
+          "paired_mean_rmse_m": 0.040340528219332344
+        },
+        "calibrated": {
+          "failures": 0,
+          "paired_median_rmse_m": 0.030954031711251353,
+          "paired_mean_rmse_m": 0.0393368757887909
+        }
+      }
+    },
+    "test": {
+      "eligible_trajectories": 37,
+      "common_success_trajectories": 36,
+      "common_ids": [
+        0,
+        5,
+        10,
+        15,
+        25,
+        35,
+        45,
+        50,
+        55,
+        70,
+        75,
+        80,
+        85,
+        90,
+        100,
+        105,
+        110,
+        115,
+        120,
+        125,
+        150,
+        160,
+        170,
+        175,
+        180,
+        190,
+        195,
+        230,
+        235,
+        245,
+        250,
+        255,
+        265,
+        275,
+        285,
+        290
+      ],
+      "models": {
+        "baseline": {
+          "failures": 0,
+          "paired_median_rmse_m": 0.023735462491892352,
+          "paired_mean_rmse_m": 0.03466217480570111
+        },
+        "published": {
+          "failures": 1,
+          "paired_median_rmse_m": 0.023748322184450846,
+          "paired_mean_rmse_m": 0.03401960805220219
+        },
+        "calibrated": {
+          "failures": 1,
+          "paired_median_rmse_m": 0.02353328788519482,
+          "paired_mean_rmse_m": 0.03373927294599582
+        }
+      }
+    }
+  },
+  "chosen_by_validation_only": "calibrated",
+  "caveats": [
+    "Released spins are estimates, not exact ground truth.",
+    "Unknown source ball differences and measurement error can affect transfer.",
+    "High-spin records exceeding1000rad/s explicitly excluded, not rescaled.",
+    "No claims about racket/table collisions, long horizons, or final robot performance."
+  ]
+}

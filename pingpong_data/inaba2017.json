@@ -1,0 +1,43 @@
+{
+  "source": {
+    "title": "Effect of Changing Table Tennis Ball Material from Celluloid to Plastic on the Post-Collision Ball Trajectory",
+    "doi": "10.1515/hukin-2017-0004",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5304273/",
+    "accessed": "2026-11-29",
+    "location": "Figure1a/b; checked original labeled regression lines",
+    "status": "Peer-reviewed experiment; figure/prose material assignments conflict; figure selected explicitly",
+    "ball": "Seamed Nittaku 3-star Premium, five balls per material",
+    "scope": "Incoming backspin; exact table surface not identified in inspected methods",
+    "raw_measurements_obtained": false
+  },
+  "input_units": "SI in code; original figure uses km/h, multiply speed by3.6 before regression",
+  "normal_speed_kmh": [
+    8,
+    38
+  ],
+  "contact_slip_kmh": [
+    20,
+    160
+  ],
+  "fits": {
+    "plastic": {
+      "e_intercept": 1.0002,
+      "e_slope_per_kmh": -0.0058,
+      "mu_intercept": 0.2526,
+      "mu_slope_per_kmh": 0.0011
+    },
+    "celluloid": {
+      "e_intercept": 1.0418,
+      "e_slope_per_kmh": -0.0096,
+      "mu_intercept": 0.1635,
+      "mu_slope_per_kmh": 0.0017
+    }
+  },
+  "notes": [
+    "Fit ranges approximate plotted support; joint state coverage is not a full rectangle.",
+    "No fit confidence intervals retrieved.",
+    "Friction is effective impact friction inferred from velocity change.",
+    "Normal/tangential spin transfer in code uses a thin-shell impulse model; it is not independently measured in this dataset.",
+    "Do not use these ball-table fits as racket-rubber coefficients."
+  ]
+}
