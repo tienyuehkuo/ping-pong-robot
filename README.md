@@ -1,1 +1,53 @@
-# ping-pong-robot
+# Ping-Pong Robot
+
+**Can two robot arms learn enough about a moving ball from ordinary camera images to keep a game of table tennis going?** This project aims to build the software that makes that possible, and demonstrate it entirely in simulation.
+
+Imagine a virtual table with a robot on each side. Each holds a racket and has one camera. A ball comes toward the first robot. The robot must work out where the ball is going, choose a return, and move its racket into the right place at the right time. The second robot must then do the same. The final demonstration is a continuous rally between these two robots, running in real time on CPU-only hardware.
+
+This is **not a scripted animation**. A successful return must come from camera observations, predictions, and commands to a physically limited arm. The long-term motivation is to make the controller useful on a real robot; no physical robot is available for this project.
+
+## What the robot needs to figure out
+
+A ball’s **state** means its position, velocity, and spin. Velocity includes direction as well as speed; spin includes the axis and rate of rotation. These matter because gravity, air resistance, spin, and collisions all affect where the ball goes.
+
+Consider one return. We want the ball to land near a chosen point on the opponent’s side, traveling with a desired velocity and spin just before it touches the table. To do that, the robot must solve several different problems:
+
+1. **See the incoming ball.** A camera gives images, not exact 3D coordinates. Several images and a physical model help estimate the ball’s current state.
+2. **Predict its path.** From that estimate, calculate where and when the ball could be intercepted.
+3. **Work backward from the desired return.** Find an outgoing velocity and spin that would carry the ball toward the requested landing state.
+4. **Work out the hit.** Given the incoming ball, determine how the racket should be oriented and moving at contact to produce that outgoing state.
+5. **Execute the hit.** Find joint motions that bring the racket there in time without demanding impossible speed or force from the arm.
+6. **Observe again.** New images may reveal a prediction error, so the robot updates its estimate and plan while there is still time.
+
+These calculations depend on one another. A good launch prediction is useless if the arm cannot execute the required hit. A perfectly moving arm still misses if the ball estimate arrives too late.
+
+## Prediction versus inverse search
+
+A **forward predictor** answers: “If the ball starts here with this velocity and spin, what happens next?”
+
+An **inverse search** answers: “What starting velocity and spin would produce the outcome we want?” It can try candidate starting states, use the forward predictor to evaluate them, and improve the candidates until it finds a satisfactory shot or runs out of its allotted time.
+
+We use the same idea for racket contact: predict what a proposed hit would do, then search for a hit that produces the desired return. A small neural network might later suggest useful starting guesses, but it would accelerate the search rather than replace verification of the result.
+
+## Two systems, not one omniscient robot
+
+The **world simulator** acts as the virtual physical world: it moves the ball and arms, handles collisions, and produces camera images.
+
+The **controller** acts as the robot’s mind: it receives those images and information about its own joints, estimates what is happening, and issues movement commands. It must not secretly read the simulator’s exact ball state. We may use that exact state in development tests to isolate failures, but not as the final robot’s perception.
+
+## What we are committing to—and what is still unknown
+
+The goal is two robots rallying, with each return attempting a randomly requested target state. Competition and choosing deliberately difficult shots come later. The target must obey table-tennis rules and may not be physically achievable; the software needs to distinguish a successful shot from merely the best candidate it found.
+
+The stated development horizon is three weeks. Other constraints are CPU-only computation, a Dockerized desktop environment, one ordinary RGB camera per robot, and no specially marked ball. The intended compute ceiling is smartphone-class, but a concrete reference machine and camera specification have not yet been selected. This combination is ambitious; feasibility is not established.
+
+Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not required. Future connection to ROS 2—a robotics messaging and integration framework—should remain possible, but building a ROS 2 adapter is not part of the current demonstration.
+
+## How to read the rest
+
+- [Design and requirements](docs/requirements.md) explains each component, why it exists, its inputs and outputs, and the limits of the proposed approach.
+- [Engineering plan](docs/engineering-plan.md) explains what must work before we build on it, how to test each step, and what evidence counts as progress.
+
+## Repository status
+
+This repository currently contains the design and plan, not a working simulator. No implementation results, passed milestones, or performance claims are being made. Earlier exploratory code was set aside; it remains recoverable in Git history. These documents describe the project owner’s intent as of 2026-11-29, not an independently confirmed course grading rubric.
