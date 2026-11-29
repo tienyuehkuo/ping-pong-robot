@@ -1,0 +1,8 @@
+{
+  "profile": "conti2026v2",
+  "boundary_policy": "strict",
+  "air_density": 1.225,
+  "drag_scale": 1.08125018927828,
+  "magnus_scale": 0.5375564942751312,
+  "spin_decay_per_second": 0.0
+}

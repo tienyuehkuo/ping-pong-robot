@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ping-pong-playground"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["mujoco==3.3.7", "numpy>=2,<3", "pillow>=11,<14"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9"]
+
+[tool.setuptools]
+py-modules = ["playground", "ball_physics", "physics_audit", "literature_models", "empirical_calibration", "contact_models", "demo_server"]
+packages = ["pingpong_data"]
+
+[tool.setuptools.package-data]
+pingpong_data = ["*.json"]

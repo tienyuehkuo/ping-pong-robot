@@ -45,9 +45,10 @@ Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not r
 
 ## How to read the rest
 
+- [Dockerized demo](docs/demo.md) — run a live browser-based simulation of random ball launches and table bounces in Docker.
 - [Design and requirements](docs/requirements.md) explains each component, why it exists, its inputs and outputs, and the limits of the proposed approach.
 - [Engineering plan](docs/engineering-plan.md) explains what must work before we build on it, how to test each step, and what evidence counts as progress.
 
 ## Repository status
 
-This repository currently contains the design and plan, not a working simulator. No implementation results, passed milestones, or performance claims are being made. Earlier exploratory code was set aside; it remains recoverable in Git history. These documents describe the project owner’s intent as of 2026-11-29, not an independently confirmed course grading rubric.
+This repository contains the design and plan plus an initial [MuJoCo playground](docs/playground.md). 63 tests pass locally, covering analytical flight cases, source-backed coefficient reproduction, train/test leakage checks, empirical table-contact targets, isolated racket contacts, fast table collisions, and both rendered RGB camera projections. See [ball physics and verification](docs/ball-physics.md) for the provisional baseline and [literature-backed calibration](docs/literature-calibration.md) for selectable empirical models and a held-out real-trajectory evaluation. The calibrated flight candidate shows only a small test improvement, not universal realism; racket spin-contact calibration remains unresolved. CPU-only OSMesa rendering works; the accuracy-first physics configuration remains below real-time throughput. The Docker recipe remains unverified because the development host lacks Docker. No engineering milestone or final real-time performance claim is being made. Earlier exploratory code was set aside; it remains recoverable in Git history. These documents describe the project owner’s intent as of 2026-11-29, not an independently confirmed course grading rubric.
