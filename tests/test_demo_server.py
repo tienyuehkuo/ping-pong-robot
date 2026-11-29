@@ -6,7 +6,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from demo_server import DemoStreamState, RandomBallLauncherDemo, make_handler
+from ping_pong_sim.demo_server import DemoStreamState, RandomBallLauncherDemo, make_handler
 
 
 def test_random_launches_vary_and_bounce_on_table():

@@ -1,9 +1,9 @@
 import math
 import numpy as np
 import pytest
-from ball_physics import RADIUS
-from literature_models import PublishedAerodynamics, UnsupportedRegime, source_profile
-from playground import World
+from ping_pong_sim.ball_physics import RADIUS
+from ping_pong_sim.literature_models import PublishedAerodynamics, UnsupportedRegime, source_profile
+from ping_pong_sim.playground import World
 
 
 def test_exact_drag_nodes():

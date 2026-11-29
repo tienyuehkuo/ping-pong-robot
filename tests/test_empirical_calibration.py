@@ -1,8 +1,8 @@
 from dataclasses import replace
 import numpy as np
 import pytest
-from empirical_calibration import split_name,prepare_trajectory,predict,fit_scales,load_dataset
-from literature_models import PublishedAerodynamics
+from ping_pong_sim.empirical_calibration import split_name,prepare_trajectory,predict,fit_scales,load_dataset
+from ping_pong_sim.literature_models import PublishedAerodynamics
 
 
 def sample(identifier=2):

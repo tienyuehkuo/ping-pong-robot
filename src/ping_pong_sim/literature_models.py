@@ -5,12 +5,12 @@ from importlib.resources import files
 import json
 import math
 import numpy as np
-from ball_physics import RADIUS, INERTIA
+from ping_pong_sim.ball_physics import RADIUS, INERTIA
 
 
 @lru_cache(maxsize=1)
 def source_profile():
-    return json.loads(files('pingpong_data').joinpath('conti2026.json').read_text())
+    return json.loads(files('ping_pong_sim.data').joinpath('conti2026.json').read_text())
 
 
 class UnsupportedRegime(ValueError):

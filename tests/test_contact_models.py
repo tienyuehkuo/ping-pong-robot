@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
-from ball_physics import MASS,INERTIA,TIMESTEP
-from contact_models import InabaTableContact,RubberNormalRestitution
-from literature_models import UnsupportedRegime
-from playground import World
+from ping_pong_sim.ball_physics import MASS,INERTIA,TIMESTEP
+from ping_pong_sim.contact_models import InabaTableContact,RubberNormalRestitution
+from ping_pong_sim.literature_models import UnsupportedRegime
+from ping_pong_sim.playground import World
 import mujoco
 
 

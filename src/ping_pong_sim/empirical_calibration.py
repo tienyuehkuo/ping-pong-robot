@@ -13,8 +13,8 @@ import json
 from pathlib import Path
 import zipfile
 import numpy as np
-from ball_physics import Aerodynamics, MASS, RADIUS
-from literature_models import PublishedAerodynamics, UnsupportedRegime
+from ping_pong_sim.ball_physics import Aerodynamics, MASS, RADIUS
+from ping_pong_sim.literature_models import PublishedAerodynamics, UnsupportedRegime
 
 DATA_SHA256 = 'c2a5e0597117c5af59d0e56a95aa3e35f541ad255b3e2687d92dc3e0c5fb5474'
 DATA_URL = 'https://raw.githubusercontent.com/cogsys-tuebingen/spindoe/ebc8a9eac32e42cdbe2978767ef0134d67dfc123/data/trajectories/trajectories.zip'
@@ -122,7 +122,7 @@ def fit_scales(trajectories):
 
 def derivative(state, model):
     force, torque = model.wrench(state[3:6],state[6:9])
-    from ball_physics import INERTIA
+    from ping_pong_sim.ball_physics import INERTIA
     return np.r_[state[3:6],force/MASS+[0,0,-9.81],torque/INERTIA]
 
 

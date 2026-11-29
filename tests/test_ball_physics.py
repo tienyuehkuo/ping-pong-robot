@@ -2,9 +2,9 @@ import math
 import mujoco
 import numpy as np
 import pytest
-from ball_physics import Aerodynamics, MASS, INERTIA, RADIUS, TIMESTEP
-from playground import World
-from physics_audit import drop, racket_impact
+from ping_pong_sim.ball_physics import Aerodynamics, MASS, INERTIA, RADIUS, TIMESTEP
+from ping_pong_sim.playground import World
+from ping_pong_sim.physics_audit import drop, racket_impact
 
 
 def flight(aero, dt, velocity=(10, 0, 0), spin=(0, 0, 0), duration=.1, quaternion=(1, 0, 0, 0)):
