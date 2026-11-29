@@ -4,8 +4,8 @@ from importlib.resources import files
 import json
 import math
 import numpy as np
-from ball_physics import RADIUS, MASS, INERTIA
-from literature_models import UnsupportedRegime
+from ping_pong_sim.ball_physics import RADIUS, MASS, INERTIA
+from ping_pong_sim.literature_models import UnsupportedRegime
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ class InabaTableContact:
         un=-v[2]
         slip=v.copy();slip[2]=0;slip+=np.cross(w,[0,0,-RADIUS])
         cp=float(np.linalg.norm(slip))
-        d=json.loads(files('pingpong_data').joinpath('inaba2017.json').read_text())
+        d=json.loads(files('ping_pong_sim.data').joinpath('inaba2017.json').read_text())
         if not 8 <= 3.6*un <= 38 or not 20 <= 3.6*cp <= 160:
             raise UnsupportedRegime('Outside plotted normal/slip speed support; no silent extrapolation')
         fit=d['fits'][self.material]

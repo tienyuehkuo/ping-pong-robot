@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 import mujoco
 import numpy as np
-from playground import World
-from ball_physics import Aerodynamics, CONTACT_SOLREF, CONTACT_SOLIMP, INERTIA, MASS, TIMESTEP
+from ping_pong_sim.playground import World
+from ping_pong_sim.ball_physics import Aerodynamics, CONTACT_SOLREF, CONTACT_SOLIMP, INERTIA, MASS, TIMESTEP
 
 
 def drop(height=.3, dt=TIMESTEP):
@@ -98,7 +98,13 @@ def racket_impact(speed=5., racket_speed=0., tangential_speed=0., friction=.3, d
 
 
 if __name__ == '__main__':
-    sources = ['playground.py', 'ball_physics.py', 'physics_audit.py', 'test_playground.py', 'test_ball_physics.py']
+    sources = [
+        'src/ping_pong_sim/playground.py',
+        'src/ping_pong_sim/ball_physics.py',
+        'src/ping_pong_sim/physics_audit.py',
+        'tests/test_playground.py',
+        'tests/test_ball_physics.py',
+    ]
     source_hashes = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in sources}
     results = [drop(h, dt) for h in [.1, .3, .6] for dt in [TIMESTEP*4, TIMESTEP*2, TIMESTEP, TIMESTEP/2, TIMESTEP/4]]
     out = Path('results/physics-audit'); out.mkdir(parents=True, exist_ok=True)

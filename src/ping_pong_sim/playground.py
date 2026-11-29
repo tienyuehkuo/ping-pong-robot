@@ -10,9 +10,9 @@ import mujoco
 import numpy as np
 from dataclasses import asdict
 from collections import Counter
-from literature_models import PublishedAerodynamics
-from contact_models import InabaTableContact
-from ball_physics import Aerodynamics, CONTACT_SOLREF, CONTACT_SOLIMP, INERTIA, TIMESTEP
+from ping_pong_sim.literature_models import PublishedAerodynamics
+from ping_pong_sim.contact_models import InabaTableContact
+from ping_pong_sim.ball_physics import Aerodynamics, CONTACT_SOLREF, CONTACT_SOLIMP, INERTIA, TIMESTEP
 
 
 def scene():
@@ -249,7 +249,7 @@ def run(args):
     print(json.dumps(summary, indent=2))
 
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--seconds', type=float, default=2)
@@ -266,3 +266,7 @@ if __name__ == '__main__':
     parser.add_argument('--no-aero', action='store_true', help='Gravity-only verification mode')
     parser.add_argument('--output', default='results/run')
     run(parser.parse_args())
+
+
+if __name__ == '__main__':
+    main()

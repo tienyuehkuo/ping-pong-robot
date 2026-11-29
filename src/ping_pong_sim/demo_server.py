@@ -17,7 +17,7 @@ import mujoco
 import numpy as np
 from PIL import Image
 
-from playground import World
+from ping_pong_sim.playground import World
 
 DEMO_TIMESTEP = 0.00025
 DEMO_SOLREF = (-1e6, -100.0)

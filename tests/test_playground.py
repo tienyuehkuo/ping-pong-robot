@@ -2,7 +2,7 @@ import os
 import pytest
 import mujoco
 import numpy as np
-from playground import World, detect
+from ping_pong_sim.playground import World, detect
 
 
 def test_repeatable_reset():

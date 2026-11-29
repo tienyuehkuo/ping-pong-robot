@@ -35,10 +35,10 @@ docker run --rm -p 8080:8080 ping-pong-demo --camera side_view --seed 42
 The original `playground.py` CLI is still in the image:
 
 ```sh
-docker run --rm --entrypoint python -v "$PWD/results:/app/results" ping-pong-demo playground.py --render --output /app/results/run
+docker run --rm --entrypoint ping-pong-playground -v "$PWD/results:/app/results" ping-pong-demo --render --output /app/results/run
 ```
 
 ## Notes & limitations
 
 - Uses a **4 kHz** demo timestep (`0.25 ms`) with `solref=(-1e6, -100)` so live CPU rendering stays responsive. This is a visual demo mode, not the 64 kHz offline physics-audit baseline in `ball_physics.py`.
-- The `Dockerfile` recipe has not been built on the development container (which lacks Docker), though `demo_server.py` and its HTTP/OSMesa rendering path pass local tests (`test_demo_server.py`).
+- The `Dockerfile` recipe has not been built on the development container (which lacks Docker), though `ping_pong_sim.demo_server` and its HTTP/OSMesa rendering path pass local tests (`tests/test_demo_server.py`).
