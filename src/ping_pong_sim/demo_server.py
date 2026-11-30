@@ -62,14 +62,29 @@ HTML_PAGE = """<!doctype html>
     <button id="cam-left_rgb" onclick="ctl('camera', 'left_rgb')">Left Robot</button>
     <button id="cam-right_rgb" onclick="ctl('camera', 'right_rgb')">Right Robot</button>
   </div>
+  <div id="objectiveControls" class="controls" style="display:none">
+    <button onclick="ctl('replay')">Replay solution</button>
+    <span>Same target, different scales:</span>
+    <button onclick="ctl('preset','balanced')">Balanced</button>
+    <button onclick="ctl('preset','position_first')">Position first</button>
+    <button onclick="ctl('preset','velocity_first')">Velocity first</button>
+    <button onclick="ctl('preset','spin_first')">Spin first</button>
+    <button onclick="ctl('preset','time_first')">Time first</button>
+  </div>
   <div id="inverseMetrics" class="sub"></div>
+  <div id="objectiveTable" style="max-width:96vw;overflow:auto;display:none">
+    <p>All values are at the chosen arrival instant. Angle errors/scales are in degrees; direction values are unit vectors. Scales are preferences, not success tolerances.</p>
+    <table style="border-collapse:collapse;font-size:0.8rem;text-align:right"><thead><tr>
+      <th>Objective</th><th>Target</th><th>Scale</th><th>Predicted</th><th>MuJoCo actual</th><th>Actual error</th><th>Error / scale</th>
+    </tr></thead><tbody id="objectiveRows"></tbody></table>
+  </div>
   <div class="stats">
     <div class="card"><div class="label">Ball #</div><div class="val" id="ball">-</div></div>
     <div class="card"><div class="label">Table Bounces</div><div class="val" id="bounces">0</div></div>
     <div class="card"><div class="label">Launch Speed</div><div class="val" id="speed">-</div></div>
     <div class="card"><div class="label">Launch Spin</div><div class="val" id="spin">-</div></div>
     <div class="card"><div class="label">Net Contact</div><div class="val" id="net">No</div></div>
-    <div class="card"><div class="label">Render FPS</div><div class="val" id="fps">-</div></div>
+    <div class="card"><div class="label" id="fpsLabel">Render FPS</div><div class="val" id="fps">-</div></div>
   </div>
 <script>
 async function ctl(action, value) {
@@ -82,9 +97,23 @@ async function poll() {
     if (s.mode === 'inverse') {
       document.querySelector('h1').textContent = 'Inverse Shot Search - MuJoCo Replay';
       document.title = 'Inverse Shot Replay';
-      document.querySelector('.sub').textContent = 'Green: airborne target | Cyan: launch | Orange: ball/trail | Pink: actual arrival';
-      const error = s.actual_position_error_m === null ? 'pending' : (1000*s.actual_position_error_m).toFixed(2) + ' mm';
-      document.getElementById('inverseMetrics').textContent = 'Solver: ' + s.solver_status + ' | Actual target error: ' + error + ' | Contacts before arrival: ' + (s.contacts_before_arrival.join(', ') || 'none');
+      document.querySelector('.sub').textContent = (s.search_state ? 'Buffered' : 'Live') + ' MuJoCo replay | Blue/cyan target/actual V | Pink/purple target/actual spin (frozen at arrival afterward)';
+      const error = s.actual_position_error_m == null ? 'pending' : (1000*s.actual_position_error_m).toFixed(2) + ' mm';
+      document.getElementById('fpsLabel').textContent = s.search_state ? 'Recorded clip FPS' : 'Render FPS';
+      const load = s.search_state || 'live';
+      document.getElementById('inverseMetrics').textContent = 'Displayed seed/preset: ' + (s.displayed_seed ?? s.seed ?? '-') + '/' + (s.displayed_preset ?? s.preset ?? '-') + ' | Requested: ' + (s.requested_seed ?? s.seed ?? '-') + '/' + (s.requested_preset ?? s.preset ?? '-') + ' | Search: ' + load + ' | Solver: ' + (s.solver_status || '-') + ' | Target error: ' + error + ' | Contacts: ' + ((s.contacts_before_arrival || []).join(', ') || 'none') + (s.error ? ' | ' + s.error : '');
+      document.getElementById('objectiveControls').style.display = s.objectives === 'all' || s.search_state ? 'flex' : 'none';
+      document.getElementById('objectiveTable').style.display = s.metric_rows ? 'block' : 'none';
+      const format = v => v == null ? '-' : Array.isArray(v) ? '[' + v.map(x=>Number(x).toFixed(3)).join(', ') + ']' : Number(v).toPrecision(4);
+      const body = document.getElementById('objectiveRows');
+      body.replaceChildren();
+      for (const r of s.metric_rows || []) {
+        const tr = document.createElement('tr');
+        for (const v of [r.name, format(r.target), format(r.scale)+' '+r.unit, format(r.predicted), format(r.actual), format(r.actual_error)+' '+r.unit, format(r.normalized_actual_error)]) {
+          const td = document.createElement('td'); td.textContent = v; td.style.padding = '6px'; tr.appendChild(td);
+        }
+        body.appendChild(tr);
+      }
     }
     document.getElementById('ball').textContent = s.ball_count;
     document.getElementById('bounces').textContent = s.table_bounces;
