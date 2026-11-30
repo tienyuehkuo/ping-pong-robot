@@ -5,7 +5,7 @@ Geometry is a replay filter, not a smooth obstacle-avoidance planner.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 import math
 import time
 from typing import Any
@@ -216,8 +216,173 @@ def _net_sweep_intersects(points, table, clearance):
     return bool(np.any(~outside & (np.maximum(enter,0.) <= np.minimum(leave,1.))))
 
 
+@dataclass(frozen=True)
+class FlightFrame:
+    """Canonical yaw-aligned frame for pure flight.
+
+    Origin is at launch; +x aligns with horizontal displacement so (Δx, Δy, Δz)
+    reduces to (r, 0, Δz) while keeping gravity along -z.
+    """
+
+    yaw: float = 0.0
+
+    @classmethod
+    def from_displacement(cls, displacement) -> "FlightFrame":
+        dp = _vector(displacement)
+        r = math.hypot(float(dp[0]), float(dp[1]))
+        return cls(yaw=math.atan2(float(dp[1]), float(dp[0])) if r > 1e-12 else 0.0)
+
+    def to_canonical(self, vector) -> np.ndarray:
+        v = np.asarray(vector, dtype=float)
+        if self.yaw == 0.0:
+            return v.copy()
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        return np.array([c * v[0] + s * v[1], -s * v[0] + c * v[1], v[2]], dtype=float)
+
+    def from_canonical(self, vector) -> np.ndarray:
+        v = np.asarray(vector, dtype=float)
+        if self.yaw == 0.0:
+            return v.copy()
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]], dtype=float)
+
+
+class _RotatedAerodynamics:
+    """Adapts an arbitrary aerodynamics model into a yaw-rotated canonical frame."""
+
+    def __init__(self, base: Any, frame: FlightFrame):
+        self._base = base
+        self._frame = frame
+
+    def wrench(self, velocity, spin):
+        force, torque = self._base.wrench(
+            self._frame.from_canonical(velocity),
+            self._frame.from_canonical(spin),
+        )
+        return self._frame.to_canonical(force), self._frame.to_canonical(torque)
+
+
+def _rotate_target(target: ShotTarget, frame: FlightFrame) -> ShotTarget:
+    if frame.yaw == 0.0:
+        return target
+    pos = target.position
+    vdir = target.velocity_direction
+    sdir = target.spin_direction
+    return ShotTarget(
+        position=(
+            PositionGoal(
+                [math.hypot(float(pos.value[0]), float(pos.value[1])), 0.0, float(pos.value[2])],
+                pos.scale,
+                pos.tolerance,
+            )
+            if pos is not None
+            else None
+        ),
+        speed=target.speed,
+        velocity_direction=(
+            DirectionGoal(frame.to_canonical(vdir.value), vdir.scale, vdir.tolerance)
+            if vdir is not None
+            else None
+        ),
+        spin_rate=target.spin_rate,
+        spin_direction=(
+            DirectionGoal(frame.to_canonical(sdir.value), sdir.scale, sdir.tolerance)
+            if sdir is not None
+            else None
+        ),
+        arrival_time=target.arrival_time,
+    )
+
+
+def _rotate_warm_start(warm_start: ShotCandidate | None, frame: FlightFrame) -> ShotCandidate | None:
+    if warm_start is None:
+        return None
+    launch = BallState(
+        np.zeros(3),
+        frame.to_canonical(warm_start.launch.velocity),
+        frame.to_canonical(warm_start.launch.spin),
+        warm_start.launch.time,
+    )
+    arrival = BallState(
+        frame.to_canonical(warm_start.arrival.position - warm_start.launch.position),
+        frame.to_canonical(warm_start.arrival.velocity),
+        frame.to_canonical(warm_start.arrival.spin),
+        warm_start.arrival.time,
+    )
+    return replace(warm_start, launch=launch, arrival=arrival)
+
+
+def _map_result(
+    result: SearchResult,
+    *,
+    frame: FlightFrame,
+    origin: np.ndarray,
+    target: ShotTarget,
+) -> SearchResult:
+    c = result.candidate
+    if c is None:
+        return result
+    launch = BallState(
+        origin,
+        frame.from_canonical(c.launch.velocity),
+        frame.from_canonical(c.launch.spin),
+        c.launch.time,
+    )
+    arrival = BallState(
+        origin + frame.from_canonical(c.arrival.position),
+        frame.from_canonical(c.arrival.velocity),
+        frame.from_canonical(c.arrival.spin),
+        c.arrival.time,
+    )
+    cost, errors, normalized = score_state(arrival, c.duration, target)
+    specified = [getattr(target, name).tolerance for name in errors]
+    met = all(tol is not None and abs(errors[name]) <= tol for name, tol in zip(errors, specified))
+    status = "target_met" if met else "best_effort"
+    candidate = ShotCandidate(
+        launch, arrival, c.duration, cost, errors, normalized, c.net_clearance, c.replay_error
+    )
+    return replace(result, status=status, candidate=candidate)
+
+
 class _BudgetExpired(Exception):
     pass
+
+
+def search_relative_flight(
+    target: ShotTarget,
+    *,
+    config: SearchConfig = SearchConfig(),
+    aerodynamics: Any | None = Aerodynamics(),
+    warm_start: ShotCandidate | None = None,
+) -> SearchResult:
+    """Pure-flight inverse search parameterized by relative displacement Δp.
+
+    target.position (if given) is the desired displacement from launch (origin).
+    Internally rotates around gravity (+z) so Δp = (r, 0, Δz), eliminating
+    redundant translation and yaw degrees of freedom, then maps the launch and
+    arrival states back to the caller's frame.
+    """
+    frame = (
+        FlightFrame.from_displacement(target.position.value)
+        if target.position is not None
+        else FlightFrame(0.0)
+    )
+    canon_target = _rotate_target(target, frame)
+    canon_warm = _rotate_warm_start(warm_start, frame)
+    canon_aero = (
+        aerodynamics
+        if aerodynamics is None or type(aerodynamics) is Aerodynamics or frame.yaw == 0.0
+        else _RotatedAerodynamics(aerodynamics, frame)
+    )
+    result = _search_core(
+        np.zeros(3),
+        canon_target,
+        config=config,
+        aerodynamics=canon_aero,
+        table=None,
+        warm_start=canon_warm,
+    )
+    return _map_result(result, frame=frame, origin=np.zeros(3), target=target)
 
 
 def search_shot(launch_position, target: ShotTarget, *,
@@ -225,6 +390,49 @@ def search_shot(launch_position, target: ShotTarget, *,
                 aerodynamics: Any | None = Aerodynamics(),
                 table: TableGeometry | None = None,
                 warm_start: ShotCandidate | None = None) -> SearchResult:
+    """World-frame wrapper around pure-flight search (or opt-in legacy geometry).
+
+    Pure flight is the default (table=None): shifts target.position by
+    -launch_position and delegates to search_relative_flight, which solves in
+    the canonical yaw-aligned (r, 0, Δz) frame and maps states back to world
+    coordinates. Optional legacy geometry is opt-in via an explicit table.
+    """
+    position = _vector(launch_position)
+    if table is None:
+        rel_target = (
+            replace(
+                target,
+                position=PositionGoal(
+                    target.position.value - position,
+                    target.position.scale,
+                    target.position.tolerance,
+                ),
+            )
+            if target.position is not None
+            else target
+        )
+        result = search_relative_flight(
+            rel_target,
+            config=config,
+            aerodynamics=aerodynamics,
+            warm_start=warm_start,
+        )
+        return _map_result(result, frame=FlightFrame(0.0), origin=position, target=target)
+    return _search_core(
+        position,
+        target,
+        config=config,
+        aerodynamics=aerodynamics,
+        table=table,
+        warm_start=warm_start,
+    )
+
+
+def _search_core(launch_position, target: ShotTarget, *,
+                 config: SearchConfig = SearchConfig(),
+                 aerodynamics: Any | None = Aerodynamics(),
+                 table: TableGeometry | None = None,
+                 warm_start: ShotCandidate | None = None) -> SearchResult:
     """Multi-start SLSQP over launch velocity/spin and elapsed arrival time.
 
     Pure flight is the default (table=None): no collision detection or filtering.

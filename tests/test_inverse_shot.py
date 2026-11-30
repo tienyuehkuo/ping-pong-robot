@@ -7,8 +7,8 @@ import pytest
 
 from ping_pong_sim.forward_flight import TableGeometry, BallState, GRAVITY, predict_states
 from ping_pong_sim.inverse_shot import (
-    DirectionGoal, PositionGoal, ScalarGoal, SearchConfig, ShotTarget,
-    score_state, search_shot,
+    DirectionGoal, FlightFrame, PositionGoal, ScalarGoal, SearchConfig, ShotTarget,
+    score_state, search_relative_flight, search_shot,
 )
 from ping_pong_sim.literature_models import UnsupportedRegime
 
@@ -238,3 +238,106 @@ def test_default_pure_flight_never_calls_collision_filter(monkeypatch,launch,arr
     result = search_shot(launch,target,config=replace(FAST,max_evaluations=1),aerodynamics=None)
     assert result.status == 'target_met'
     assert result.candidate.net_clearance is None
+
+
+def test_flight_frame_round_trip_and_vertical_edge_case():
+    frame = FlightFrame.from_displacement([3.0, 4.0, -0.5])
+    canon = frame.to_canonical([3.0, 4.0, -0.5])
+    np.testing.assert_allclose(canon, [5.0, 0.0, -0.5], atol=1e-12)
+    np.testing.assert_allclose(frame.from_canonical(canon), [3.0, 4.0, -0.5], atol=1e-12)
+    vertical = FlightFrame.from_displacement([0.0, 0.0, -0.4])
+    assert vertical.yaw == 0.0
+    np.testing.assert_array_equal(vertical.to_canonical([1.0, 2.0, 3.0]), [1.0, 2.0, 3.0])
+
+
+def test_search_relative_flight_translation_and_yaw_invariance():
+    # Pure flight is invariant under 3D translation and horizontal yaw about +z.
+    dp = np.array([1.4, 0.35, -0.25])
+    vdir = np.array([0.8, 0.2, -0.5])
+    sdir = np.array([0.2, 0.9, 0.1])
+    cfg = replace(FAST, starts=2, max_evaluations=80, wall_time_s=10.0)
+    base_target = ShotTarget(
+        position=PositionGoal(dp, 0.03),
+        speed=ScalarGoal(6.5, 0.5),
+        velocity_direction=DirectionGoal(vdir, 0.2),
+        spin_rate=ScalarGoal(80.0, 20.0),
+        spin_direction=DirectionGoal(sdir, 0.2),
+        arrival_time=ScalarGoal(0.28, 0.03),
+    )
+    rel = search_relative_flight(base_target, config=cfg)
+    assert rel.candidate is not None
+    np.testing.assert_array_equal(rel.candidate.launch.position, [0.0, 0.0, 0.0])
+
+    # 1. Arbitrary 3D translation via world-frame wrapper produces matching launch velocity/spin
+    # (within finite-difference SLSQP sensitivity to 1e-16 float rounding of (shift + dp) - shift).
+    shift = np.array([-2.3, 4.7, 1.8])
+    world_target = replace(base_target, position=PositionGoal(shift + dp, 0.03))
+    world = search_shot(shift, world_target, config=cfg)
+    assert world.candidate is not None
+    np.testing.assert_array_equal(world.candidate.launch.position, shift)
+    np.testing.assert_allclose(world.candidate.launch.velocity, rel.candidate.launch.velocity, rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(world.candidate.launch.spin, rel.candidate.launch.spin, rtol=1e-5, atol=1e-4)
+    assert world.candidate.duration == pytest.approx(rel.candidate.duration, rel=1e-6, abs=1e-6)
+    assert world.candidate.cost == pytest.approx(rel.candidate.cost, rel=1e-6, abs=1e-6)
+
+    # 2. Horizontal yaw rotation by arbitrary angle produces rotated launch velocity/spin.
+    theta = 1.93
+    rot = FlightFrame(yaw=theta)
+    rot_target = ShotTarget(
+        position=PositionGoal(rot.from_canonical(dp), 0.03),
+        speed=base_target.speed,
+        velocity_direction=DirectionGoal(rot.from_canonical(vdir), 0.2),
+        spin_rate=base_target.spin_rate,
+        spin_direction=DirectionGoal(rot.from_canonical(sdir), 0.2),
+        arrival_time=base_target.arrival_time,
+    )
+    rotated = search_relative_flight(rot_target, config=cfg)
+    assert rotated.candidate is not None
+    np.testing.assert_allclose(
+        rotated.candidate.launch.velocity,
+        rot.from_canonical(rel.candidate.launch.velocity),
+        rtol=1e-5,
+        atol=1e-5,
+    )
+    np.testing.assert_allclose(
+        rotated.candidate.launch.spin,
+        rot.from_canonical(rel.candidate.launch.spin),
+        rtol=1e-5,
+        atol=1e-4,
+    )
+    assert rotated.candidate.duration == pytest.approx(rel.candidate.duration, rel=1e-6, abs=1e-6)
+    assert rotated.candidate.cost == pytest.approx(rel.candidate.cost, rel=1e-6, abs=1e-6)
+
+
+def test_relative_flight_vertical_and_positionless_and_anisotropic_wind():
+    # Purely vertical displacement (r == 0)
+    vert = search_relative_flight(
+        ShotTarget(position=PositionGoal([0.0, 0.0, -0.3], 0.01, 1e-6),
+                   arrival_time=ScalarGoal(0.2, 0.01, 1e-6)),
+        config=replace(FAST, max_evaluations=1),
+        aerodynamics=None,
+    )
+    assert vert.status == "target_met"
+    np.testing.assert_allclose(vert.candidate.arrival.position, [0.0, 0.0, -0.3], atol=1e-9)
+
+    # No position objective at all
+    posless = search_relative_flight(
+        ShotTarget(speed=ScalarGoal(5.0, 0.1, 1e-4), arrival_time=ScalarGoal(0.2, 0.01, 1e-4)),
+        config=replace(FAST, max_evaluations=60),
+        aerodynamics=None,
+    )
+    assert posless.status == "target_met"
+
+    # Custom anisotropic aerodynamics (constant world-frame wind force along +y)
+    class Crosswind:
+        def wrench(self, v, w):
+            return np.array([0.0, 0.005, 0.0]), np.zeros(3)
+
+    target = ShotTarget(
+        position=PositionGoal([0.4, 0.8, 0.1], 0.01, 1e-3),
+        arrival_time=ScalarGoal(0.2, 0.01, 1e-3),
+    )
+    res = search_relative_flight(target, config=replace(FAST, max_evaluations=120), aerodynamics=Crosswind())
+    assert res.status == "target_met"
+    replayed = predict_states(res.candidate.launch, [res.candidate.duration], aerodynamics=Crosswind(), dt=0.0005)[0]
+    assert np.linalg.norm(replayed.position - target.position.value) < 1e-3

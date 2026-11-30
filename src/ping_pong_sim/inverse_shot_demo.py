@@ -1,14 +1,15 @@
 """Run a generic position/speed/time tradeoff and print its actual errors."""
 import json
 
-from .inverse_shot import PositionGoal, ScalarGoal, ShotTarget, search_shot
+from .inverse_shot import PositionGoal, ScalarGoal, ShotTarget, search_relative_flight
 
 
 def main():
-    target = ShotTarget(position=PositionGoal([.8, .2, 1.0], .02),
+    # Relative displacement Δp = [1.6, 0.2, -0.2] m from launch origin.
+    target = ShotTarget(position=PositionGoal([1.6, .2, -.2], .02),
                         speed=ScalarGoal(7., .5),
                         arrival_time=ScalarGoal(.30, .02))
-    result = search_shot([-.8, 0., 1.2], target)
+    result = search_relative_flight(target)
     output = dict(status=result.status, termination=result.termination,
                   evaluations=result.evaluations, elapsed_s=result.elapsed_s,
                   message=result.message)
