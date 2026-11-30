@@ -1,0 +1,541 @@
+{
+  "seed": 20261130,
+  "python": "3.13.5",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.41",
+  "numpy": "2.5.5",
+  "source_sha256": "21875ff607f10929052240e5bdc91e735cb92a8c7d11af27ed5aada0f61a1774",
+  "git_revision": "657ac840b112e396ca2649c2e38275a3d4f8f86f",
+  "numerical_cases": [
+    {
+      "id": 0,
+      "speed_m_s": 2.635812290267549,
+      "spin_rad_s": 681.6085385857018,
+      "position_error_m": 1.1320306592452697e-13,
+      "velocity_error_m_s": 4.797992961597033e-13,
+      "spin_error_rad_s": 3.136134732668991e-12,
+      "generic_rk4_position_error_m": 1.1320139756956385e-13
+    },
+    {
+      "id": 1,
+      "speed_m_s": 18.995429600881163,
+      "spin_rad_s": 728.0539020305703,
+      "position_error_m": 2.5929466417308354e-11,
+      "velocity_error_m_s": 1.1631367152268463e-10,
+      "spin_error_rad_s": 1.016845989170083e-12,
+      "generic_rk4_position_error_m": 2.5929299112181175e-11
+    },
+    {
+      "id": 2,
+      "speed_m_s": 13.843019082247865,
+      "spin_rad_s": 243.40417613118933,
+      "position_error_m": 1.2912763667923165e-11,
+      "velocity_error_m_s": 8.25523748653667e-12,
+      "spin_error_rad_s": 5.152414799996373e-13,
+      "generic_rk4_position_error_m": 1.291274792120544e-11
+    },
+    {
+      "id": 3,
+      "speed_m_s": 22.135788079151197,
+      "spin_rad_s": 843.0637101164607,
+      "position_error_m": 5.427880012275429e-11,
+      "velocity_error_m_s": 3.459979842227793e-10,
+      "spin_error_rad_s": 1.1084466677857563e-12,
+      "generic_rk4_position_error_m": 5.4278695673573317e-11
+    },
+    {
+      "id": 4,
+      "speed_m_s": 9.927968707956952,
+      "spin_rad_s": 931.6354074188569,
+      "position_error_m": 5.16805716961276e-12,
+      "velocity_error_m_s": 1.7368106262192482e-11,
+      "spin_error_rad_s": 4.823324033076557e-13,
+      "generic_rk4_position_error_m": 5.16805716961276e-12
+    },
+    {
+      "id": 5,
+      "speed_m_s": 15.462293121186615,
+      "spin_rad_s": 626.8377107588103,
+      "position_error_m": 1.198263857442868e-11,
+      "velocity_error_m_s": 6.297267795570538e-11,
+      "spin_error_rad_s": 1.4369837526939963e-12,
+      "generic_rk4_position_error_m": 1.1982634425163376e-11
+    },
+    {
+      "id": 6,
+      "speed_m_s": 7.620162152983393,
+      "spin_rad_s": 755.575600794092,
+      "position_error_m": 3.780585262494459e-12,
+      "velocity_error_m_s": 6.405731831476028e-12,
+      "spin_error_rad_s": 8.436030657126042e-13,
+      "generic_rk4_position_error_m": 3.780585262494459e-12
+    },
+    {
+      "id": 7,
+      "speed_m_s": 17.26544007774117,
+      "spin_rad_s": 982.9627900586145,
+      "position_error_m": 3.171331407145889e-08,
+      "velocity_error_m_s": 4.4181473841441277e-07,
+      "spin_error_rad_s": 9.205299841540662e-13,
+      "generic_rk4_position_error_m": 3.171331407145889e-08
+    },
+    {
+      "id": 8,
+      "speed_m_s": 20.38711293754806,
+      "spin_rad_s": 415.5265386866182,
+      "position_error_m": 4.83470392983079e-11,
+      "velocity_error_m_s": 3.2975231428013905e-11,
+      "spin_error_rad_s": 4.300985082870044e-13,
+      "generic_rk4_position_error_m": 4.8347073698219966e-11
+    },
+    {
+      "id": 9,
+      "speed_m_s": 7.551621875182462,
+      "spin_rad_s": 461.76604570747116,
+      "position_error_m": 7.743398842542094e-13,
+      "velocity_error_m_s": 1.5065434731671244e-12,
+      "spin_error_rad_s": 3.8131724593878115e-13,
+      "generic_rk4_position_error_m": 7.743398842542094e-13
+    },
+    {
+      "id": 10,
+      "speed_m_s": 20.46061218788601,
+      "spin_rad_s": 168.27007701732256,
+      "position_error_m": 8.269085305410814e-11,
+      "velocity_error_m_s": 4.4136805887884405e-11,
+      "spin_error_rad_s": 2.5191721279662483e-13,
+      "generic_rk4_position_error_m": 8.269085305410814e-11
+    },
+    {
+      "id": 11,
+      "speed_m_s": 5.208285349886146,
+      "spin_rad_s": 182.95743598781934,
+      "position_error_m": 2.9229375538302556e-13,
+      "velocity_error_m_s": 4.361504334331972e-13,
+      "spin_error_rad_s": 4.844343639466427e-13,
+      "generic_rk4_position_error_m": 2.9229375538302556e-13
+    },
+    {
+      "id": 12,
+      "speed_m_s": 12.90622063015937,
+      "spin_rad_s": 912.6771472610669,
+      "position_error_m": 1.9892222431177124e-11,
+      "velocity_error_m_s": 1.024546858397217e-10,
+      "spin_error_rad_s": 2.5776155819154743e-13,
+      "generic_rk4_position_error_m": 1.9892194905248657e-11
+    },
+    {
+      "id": 13,
+      "speed_m_s": 29.71139680535088,
+      "spin_rad_s": 144.15712297085403,
+      "position_error_m": 3.5002918062851876e-10,
+      "velocity_error_m_s": 5.579419261294006e-10,
+      "spin_error_rad_s": 2.8958430494178107e-13,
+      "generic_rk4_position_error_m": 3.500290227207812e-10
+    },
+    {
+      "id": 14,
+      "speed_m_s": 15.39652569906314,
+      "spin_rad_s": 127.06276592185138,
+      "position_error_m": 2.1793733491542023e-11,
+      "velocity_error_m_s": 1.7334167759272404e-11,
+      "spin_error_rad_s": 2.061798643431261e-13,
+      "generic_rk4_position_error_m": 2.1793733491542023e-11
+    },
+    {
+      "id": 15,
+      "speed_m_s": 26.353914574742994,
+      "spin_rad_s": 106.29184029319826,
+      "position_error_m": 2.4570850502107835e-10,
+      "velocity_error_m_s": 2.125174341789993e-10,
+      "spin_error_rad_s": 5.317214951750687e-14,
+      "generic_rk4_position_error_m": 2.4570852358868214e-10
+    },
+    {
+      "id": 16,
+      "speed_m_s": 20.46767801983829,
+      "spin_rad_s": 413.85225774312005,
+      "position_error_m": 5.1467557679737584e-11,
+      "velocity_error_m_s": 4.206331490943124e-11,
+      "spin_error_rad_s": 4.721768995590352e-13,
+      "generic_rk4_position_error_m": 5.146751886390995e-11
+    },
+    {
+      "id": 17,
+      "speed_m_s": 12.976309834229626,
+      "spin_rad_s": 693.6088548847508,
+      "position_error_m": 1.0998767016963117e-07,
+      "velocity_error_m_s": 1.1340476573646179e-06,
+      "spin_error_rad_s": 2.844168642415274e-13,
+      "generic_rk4_position_error_m": 1.0998767022357968e-07
+    },
+    {
+      "id": 18,
+      "speed_m_s": 8.013650059133177,
+      "spin_rad_s": 946.7437121597245,
+      "position_error_m": 1.1489474940835455e-12,
+      "velocity_error_m_s": 2.812750907130814e-12,
+      "spin_error_rad_s": 6.630547856780257e-13,
+      "generic_rk4_position_error_m": 1.1489000912725962e-12
+    },
+    {
+      "id": 19,
+      "speed_m_s": 18.01664801246045,
+      "spin_rad_s": 187.88819454642604,
+      "position_error_m": 4.8205816621675586e-11,
+      "velocity_error_m_s": 1.296214964861168e-11,
+      "spin_error_rad_s": 4.2851088105961145e-13,
+      "generic_rk4_position_error_m": 4.8205838438785215e-11
+    },
+    {
+      "id": 20,
+      "speed_m_s": 13.802848908130567,
+      "spin_rad_s": 655.4822056953639,
+      "position_error_m": 1.849127003553085e-08,
+      "velocity_error_m_s": 3.8646198326321186e-07,
+      "spin_error_rad_s": 1.7321073277186238e-12,
+      "generic_rk4_position_error_m": 1.849127003553085e-08
+    },
+    {
+      "id": 21,
+      "speed_m_s": 24.46804994996015,
+      "spin_rad_s": 496.165974967895,
+      "position_error_m": 1.54013922256103e-10,
+      "velocity_error_m_s": 1.5535927943811406e-10,
+      "spin_error_rad_s": 7.246142549764705e-13,
+      "generic_rk4_position_error_m": 1.54013922256103e-10
+    },
+    {
+      "id": 22,
+      "speed_m_s": 27.376327177568257,
+      "spin_rad_s": 297.8170602776723,
+      "position_error_m": 2.4207637412024083e-10,
+      "velocity_error_m_s": 3.098634226858013e-10,
+      "spin_error_rad_s": 3.085956715157887e-13,
+      "generic_rk4_position_error_m": 2.4207637412024083e-10
+    },
+    {
+      "id": 23,
+      "speed_m_s": 3.2182799898671175,
+      "spin_rad_s": 602.5584744167799,
+      "position_error_m": 1.539394686960554e-13,
+      "velocity_error_m_s": 4.90596236155923e-13,
+      "spin_error_rad_s": 4.300985082870044e-13,
+      "generic_rk4_position_error_m": 1.539394686960554e-13
+    },
+    {
+      "id": 24,
+      "speed_m_s": 5.157470223254684,
+      "spin_rad_s": 46.43136573943362,
+      "position_error_m": 2.2431097350593951e-13,
+      "velocity_error_m_s": 7.197602498193087e-14,
+      "spin_error_rad_s": 5.709267256288867e-14,
+      "generic_rk4_position_error_m": 2.2431097350593951e-13
+    },
+    {
+      "id": 25,
+      "speed_m_s": 22.75246799368667,
+      "spin_rad_s": 475.6317260853282,
+      "position_error_m": 7.812073676337244e-11,
+      "velocity_error_m_s": 7.870353161573085e-11,
+      "spin_error_rad_s": 1.8198773652309366e-13,
+      "generic_rk4_position_error_m": 7.812073676337244e-11
+    },
+    {
+      "id": 26,
+      "speed_m_s": 22.68795185165855,
+      "spin_rad_s": 710.3052792310003,
+      "position_error_m": 7.759138871852519e-11,
+      "velocity_error_m_s": 2.563293554876706e-10,
+      "spin_error_rad_s": 1.2323359549485986e-12,
+      "generic_rk4_position_error_m": 7.759138871852519e-11
+    },
+    {
+      "id": 27,
+      "speed_m_s": 24.540116261122343,
+      "spin_rad_s": 580.5516850885637,
+      "position_error_m": 1.4421076029234394e-10,
+      "velocity_error_m_s": 2.4254325778711765e-10,
+      "spin_error_rad_s": 6.861429794408013e-13,
+      "generic_rk4_position_error_m": 1.4421080969122589e-10
+    },
+    {
+      "id": 28,
+      "speed_m_s": 7.108470464384379,
+      "spin_rad_s": 300.1908118718752,
+      "position_error_m": 2.6667679473077554e-13,
+      "velocity_error_m_s": 4.980628064732079e-13,
+      "spin_error_rad_s": 2.9298581580433144e-13,
+      "generic_rk4_position_error_m": 2.6667679473077554e-13
+    },
+    {
+      "id": 29,
+      "speed_m_s": 7.127664865652132,
+      "spin_rad_s": 869.620600804418,
+      "position_error_m": 9.63603204193744e-13,
+      "velocity_error_m_s": 1.7016881888970525e-12,
+      "spin_error_rad_s": 1.4450419961219905e-12,
+      "generic_rk4_position_error_m": 9.63603204193744e-13
+    },
+    {
+      "id": 30,
+      "speed_m_s": 26.638953184020465,
+      "spin_rad_s": 802.1853631283274,
+      "position_error_m": 1.641405232017893e-10,
+      "velocity_error_m_s": 5.829343919367594e-10,
+      "spin_error_rad_s": 1.9862688088387753e-12,
+      "generic_rk4_position_error_m": 1.641396454178617e-10
+    },
+    {
+      "id": 31,
+      "speed_m_s": 5.94837336199043,
+      "spin_rad_s": 661.2872575132876,
+      "position_error_m": 1.914218999798434e-12,
+      "velocity_error_m_s": 3.2751331744857653e-12,
+      "spin_error_rad_s": 1.4497857983834421e-12,
+      "generic_rk4_position_error_m": 1.9142144650311714e-12
+    },
+    {
+      "id": 32,
+      "speed_m_s": 15.752417817936973,
+      "spin_rad_s": 188.8466850659849,
+      "position_error_m": 1.6576826691390348e-11,
+      "velocity_error_m_s": 2.2781531208106715e-11,
+      "spin_error_rad_s": 3.011226127173514e-13,
+      "generic_rk4_position_error_m": 1.6576826691390348e-11
+    },
+    {
+      "id": 33,
+      "speed_m_s": 26.323707863272162,
+      "spin_rad_s": 697.2444418020558,
+      "position_error_m": 1.5022841588459057e-10,
+      "velocity_error_m_s": 3.7708837821452383e-10,
+      "spin_error_rad_s": 1.2789769243681803e-13,
+      "generic_rk4_position_error_m": 1.5022841588459057e-10
+    },
+    {
+      "id": 34,
+      "speed_m_s": 9.791722967557224,
+      "spin_rad_s": 713.9248974045578,
+      "position_error_m": 5.554004601263059e-12,
+      "velocity_error_m_s": 1.1776123821821312e-11,
+      "spin_error_rad_s": 1.2218029758176202e-12,
+      "generic_rk4_position_error_m": 5.554004601263059e-12
+    },
+    {
+      "id": 35,
+      "speed_m_s": 21.385755800283263,
+      "spin_rad_s": 861.158659236273,
+      "position_error_m": 7.910238079669193e-11,
+      "velocity_error_m_s": 1.2022284654460434e-10,
+      "spin_error_rad_s": 1.374858882450988e-12,
+      "generic_rk4_position_error_m": 7.910238079669193e-11
+    },
+    {
+      "id": 36,
+      "speed_m_s": 22.575535182423298,
+      "spin_rad_s": 192.4581825033401,
+      "position_error_m": 9.892516816531547e-11,
+      "velocity_error_m_s": 1.4055994610866365e-10,
+      "spin_error_rad_s": 3.280830577698224e-13,
+      "generic_rk4_position_error_m": 9.892516816531547e-11
+    },
+    {
+      "id": 37,
+      "speed_m_s": 24.807129431396017,
+      "spin_rad_s": 821.2574383038408,
+      "position_error_m": 9.956500670987973e-11,
+      "velocity_error_m_s": 4.716847818721009e-10,
+      "spin_error_rad_s": 1.5400265947555528e-12,
+      "generic_rk4_position_error_m": 9.956486653177113e-11
+    },
+    {
+      "id": 38,
+      "speed_m_s": 27.882404474210837,
+      "spin_rad_s": 719.9545588995809,
+      "position_error_m": 2.4996123064984465e-10,
+      "velocity_error_m_s": 2.503623622645607e-10,
+      "spin_error_rad_s": 1.0204145764314626e-12,
+      "generic_rk4_position_error_m": 2.49961330206124e-10
+    },
+    {
+      "id": 39,
+      "speed_m_s": 4.821101589555752,
+      "spin_rad_s": 497.79053261029225,
+      "position_error_m": 5.514480808770075e-13,
+      "velocity_error_m_s": 1.1658172810176895e-12,
+      "spin_error_rad_s": 5.824717144355189e-13,
+      "generic_rk4_position_error_m": 5.514480808770075e-13
+    },
+    {
+      "id": 40,
+      "speed_m_s": 9.843893845848136,
+      "spin_rad_s": 738.8177315845854,
+      "position_error_m": 2.337784823805065e-12,
+      "velocity_error_m_s": 1.1226657727276611e-11,
+      "spin_error_rad_s": 9.767313871088607e-13,
+      "generic_rk4_position_error_m": 2.3378197907101148e-12
+    },
+    {
+      "id": 41,
+      "speed_m_s": 16.726430255064436,
+      "spin_rad_s": 438.2193769785381,
+      "position_error_m": 3.5048782428667107e-11,
+      "velocity_error_m_s": 1.3575092103798226e-11,
+      "spin_error_rad_s": 2.4306897448550053e-13,
+      "generic_rk4_position_error_m": 3.504876138387293e-11
+    },
+    {
+      "id": 42,
+      "speed_m_s": 24.50190884435198,
+      "spin_rad_s": 501.84986929028605,
+      "position_error_m": 1.2857054410051998e-10,
+      "velocity_error_m_s": 5.070529008027737e-11,
+      "spin_error_rad_s": 8.651131369802228e-13,
+      "generic_rk4_position_error_m": 1.2857057277281716e-10
+    },
+    {
+      "id": 43,
+      "speed_m_s": 28.41031461149106,
+      "spin_rad_s": 629.3630389326776,
+      "position_error_m": 2.700262153050696e-10,
+      "velocity_error_m_s": 4.020449543247739e-10,
+      "spin_error_rad_s": 6.938623537128991e-13,
+      "generic_rk4_position_error_m": 2.7002620378245047e-10
+    },
+    {
+      "id": 44,
+      "speed_m_s": 29.822497729541535,
+      "spin_rad_s": 804.2313295412746,
+      "position_error_m": 2.907079537492684e-10,
+      "velocity_error_m_s": 7.105963809994288e-10,
+      "spin_error_rad_s": 1.5050093560232343e-12,
+      "generic_rk4_position_error_m": 2.907079537492684e-10
+    },
+    {
+      "id": 45,
+      "speed_m_s": 24.86420404227374,
+      "spin_rad_s": 843.1524266011211,
+      "position_error_m": 1.523359717137705e-10,
+      "velocity_error_m_s": 1.018718994840706e-10,
+      "spin_error_rad_s": 3.606310639398066e-13,
+      "generic_rk4_position_error_m": 1.523359717137705e-10
+    },
+    {
+      "id": 46,
+      "speed_m_s": 25.8012276818441,
+      "spin_rad_s": 50.88898418698806,
+      "position_error_m": 2.049632067917227e-10,
+      "velocity_error_m_s": 2.718537891401483e-10,
+      "spin_error_rad_s": 2.886238236725078e-14,
+      "generic_rk4_position_error_m": 2.0496279691557178e-10
+    },
+    {
+      "id": 47,
+      "speed_m_s": 19.369394456756268,
+      "spin_rad_s": 696.0608820478037,
+      "position_error_m": 3.22578827991112e-11,
+      "velocity_error_m_s": 1.559098942264732e-10,
+      "spin_error_rad_s": 6.259232221039281e-13,
+      "generic_rk4_position_error_m": 3.22578827991112e-11
+    }
+  ],
+  "world_cases": [
+    {
+      "id": 0,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 6.679936004248986e-06,
+      "velocity_error_m_s": 7.429641196893353e-06,
+      "spin_error_rad_s": 5.27208410535847e-06
+    },
+    {
+      "id": 1,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 4.39072327482367e-05,
+      "velocity_error_m_s": 0.00012174060433231685,
+      "spin_error_rad_s": 5.631332836853915e-06
+    },
+    {
+      "id": 2,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 2.2362400384226665e-05,
+      "velocity_error_m_s": 5.524673795527987e-05,
+      "spin_error_rad_s": 1.8826769805993573e-06
+    },
+    {
+      "id": 3,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 6.336503346009708e-05,
+      "velocity_error_m_s": 0.0001968385506088838,
+      "spin_error_rad_s": 6.52090437619388e-06
+    },
+    {
+      "id": 4,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 2.1610233878552346e-05,
+      "velocity_error_m_s": 4.449318512068643e-05,
+      "spin_error_rad_s": 7.205987346315493e-06
+    },
+    {
+      "id": 5,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 3.589542702097222e-05,
+      "velocity_error_m_s": 8.325233110776772e-05,
+      "spin_error_rad_s": 4.848444469889384e-06
+    },
+    {
+      "id": 6,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 1.6051871032438724e-05,
+      "velocity_error_m_s": 3.366353928272939e-05,
+      "spin_error_rad_s": 5.844205452699385e-06
+    },
+    {
+      "id": 7,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 5.017565983313988e-05,
+      "velocity_error_m_s": 0.00015990210301519768,
+      "spin_error_rad_s": 7.602990752330645e-06
+    },
+    {
+      "id": 8,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 4.4939650740844136e-05,
+      "velocity_error_m_s": 0.00012472396805913568,
+      "spin_error_rad_s": 3.2140005030542803e-06
+    },
+    {
+      "id": 9,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 1.3849787424462066e-05,
+      "velocity_error_m_s": 2.0172927402677405e-05,
+      "spin_error_rad_s": 3.5716556339749768e-06
+    },
+    {
+      "id": 10,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 4.961940474596143e-05,
+      "velocity_error_m_s": 0.00014971245068284391,
+      "spin_error_rad_s": 1.3015301812875277e-06
+    },
+    {
+      "id": 11,
+      "time_s": 0.10000000000000737,
+      "position_error_m": 1.0192208213505099e-05,
+      "velocity_error_m_s": 8.525683144998968e-06,
+      "spin_error_rad_s": 1.4151345728903753e-06
+    }
+  ],
+  "batch_benchmark": {
+    "candidates": 1000,
+    "step_s": 0.002,
+    "horizon_s": 1.2,
+    "warmup_s": 0.29357424296904355,
+    "wall_seconds": [
+      0.26802736707031727,
+      0.27444092195946723,
+      0.29049684503115714
+    ],
+    "on_table": 409
+  },
+  "scope": "100 ms isolated free flight with provisional Aerodynamics; no empirical validation, collision acceptance, or real-time guarantee"
+}

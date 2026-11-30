@@ -1,7 +1,7 @@
 """Standalone, simulator-independent forward ball-flight predictor.
 
 Integrates 3D ball state (position, velocity, spin) in SI units using RK4 with
-exact event localization (net crossing/hit, table landing/bounce, target plane,
+numerically refined event localization (net crossing/hit, table landing/bounce, target plane,
 and floor contact). Has zero MuJoCo or Gazebo dependencies so the same module
 can run inside the controller's inverse search and state estimator.
 """
@@ -138,7 +138,7 @@ class TableBounceModel:
             raise ValueError("restitution must be in [0, 1]")
         if not math.isfinite(self.friction) or self.friction < 0.0:
             raise ValueError("friction must be finite and nonnegative")
-        if self.mass <= 0.0 or self.radius <= 0.0 or self.inertia <= 0.0:
+        if not all(math.isfinite(x) and x > 0 for x in (self.mass, self.radius, self.inertia)):
             raise ValueError("mass, radius, and inertia must be positive")
 
     def rebound(
@@ -196,7 +196,7 @@ class TableBounceModel:
 
 @dataclass(frozen=True)
 class FlightEvent:
-    """Exact localized event along a forward-flight rollout."""
+    """Numerically localized event along a forward-flight rollout."""
 
     kind: str
     state: BallState
@@ -273,7 +273,7 @@ def _state_derivative(
             dtype=float,
         )
 
-    if isinstance(aerodynamics, Aerodynamics):
+    if type(aerodynamics) is Aerodynamics:
         # Fast path mathematically identical to Aerodynamics.wrench(v, w).
         vx, vy, vz = float(v[0]), float(v[1]), float(v[2])
         wx, wy, wz = float(w[0]), float(w[1]), float(w[2])
@@ -303,7 +303,7 @@ def _state_derivative(
             fz += lift_k * cz
 
         inv_m = 1.0 / mass
-        decay = -aerodynamics.spin_decay_per_second
+        decay = -aerodynamics.spin_decay_per_second * INERTIA / inertia
         return np.array(
             [
                 vx,
@@ -355,7 +355,7 @@ def _rk4_step(
             dtype=float,
         )
 
-    if isinstance(aerodynamics, Aerodynamics):
+    if type(aerodynamics) is Aerodynamics:
         gx, gy, gz = float(gravity[0]), float(gravity[1]), float(gravity[2])
         inv_m = 1.0 / mass
         factor = (
@@ -367,7 +367,7 @@ def _rk4_step(
         lift_slope = aerodynamics.lift_slope
         cl_max = aerodynamics.max_lift_coefficient
         lift_scale = factor * inv_m
-        decay = -aerodynamics.spin_decay_per_second
+        decay = -aerodynamics.spin_decay_per_second * INERTIA / inertia
         sqrt = math.sqrt
         r_ball = RADIUS
 
@@ -475,6 +475,15 @@ def _bisect_event(
     return h_star, vec_star
 
 
+def _validate_dynamics(gravity, mass, inertia=INERTIA):
+    g = np.asarray(gravity, dtype=float)
+    if g.shape != (3,) or not np.isfinite(g).all():
+        raise ValueError("gravity must be a finite 3-vector")
+    if not all(math.isfinite(x) and x > 0 for x in (mass, inertia)):
+        raise ValueError("mass and inertia must be positive and finite")
+    return g
+
+
 def predict_states(
     initial: BallState,
     times: Sequence[float],
@@ -488,13 +497,11 @@ def predict_states(
     """Integrate pure free flight (no collisions) and sample full states at `times`."""
     if dt <= 0.0 or not math.isfinite(dt):
         raise ValueError("dt must be positive and finite")
-    g = np.asarray(gravity, dtype=float)
-    if g.shape != (3,) or not np.isfinite(g).all():
-        raise ValueError("gravity must be a finite 3-vector")
+    g = _validate_dynamics(gravity, mass, inertia)
 
     aero_factor = (
         0.5 * aerodynamics.air_density * math.pi * RADIUS**2
-        if isinstance(aerodynamics, Aerodynamics)
+        if type(aerodynamics) is Aerodynamics
         else None
     )
     vec = initial.to_vector()
@@ -531,10 +538,10 @@ def simulate_flight(
     mass: float = MASS,
     inertia: float = INERTIA,
 ) -> FlightResult:
-    """Simulate ball flight with exact net, table-bounce, target-plane, and floor events.
+    """Simulate ball flight with refined net-plane, table-bounce, target-plane, and floor events.
 
     Default behavior (`stop_on_bounce=True`, `max_bounces=1`) integrates to the
-    exact pre-bounce state on the table (or stops earlier on net hit / floor hit /
+    numerically localized pre-bounce state on the table (or stops earlier on net hit / floor hit /
     `stop_at_x` / `max_time`). Set `stop_on_bounce=False` and `max_bounces >= 1`
     to chain `free flight -> table bounce -> post-bounce flight`.
     """
@@ -542,18 +549,16 @@ def simulate_flight(
         raise ValueError("dt must be positive and finite")
     if max_time <= 0.0 or not math.isfinite(max_time):
         raise ValueError("max_time must be positive and finite")
-    if max_bounces < 0:
-        raise ValueError("max_bounces must be nonnegative")
+    if isinstance(max_bounces, bool) or not isinstance(max_bounces, (int, np.integer)) or max_bounces < 0:
+        raise ValueError("max_bounces must be a nonnegative integer")
     if stop_at_x is not None and not math.isfinite(stop_at_x):
         raise ValueError("stop_at_x must be finite when provided")
 
-    g = np.asarray(gravity, dtype=float)
-    if g.shape != (3,) or not np.isfinite(g).all():
-        raise ValueError("gravity must be a finite 3-vector")
+    g = _validate_dynamics(gravity, mass, inertia)
 
     aero_factor = (
         0.5 * aerodynamics.air_density * math.pi * RADIUS**2
-        if isinstance(aerodynamics, Aerodynamics)
+        if type(aerodynamics) is Aerodynamics
         else None
     )
 
@@ -567,7 +572,9 @@ def simulate_flight(
     bounce_count = 0
 
     # Immediate geometry checks at t0.
-    if vec[2] < table.floor_contact_z - 1e-12:
+    if vec[2] < table.floor_contact_z - 1e-12 or (
+        vec[2] <= table.floor_contact_z + 1e-12 and vec[5] <= 0
+    ):
         state_now = BallState.from_vector(vec, time=now)
         events.append(FlightEvent(kind="floor_hit", state=state_now, on_table=False))
         return FlightResult(
@@ -578,6 +585,11 @@ def simulate_flight(
             steps=0,
             samples=tuple(samples) if samples is not None else None,
         )
+
+    if stop_at_x is not None and abs(vec[0] - stop_at_x) <= 1e-12:
+        event = FlightEvent(kind="target_plane", state=initial)
+        return FlightResult(initial, initial, (event,), "ok", 0,
+                            samples=tuple(samples) if samples is not None else None)
 
     if (
         abs(vec[2] - table.table_contact_z) <= 1e-12
@@ -920,10 +932,10 @@ def simulate_flight_batch(
     """Vectorized CPU free-flight rollout to first downward table-plane crossing.
 
     Designed for Step 2 inverse shot search: evaluates N candidate launches in
-    parallel using vectorized NumPy RK4, with exact bisected refinement on both
+    parallel using vectorized NumPy RK4, with bisected refinement on both
     the x=0 net plane and the z=table_contact_z landing plane.
     """
-    if aerodynamics is not None and not isinstance(aerodynamics, Aerodynamics):
+    if aerodynamics is not None and type(aerodynamics) is not Aerodynamics:
         raise TypeError("simulate_flight_batch supports Aerodynamics or None")
     if dt <= 0.0 or not math.isfinite(dt):
         raise ValueError("dt must be positive and finite")
@@ -938,7 +950,7 @@ def simulate_flight_batch(
     if not (np.isfinite(p).all() and np.isfinite(v).all() and np.isfinite(w).all()):
         raise ValueError("Batch initial states must be finite")
 
-    g = np.asarray(gravity, dtype=float)
+    g = _validate_dynamics(gravity, mass)
     n = p.shape[0]
     t = np.zeros(n, dtype=float)
     active = np.ones(n, dtype=bool)
