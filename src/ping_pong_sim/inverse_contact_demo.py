@@ -1,7 +1,7 @@
 """Interactive inverse racket contact demo, rendered with native MuJoCo.
 
-All replayed motion is an analytical contact prediction with gravity-only flight;
-the MuJoCo scene is used for rendering only, not as an independent collision run.
+The ball and moving racket interact in independently stepped MuJoCo dynamics.
+Native frames are buffered for continuous client-side slow-motion playback.
 """
 from __future__ import annotations
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -15,34 +15,10 @@ from ping_pong_sim.contact_search import ContactSearchConfig, search_contact
 
 GRAVITY = np.array([0., 0., -9.81])
 CONTACT = np.array([0., 0., 1.2])
-HTML = """<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>
-<title>Inverse racket contact</title><style>
-body{margin:0;background:#101820;color:#e8eef5;font:15px system-ui;padding:18px}
-main{max-width:1100px;margin:auto}h1{font-size:22px}.row{display:flex;gap:12px;flex-wrap:wrap}
-img{width:min(800px,95vw);border-radius:8px;border:1px solid #42505e}
-button,select,input{background:#202c38;color:#fff;border:1px solid #526273;border-radius:5px;padding:7px}
-label{display:grid;gap:4px}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-pre{white-space:pre-wrap;background:#17232e;padding:12px;border-radius:7px}
-.note{color:#afc1d0}.legend{color:#9eb0c0}</style><main>
-<h1>Inverse racket contact</h1><p class=note>Native MuJoCo rendering · analytical contact prediction replay (not independent dynamics)</p>
-<div class=controls><label>Mode<select id=mode><option value=reachable>Reachable (witness target, hidden from solve)</option><option value=arbitrary>Arbitrary independent target</option></select></label>
-<label>Speed scale m/s<input id=speed type=number min=.01 step=.1 value=.6></label>
-<label>Velocity direction scale rad<input id=vd type=number min=.01 step=.05 value=.25></label>
-<label>Spin rate scale rad/s<input id=spin type=number min=.01 step=1 value=45></label>
-<label>Spin direction scale rad<input id=sd type=number min=.01 step=.05 value=.4></label>
-<button onclick="applyScales()">Apply scales / Re-solve</button><button onclick="fresh()">New seed</button><button onclick="ctl('toggle')">Pause / resume</button>
-<button onclick="ctl('restart')">Replay</button><label>Camera<select id=camera onchange="ctl('camera',this.value)"><option>oblique</option><option>side</option><option>top</option></select></label>
-<label>Scale<select id=scale onchange="ctl('scale',this.value)"><option value=1>1×</option><option value=1.5>1.5×</option><option value=2>2×</option></select></label>
-</div><input id=scrub type=range min=0 max=100 value=0 style="width:min(800px,95vw)" oninput="ctl('scrub',this.value)">
-<div><img id=frame alt="MuJoCo-rendered analytical replay"></div>
-<p class=legend>Cyan: incoming path · orange: achieved outgoing path · dashed magenta: requested target path</p><pre id=report>Loading…</pre></main>
-<script>
-async function fresh(){const s=await fetch('/new',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:mode.value,scales:[+speed.value,+vd.value,+spin.value,+sd.value]})}).then(r=>r.json());show(s)}
-async function applyScales(){const s=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'rescale',value:[+speed.value,+vd.value,+spin.value,+sd.value]})}).then(r=>r.json());show(s)}
-function show(s){window.state=s;report.textContent=JSON.stringify(s.report,null,2);scrub.max=100;frame.src='/frame?t='+s.t+'&k='+Date.now()}
-async function ctl(action,value){const s=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})}).then(r=>r.json());show(s)}
-setInterval(async()=>{try{const s=await fetch('/state').then(r=>r.json());show(s)}catch(e){}},500);fresh();
-</script>"""
+from importlib.resources import files
+from urllib.parse import urlsplit, parse_qs
+import io, base64
+HTML = files('ping_pong_sim.data').joinpath('inverse_contact.html').read_text()
 
 def _direction(rng):
     axis=rng.normal(size=3)
@@ -93,16 +69,33 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=256):
         report.update(achieved_velocity=cand.replay.velocity.tolist(),achieved_spin=cand.replay.spin.tolist(),
           racket_normal=np.asarray(cand.surface.normal).tolist(),racket_point_velocity=np.asarray(cand.surface.point_velocity).tolist(),
           errors=cand.errors,normalized_errors=cand.normalized_errors,cost=cand.cost)
-    return dict(vin=vin,win=win,target=target,result=result,report=report,seed=seed,mode=mode,
-                witness_normal_velocity=witness_un if mode=='reachable' else None,
-                t=0.,paused=False,camera='oblique',scale=1.)
+    case=dict(vin=vin,win=win,target=target,result=result,report=report,seed=seed,mode=mode,
+              witness_normal_velocity=witness_un if mode=='reachable' else None,
+              t=-.1,paused=False,camera='oblique',scale=1.)
+    from .inverse_contact_dynamics import build_interaction
+    n=cand.surface.normal if cand else np.array([0.,0.,1.])
+    u=cand.surface.point_velocity if cand else np.zeros(3)
+    interaction=build_interaction(vin,win,n,u,sample_hz=300)
+    case['interaction']=interaction
+    report['model']='analytical inverse; independent MuJoCo compliant contact; gravity disabled to isolate impact'
+    report['simulation']={key:interaction[key] for key in
+        ('contact_count','contact_time','measured_outgoing_velocity','measured_outgoing_spin')}
+    for key in ('measured_outgoing_velocity','measured_outgoing_spin'):
+        if report['simulation'][key] is not None:
+            report['simulation'][key]=np.asarray(report['simulation'][key]).tolist()
+    if interaction['measured_outgoing_velocity'] is not None:
+        from .contact_search import score_contact
+        cost,errors,normalized=score_contact(interaction['measured_outgoing_velocity'],
+                                            interaction['measured_outgoing_spin'],target)
+        report['simulation'].update(cost=cost,errors=errors,normalized_errors=normalized)
+    return case
+
 
 def _state(case,t):
-    c=case['result'].candidate
-    if c is None: v,w=case['vin'],case['win']
-    else:
-        v,w=(case['vin'],case['win']) if t<0 else (c.replay.velocity,c.replay.spin)
-    return CONTACT+v*t+.5*GRAVITY*t*t,v,w
+    clip=case['interaction']
+    def at(key):
+        return np.array([np.interp(t,clip['times'],clip[key][:,i]) for i in range(3)])
+    return at('positions'),at('velocities'),at('spins')
 
 def _quat(w,t):
     speed=float(np.linalg.norm(w))
@@ -121,7 +114,7 @@ class Renderer:
         self.xml=f"""<mujoco><statistic extent='2' center='0 0 1.2'/><visual><map znear='.001' zfar='100'/><global offwidth='900' offheight='600'/><headlight ambient='.55 .55 .55' diffuse='.75 .75 .75' specular='.2 .2 .2'/></visual>
         <asset><texture type='skybox' builtin='gradient' rgb1='.12 .18 .25' rgb2='.48 .58 .65' width='512' height='3072'/><texture name='paint' type='cube' builtin='checker' rgb1='1 .9 .62' rgb2='.4 .15 .55' width='64' height='64'/><material name='paint' texture='paint'/></asset><worldbody><light pos='0 -3 6' dir='0 0 -1' diffuse='1 1 1' specular='.3 .3 .3'/><light pos='-4 2 3' dir='1 -1 -1' diffuse='.45 .55 .75' specular='.1 .1 .1'/>
         <body name='ball' mocap='true'><geom type='sphere' size='{RADIUS}' material='paint'/></body>
-        <body name='paddle' mocap='true'><geom type='cylinder' size='.09 .008' quat='1 0 0 0' rgba='.3 .58 .9 1'/></body>
+        <body name='paddle' mocap='true'><geom type='cylinder' size='.12 .008' quat='1 0 0 0' rgba='.3 .58 .9 1'/><geom type='capsule' fromto='0 -.10 0 0 -.28 0' size='.013' rgba='.65 .4 .17 1'/></body>
         </worldbody></mujoco>"""
         self.model=mujoco.MjModel.from_xml_string(self.xml); self.data=mujoco.MjData(self.model)
         self.render=mujoco.Renderer(self.model,height=600,width=900)
@@ -129,17 +122,12 @@ class Renderer:
         self.camera.lookat[:]=[0,0,1];self.camera.distance=4;self.camera.azimuth=135;self.camera.elevation=-20
     def frame(self,case,t):
         m=self.m; c=case['result'].candidate; pos,v,w=_state(case,t)
-        self.data.mocap_pos[0]=pos;self.data.mocap_quat[0]=_quat(w,t)
-        normal=np.array(c.surface.normal) if c else np.array([0,0,1.])
-        velocity=np.array(c.surface.point_velocity) if c else np.zeros(3)
-        self.data.mocap_pos[1]=_paddle_center(normal,velocity,t)
+        self.data.mocap_pos[0]=pos
+        clip=case['interaction'];idx=int(np.clip(np.searchsorted(clip['times'],t),0,len(clip['times'])-1))
+        self.data.mocap_quat[0]=clip['quaternions'][idx]
+        self.data.mocap_pos[1]=[np.interp(t,clip['times'],clip['racket_positions'][:,i]) for i in range(3)]
+        self.data.mocap_quat[1]=clip['racket_quaternions'][idx]
         self.fit_camera(case)
-        # Align paddle local z normal.
-        z=np.array([0.,0.,1.]);axis=np.cross(z,normal);dot=float(np.dot(z,normal))
-        if np.linalg.norm(axis)<1e-9:q=[1,0,0,0] if dot>0 else [0,1,0,0]
-        else:
-            axis/=np.linalg.norm(axis);a=math.acos(np.clip(dot,-1,1))/2;q=[math.cos(a),*(axis*math.sin(a))]
-        self.data.mocap_quat[1]=q
         m.mj_forward(self.model,self.data);self.render.update_scene(self.data,camera=self.camera)
         # trajectory connectors added into the native MuJoCo scene
         for a,b,col in self._segments(case):
@@ -150,44 +138,53 @@ class Renderer:
             self.render.scene.ngeom+=1
         return self.render.render()
     def _segments(self,c):
-        out=[]
-        for lo,hi,color,style in [(-.35,0,(.05,.9,1,1),0),(0,.35,(1,.32,.025,1),0)]:
-            pts=[_state(c,t)[0] for t in np.linspace(lo,hi,30)]
-            out += [(a,b,color) for a,b in zip(pts,pts[1:])]
-        requested=c['report']['requested']
-        direction=np.asarray(requested['velocity_direction'],dtype=float); direction/=np.linalg.norm(direction)
-        ref_v=direction*requested['speed']
-        pts=[CONTACT+ref_v*q+.5*GRAVITY*q*q for q in np.linspace(0,.35,30)]
-        out += [(pts[i],pts[i+1],(1,.05,.8,1)) for i in range(0,len(pts)-1,2)]
+        clip=c['interaction'];out=[]
+        ct=clip['contact_time'] if clip['contact_time'] is not None else 0.
+        pts=clip['positions']
+        for i,(a,b) in enumerate(zip(pts,pts[1:])):
+            color=(.05,.9,1,1) if clip['times'][i]<ct else (1,.32,.025,1)
+            out.append((a,b,color))
+        target=c['report']['requested']
+        tv=np.asarray(target['velocity_direction'])*target['speed']
+        pts=[CONTACT+tv*t for t in np.linspace(0,clip['times'][-1],45)]
+        out.extend((pts[i],pts[i+1],(1,.05,.8,1)) for i in range(0,len(pts)-1,2))
         return out
     def fit_camera(self,case):
-        times=np.linspace(-.35,.35,41)
-        tracks=[_state(case,float(t))[0] for t in times]
-        cand=case['result'].candidate
-        normal=np.asarray(cand.surface.normal) if cand else np.array([0.,0.,1.])
-        racket_v=np.asarray(cand.surface.point_velocity) if cand else np.zeros(3)
-        tracks.extend(_paddle_center(normal,racket_v,t) for t in times)
-        target=case['report']['requested']
-        d=np.asarray(target['velocity_direction'],dtype=float);d/=max(np.linalg.norm(d),1e-12)
-        tv=d*target['speed']
-        tracks.extend(CONTACT+tv*t+.5*GRAVITY*t*t for t in np.linspace(0,.35,41))
-        pts=np.asarray(tracks)
-        lo,hi=pts.min(axis=0),pts.max(axis=0)
+        clip=case['interaction'];tracks=list(clip['positions'])+list(clip['racket_positions'])
+        target=case['report']['requested'];tv=np.asarray(target['velocity_direction'])*target['speed']
+        tracks.extend(CONTACT+tv*t for t in np.linspace(0,clip['times'][-1],41))
+        pts=np.asarray(tracks);lo,hi=pts.min(axis=0)-.29,pts.max(axis=0)+.29
         self.camera.lookat[:]=(lo+hi)/2
         span=float(np.max(hi-lo))
-        # Conservative perspective fit for the complete XYZ trajectory envelope.
-        self.camera.distance=max(2.2,span*1.8)/float(case.get('scale',1.))
+        self.camera.distance=max(1.1,span*1.4)/float(case.get('scale',1.))
         cam=case.get('camera')
         if cam=='oblique':
-            outgoing=np.asarray(case['report'].get('achieved_velocity',case['vin']),dtype=float)
-            self.camera.azimuth=(math.degrees(math.atan2(outgoing[1],outgoing[0]))-90.)%360.
-        else:self.camera.azimuth={'side':90,'top':0}.get(cam,135)
-        self.camera.elevation=-89 if cam=='top' else -20
+            candidate=case['result'].candidate
+            normal=np.asarray(candidate.surface.normal) if candidate else np.array([0.,0.,1.])
+            view=normal.copy()
+            if view[2]<0:view=-view
+            tangent=np.array([1.,0.,0.]);tangent-=np.dot(tangent,view)*view
+            if np.linalg.norm(tangent)<1e-6:tangent=np.array([0.,1.,0.])
+            view=view+.5*tangent/np.linalg.norm(tangent)
+            self.camera.azimuth=math.degrees(math.atan2(view[1],view[0]))
+            self.camera.elevation=-math.degrees(math.atan2(view[2],math.hypot(*view[:2])))
+        else:
+            self.camera.azimuth={'side':90,'top':0}.get(cam,135)
+            self.camera.elevation=-89 if cam=='top' else -20
+    def bundle(self,case):
+        # 60 distinct native frames per second at the default 0.2x playback speed.
+        times=np.linspace(case['interaction']['times'][0],case['interaction']['times'][-1],85)
+        from PIL import Image
+        frames=[]
+        for t in times:
+            data=io.BytesIO();Image.fromarray(self.frame(case,float(t))).save(data,format='JPEG',quality=80)
+            frames.append('data:image/jpeg;base64,'+base64.b64encode(data.getvalue()).decode())
+        return dict(times=times.tolist(),frames=frames)
     def close(self): self.render.close()
 
 class Server:
     def __init__(self,host='127.0.0.1',port=8765,seed=7):
-        self.lock=threading.RLock();self.case=make_case(seed);self.renderer=None
+        self.lock=threading.RLock();self.case=make_case(seed);self.renderer=None;self.cache={}
         outer=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*a):pass
@@ -197,12 +194,19 @@ class Server:
                 try:self.wfile.write(body)
                 except (BrokenPipeError,ConnectionResetError):pass
             def do_GET(self):
+                path=urlsplit(self.path)
+                if path.path=='/clip':
+                    camera=parse_qs(path.query).get('camera',['oblique'])[0]
+                    if camera not in ('oblique','side','top'):return self.send({'error':'invalid camera'},status=400)
+                    outer.case['camera']=camera
+                    if camera not in outer.cache:outer.cache[camera]=outer.renderer.bundle(outer.case)
+                    return self.send(outer.cache[camera])
                 if self.path=='/':return self.send(HTML.encode(),'text/html')
                 with outer.lock:
                     if self.path.startswith('/frame'):
                         from PIL import Image
                         import io
-                        t=outer.case['t']; arr=outer.renderer.frame(outer.case,t); b=io.BytesIO();Image.fromarray(arr).save(b,format='JPEG');return self.send(b.getvalue(),'image/jpeg')
+                        t=float(parse_qs(path.query).get('t',[outer.case['t']])[0]); arr=outer.renderer.frame(outer.case,t); b=io.BytesIO();Image.fromarray(arr).save(b,format='JPEG');return self.send(b.getvalue(),'image/jpeg')
                     if self.path=='/state':return self.send(outer.public())
                 self.send_error(404)
             def do_POST(self):
@@ -224,8 +228,11 @@ class Server:
                                 updated=make_case(old['seed'],old['mode'],scales=v)
                                 updated.update(t=old['t'],paused=old['paused'],camera=old['camera'],scale=old['scale'])
                                 outer.case=updated
-                            elif a=='restart':outer.case['t']=-.35
-                            elif a=='scrub':outer.case['t']=-.35+.7*float(v)/100
+                            elif a=='restart':outer.case['t']=float(outer.case['interaction']['times'][0])
+                            elif a=='scrub':
+                                value=float(v)
+                                if not math.isfinite(value) or not 0<=value<=100:raise ValueError('scrub must be in [0,100]')
+                                times=outer.case['interaction']['times'];outer.case['t']=float(times[0]+(times[-1]-times[0])*value/100)
                             elif a=='camera':
                                 cam=v if v in ('oblique','side','top') else 'oblique'
                                 outer.case['camera']=cam
@@ -233,6 +240,7 @@ class Server:
                                 factor=float(v)
                                 if factor not in (1.,1.5,2.): raise ValueError('invalid scale')
                                 outer.case['scale']=factor
+                        if self.path=='/new' or d.get('action')=='rescale':outer.cache.clear()
                         return self.send(outer.public())
                 except (ValueError,TypeError,OverflowError) as exc:
                     return self.send({'error':str(exc)},status=400)
@@ -243,14 +251,7 @@ class Server:
         return dict(t=c['t'],paused=c['paused'],report=c['report'])
     def serve(self):
         self.renderer=Renderer()
-        def tick():
-            while True:
-                with self.lock:
-                    if not self.case['paused']:
-                        self.case['t']+=.01
-                        if self.case['t']>.35:self.case['t']=-.35
-                threading.Event().wait(.01)
-        threading.Thread(target=tick,daemon=True).start();self.http.serve_forever()
+        self.http.serve_forever()
     def close(self):self.http.shutdown();self.renderer.close()
 
 def main():

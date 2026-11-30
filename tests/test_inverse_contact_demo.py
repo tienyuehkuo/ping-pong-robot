@@ -91,6 +91,29 @@ def test_native_renderer_full_paths_and_contact(tmp_path):
             Image.fromarray(image).save(tmp_path / ('inverse-contact-'+camera+'.png'))
         segments=renderer._segments(case)
         assert len(segments)>60
-        np.testing.assert_allclose(renderer.data.mocap_pos[0],CONTACT)
+        np.testing.assert_allclose(renderer.data.mocap_pos[0],_state(case,0.)[0])
     finally:
         renderer.close()
+
+
+def test_demo_records_contact_and_replays_independent_states():
+    c=make_case(7,'reachable')
+    clip=c['interaction']
+    assert clip['contact_count']>0
+    assert clip['measured_outgoing_velocity'] is not None
+    for t in (float(clip['times'][0]),float(clip['times'][-1])):
+        p,v,w=_state(c,t)
+        i=0 if t<0 else -1
+        np.testing.assert_allclose(p,clip['positions'][i])
+        np.testing.assert_allclose(v,clip['velocities'][i])
+        np.testing.assert_allclose(w,clip['spins'][i])
+    assert not np.array_equal(clip['velocities'][-1],c['result'].candidate.replay.velocity)
+    assert np.linalg.norm(clip['racket_positions'][-1]-clip['racket_positions'][0])>.01
+
+
+def test_playback_uses_buffered_native_frames_not_sparse_polling():
+    from ping_pong_sim.inverse_contact_demo import HTML
+    assert 'requestAnimationFrame(animate)' in HTML
+    assert 'setInterval' not in HTML
+    assert "api('/clip?camera='" in HTML
+    assert "ctx.drawImage(images[lo]" in HTML
