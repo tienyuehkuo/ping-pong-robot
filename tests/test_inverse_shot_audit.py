@@ -78,3 +78,17 @@ def test_audit_never_enables_collision_geometry(monkeypatch):
     assert report['physics_scope']=='pure_flight'
     assert report['collisions_enabled'] is False
     assert all(not case['geometry'] for case in report['cases'])
+
+
+@pytest.mark.parametrize('exc', [
+    FileNotFoundError(2, 'No such file or directory', 'git'),
+    __import__('subprocess').CalledProcessError(128, ['git', 'rev-parse', 'HEAD']),
+])
+def test_audit_handles_missing_git_binary_or_repo(monkeypatch, exc):
+    import ping_pong_sim.inverse_shot_audit as audit
+    def fail(*args, **kwargs):
+        raise exc
+    monkeypatch.setattr(audit.subprocess, 'check_output', fail)
+    report = audit.run_audit(samples=1, budgets_ms=(1.,), caps=(1,), replay=False)
+    assert report['git_revision'] is None
+    json.dumps(report, allow_nan=False)
