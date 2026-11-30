@@ -1,6 +1,5 @@
 """Independent MuJoCo recording, comparison metrics and HTTP contract."""
 from contextlib import contextmanager
-from http.server import ThreadingHTTPServer
 import json
 import threading
 from urllib.error import HTTPError
@@ -15,7 +14,7 @@ from ping_pong_sim.ball_physics import TIMESTEP, MASS, INERTIA
 
 @contextmanager
 def server(builder=comparison.build_clip):
-    http = ThreadingHTTPServer(('127.0.0.1', 0), comparison.make_handler(builder))
+    http = comparison.ComparisonServer(('127.0.0.1', 0), comparison.make_handler(builder))
     thread = threading.Thread(target=http.serve_forever, daemon=True)
     thread.start()
     try:
@@ -32,7 +31,7 @@ def test_real_simulation_contact_samples_and_error_metrics():
     raw = comparison.sample_cases(7, 1)[0]
     np.testing.assert_allclose(m['incoming_velocity'], raw.velocity, atol=1e-10)
     np.testing.assert_allclose(m['incoming_spin'], raw.spin, atol=1e-10)
-    assert 0 < c['impact_time'] < c['separation_time'] < .1
+    assert 0 < c['impact_time'] < c['separation_time'] < .11
     assert 0 < m['max_penetration_m'] < .002
     assert m['contact_duration_s'] == pytest.approx(c['separation_time']-c['impact_time'])
     times = np.array([f['time'] for f in frames])
@@ -150,11 +149,31 @@ def test_busy_request_does_not_queue_simulation_or_block_ui():
         assert not errors
 
 
-@pytest.mark.skipif(__import__('os').environ.get('TEST_BROWSER') != '1', reason='Opt-in Chromium comparison integration')
+@pytest.mark.skipif(__import__('os').environ.get('TEST_BROWSER') != '1' or __import__('os').environ.get('TEST_NATIVE_RENDER') != '1', reason='Opt-in native MuJoCo and Chromium integration')
 def test_browser_interaction_with_actual_mujoco_clip(tmp_path):
     import subprocess
     from pathlib import Path
     with server() as url:
         completed = subprocess.run(['node', str(Path(__file__).with_name('contact_comparison_browser_check.cjs')),
-            url, str(tmp_path/'comparison.png')], check=True, capture_output=True, text=True, timeout=45)
+            url, str(tmp_path/'comparison.png')], check=True, capture_output=True, text=True, timeout=240)
     assert 'interactive contact browser checks passed' in completed.stdout
+
+
+def test_timed_out_render_keeps_compute_admission_until_worker_finishes(monkeypatch):
+    class Future:
+        callback=None
+        def result(self, timeout): raise comparison.FutureTimeout()
+        def add_done_callback(self, callback): self.callback=callback
+    future=Future()
+    class Pool:
+        def submit(self,*args): return future
+        def shutdown(self,**kwargs): pass
+    monkeypatch.setattr(comparison,'ProcessPoolExecutor',lambda **kwargs: Pool())
+    with server(lambda **kw:{'ok':True}) as url:
+        with pytest.raises(HTTPError) as error: urlopen(url+'/api/render')
+        assert error.value.code==504
+        with pytest.raises(HTTPError) as error: urlopen(url+'/api/clip')
+        assert error.value.code==429
+        assert error.value.headers['Retry-After']=='1'
+        future.callback(future)
+        with urlopen(url+'/api/clip') as response: assert json.load(response)=={'ok':True}

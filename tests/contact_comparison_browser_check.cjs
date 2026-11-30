@@ -6,16 +6,20 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
     executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox']});
   try {
     const page=await browser.newPage({viewport:{width:1280,height:1000}});
+    page.setDefaultTimeout(60000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     let requests=0,latest;
     page.on('response',async r=>{
-      if(r.url().includes('/api/clip')&&r.status()===200){requests++;latest=await r.json()}
+      if(r.url().includes('/api/render')&&r.status()===200){requests++;latest=await r.json()}
     });
     await page.goto(process.argv[2]);
     await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Seed 7'));
     assert.equal(requests,1);assert.equal(latest.seed,7);
+    assert.equal(latest.rendering.source,'native MuJoCo Renderer');
+    assert.equal(await page.locator('#pred').evaluate(e=>e.naturalWidth),560);
+    assert.equal(await page.locator('#sim').evaluate(e=>e.naturalWidth),560);
     assert.ok(latest.metrics.velocity_error_m_s>.1);
-    assert.equal(await page.locator('canvas').count(),2);
+    assert.equal(await page.locator('img.scene').count(),2);
     assert.equal(await page.locator('#scrub').isEnabled(),true);
     const pred=await page.locator('#pred').boundingBox(),sim=await page.locator('#sim').boundingBox();
     assert.ok(sim.x>pred.x);
@@ -29,16 +33,21 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
     assert.equal(Number(await page.locator('#scrub').inputValue()),before);
     await page.locator('#separation').click();
     assert.equal(await page.locator('#time').textContent(),(latest.separation_time*1000).toFixed(4)+' ms');
+    const recorded=JSON.stringify(latest.frames.map(f=>f.simulation));
     await page.locator('#camera').selectOption('side');
-    assert.equal(requests,1); // camera, scrub, replay never resimulate
+    await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('native MuJoCo scenes')&&document.querySelector('#new').disabled===false);
+    assert.equal(requests,2); // camera re-renders the identical recorded dynamics
+    assert.equal(JSON.stringify(latest.frames.map(f=>f.simulation)),recorded);
+    assert.equal(latest.rendering.camera,'side');
     await page.locator('#replay').click();
     await page.waitForFunction(()=>Number(document.querySelector('#scrub').value)>2);
     await page.locator('#toggle').click();
     assert.equal(await page.locator('#toggle').textContent(),'Resume');
     const paused=await page.locator('#time').textContent();
     await page.locator('#camera').selectOption('oblique');
+    await page.waitForFunction(()=>document.querySelector('#new').disabled===false);
     assert.equal(await page.locator('#time').textContent(),paused);
-    assert.equal(requests,1);
+    assert.equal(requests,3);
     await page.locator('#impact').click();
     await page.screenshot({path:process.argv[3],fullPage:true});
     await page.locator('#friction').fill('0');
@@ -55,7 +64,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
     await page.screenshot({path:process.argv[3].replace('.png','-mobile.png'),fullPage:true});
     // Failure must retain the old clip rather than inventing a replacement.
     const max=await page.locator('#scrub').getAttribute('max');
-    await page.route('**/api/clip?**',r=>r.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'deliberate test failure'})}));
+    await page.route('**/api/render?**',r=>r.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'deliberate test failure'})}));
     await page.locator('#new').click();
     await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('deliberate test failure'));
     assert.equal(await page.locator('#scrub').getAttribute('max'),max);

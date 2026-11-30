@@ -1,11 +1,14 @@
 """Interactive, synchronized contact prediction versus recorded MuJoCo dynamics.
 
-Canvas is only the renderer. The simulated trajectory is independently stepped
-by MuJoCo; it is never overwritten with predictor states. No OpenGL is required.
+Both panes use native MuJoCo rendering of recorded states. The simulated
+trajectory is independently stepped and never overwritten with predictor states.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlsplit
+from concurrent.futures import ProcessPoolExecutor, TimeoutError as FutureTimeout
+from functools import lru_cache
+import multiprocessing
 import argparse
 import json
 import math
@@ -23,6 +26,9 @@ DAMPING = 1000.
 ZETA = DAMPING / (2*math.sqrt(STIFFNESS))
 REFERENCE_E = math.exp(-math.pi*ZETA/math.sqrt(1-ZETA**2))
 ALLOWED_TIMESTEPS = (TIMESTEP, TIMESTEP/2)
+LEAD_TIME = .1
+DURATION = .26
+FLIGHT_SAMPLE = .004
 
 
 def _validate(seed, friction, dt):
@@ -50,7 +56,7 @@ def _advance_quaternion(q, world_spin, duration):
 
 
 def build_clip(seed=7, friction=.3, dt=TIMESTEP):
-    """One independent sphere-plane simulation; 25 ms approach + 75 ms rebound.
+    """One independent sphere-plane simulation; 100 ms approach + 160 ms rebound.
 
     Gravity/aerodynamics disabled to isolate contact-response differences.
     Reference restitution comes from a spring/damper approximation, NOT fitted
@@ -62,7 +68,7 @@ def build_clip(seed=7, friction=.3, dt=TIMESTEP):
     started = time.monotonic()
     case = sample_cases(seed, 1)[0]
     incoming_v, incoming_w = case.velocity, case.spin
-    lead = .025
+    lead = LEAD_TIME
     position = np.array([0., 0., RADIUS]) - incoming_v*lead
     xml = f'''<mujoco>
       <option timestep="{dt}" gravity="0 0 0" integrator="implicitfast" cone="elliptic"/>
@@ -108,8 +114,8 @@ def build_clip(seed=7, friction=.3, dt=TIMESTEP):
         else:
             records.append(record)
 
-    # All contact integration steps are retained; flight samples every 1 ms.
-    while data.time < .1 - dt/2:
+    # All contact steps are retained; 4 ms flight samples preserve straight paths.
+    while data.time < DURATION - dt/2:
         touching = data.ncon > 0
         state = None
         if touching and impact is None:
@@ -130,7 +136,7 @@ def build_clip(seed=7, friction=.3, dt=TIMESTEP):
                 separation = dict(time=float(data.time), state=state)
         if touching or touching != previous_touching or data.time >= next_sample - 1e-12:
             save(state if state is not None else snapshot(), touching)
-            next_sample = max(next_sample, math.floor((data.time+1e-10)/.001+1)*.001)
+            next_sample = max(next_sample, math.floor((data.time+1e-10)/FLIGHT_SAMPLE+1)*FLIGHT_SAMPLE)
         max_penetration = max(max_penetration, RADIUS-float(data.qpos[2]))
         previous_touching = touching
         old_time = data.time
@@ -185,7 +191,7 @@ def build_clip(seed=7, friction=.3, dt=TIMESTEP):
         preparation_s=time.monotonic()-started,
         notes=[
             'Left: instantaneous impulse prediction. Right: independently stepped MuJoCo compliant contact.',
-            'Canvas draws recorded 3D states; these are not MuJoCo-rendered camera images.',
+            'Numeric states are recorded independently; native MuJoCo scene replay does not rerun or modify the collision.',
             'Gravity and aerodynamics disabled to isolate contact; fixed massive plane, thin-shell ball.',
             'Same measured onset state; nominal contact point (0,0,0), onset has timestep-scale penetration.',
             'Reference restitution is derived from numerical spring/damper settings, not fitted to the observed rebound.',
@@ -196,16 +202,46 @@ def build_clip(seed=7, friction=.3, dt=TIMESTEP):
     return result
 
 
+@lru_cache(maxsize=2)
+def _cached_simulation(seed, friction, dt):
+    return build_clip(seed, friction, dt)
+
+
+@lru_cache(maxsize=2)
+def render_worker(seed, friction, dt, camera):
+    # Spawn worker owns OpenGL context; camera changes reuse identical dynamics.
+    from ping_pong_sim.contact_scene import render_scene_clip
+    return render_scene_clip(_cached_simulation(seed, friction, dt), camera)
+
+
+class ComparisonServer(ThreadingHTTPServer):
+    def server_close(self):
+        try:
+            super().server_close()
+        finally:
+            self.RequestHandlerClass.close_worker()
+
+
 def make_handler(builder=build_clip):
-    # One simulation at a time; excess compute requests are refused, not queued.
+    # One simulation/render preparation at a time; no unbounded compute queue.
     busy = threading.BoundedSemaphore(1)
+    pool = None
     class Handler(BaseHTTPRequestHandler):
+        @staticmethod
+        def close_worker():
+            nonlocal pool
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
+                pool = None
+
         def reply(self, status, body, content_type='application/json; charset=utf-8'):
             raw = body if isinstance(body, bytes) else json.dumps(body, allow_nan=False).encode()
             self.send_response(status)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(raw)))
             self.send_header('Cache-Control', 'no-store')
+            if status == 429:
+                self.send_header('Retry-After', '1')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.end_headers()
             try:
@@ -218,12 +254,16 @@ def make_handler(builder=build_clip):
             if url.path == '/':
                 body = files('ping_pong_sim.data').joinpath('contact_comparison.html').read_bytes()
                 return self.reply(200, body, 'text/html; charset=utf-8')
-            if url.path != '/api/clip':
+            if url.path not in ('/api/clip', '/api/render'):
                 return self.reply(404, {'error':'Not found'})
             try:
                 query = parse_qs(url.query, keep_blank_values=True, max_num_fields=6)
-                if set(query)-{'seed','friction','dt'} or any(len(v) != 1 for v in query.values()):
-                    raise ValueError('Only one seed, friction and dt parameter is accepted')
+                allowed = {'seed','friction','dt'} | ({'camera'} if url.path == '/api/render' else set())
+                if set(query)-allowed or any(len(v) != 1 for v in query.values()):
+                    raise ValueError('Unknown or duplicate query parameter')
+                camera = query.get('camera', ['oblique'])[0]
+                if camera not in ('oblique', 'side', 'top'):
+                    raise ValueError('Unknown camera')
                 seed = int(query.get('seed', ['7'])[0])
                 friction = float(query.get('friction', ['.3'])[0])
                 dt = float(query.get('dt', [str(TIMESTEP)])[0])
@@ -232,13 +272,29 @@ def make_handler(builder=build_clip):
                 return self.reply(400, {'error':str(exc)})
             if not busy.acquire(blocking=False):
                 return self.reply(429, {'error':'Simulation busy; retry after the current clip finishes'})
+            release_now = True
             try:
-                result = builder(seed=seed, friction=friction, dt=dt)
+                if url.path == '/api/render':
+                    nonlocal pool
+                    if pool is None:
+                        pool = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context('spawn'))
+                    future = pool.submit(render_worker, seed, friction, dt, camera)
+                    try:
+                        result = future.result(timeout=120)
+                    except FutureTimeout:
+                        # A timed-out HTTP wait does not stop the render. Keep
+                        # admission occupied until it exits; never queue more work.
+                        release_now = False
+                        future.add_done_callback(lambda finished: busy.release())
+                        return self.reply(504, {'error':'Native rendering exceeded the response wait; worker still busy until it finishes'})
+                else:
+                    result = builder(seed=seed, friction=friction, dt=dt)
                 return self.reply(200, result)
             except Exception as exc:
                 return self.reply(500, {'error':f'Clip preparation failed: {exc}'})
             finally:
-                busy.release()
+                if release_now:
+                    busy.release()
 
         def log_message(self, fmt, *args):
             pass
@@ -250,7 +306,7 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8080)
     args = parser.parse_args()
-    with ThreadingHTTPServer((args.host, args.port), make_handler()) as server:
+    with ComparisonServer((args.host, args.port), make_handler()) as server:
         print(f'Contact comparison: http://{args.host}:{server.server_port}', flush=True)
         try:
             server.serve_forever()
