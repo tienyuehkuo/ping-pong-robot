@@ -196,6 +196,15 @@ def check_candidate(result, case, config, replay=True):
     return problems, checks
 
 
+def _git_revision():
+    try:
+        return subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def run_audit(*, samples=200, budgets_ms=(1,5,10,20,50,200), caps=(32,512),
               repeats=1, seed=20261130, output=None, replay=True):
     if (isinstance(samples,bool) or not isinstance(samples,int) or samples<1 or
@@ -264,7 +273,7 @@ def run_audit(*, samples=200, budgets_ms=(1,5,10,20,50,200), caps=(32,512),
                   python=platform.python_version(),platform=platform.platform(),numpy=np.__version__,
                   scipy=scipy.__version__,source_sha256=hashes,
                   ending_source_sha256=ending_hashes,source_changed_during_run=hashes!=ending_hashes,
-                  git_revision=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+                  git_revision=_git_revision(),
                   configuration=plain(base_config),cases=plain(cases),rows=plain(rows),summary=summarize(rows),
                   scope='Pure-flight paired random requests under provisional model; no collision detection or rejection. Wall budgets are cooperative; scales are not success tolerances. Finer replay shares the force law. Shared-host timing is not a hard real-time guarantee.')
     report = plain(report)
