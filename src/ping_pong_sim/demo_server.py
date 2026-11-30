@@ -44,6 +44,19 @@ HTML_PAGE = """<!doctype html>
   .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 10px 12px; }
   .label { color: #8b949e; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; }
   .val { font-size: 1.0rem; font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .objective-graphs { width: 680px; max-width: 94vw; }
+  .objective-graphs h2 { font-size: 1.1rem; margin: 0 0 6px; }
+  .graph-note { color: #a7b4c4; font-size: .84rem; line-height: 1.5; margin: 0 0 12px; }
+  .gauges { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .gauge { padding: 13px; border: 1px solid #354252; border-radius: 10px; background: #161f2a; min-width: 0; }
+  .gauge-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .gauge-name { font-weight: 600; font-size: .94rem; }
+  .gauge-ratio { font-size: 1.02rem; font-weight: 700; color: #f5bb65; font-variant-numeric: tabular-nums; }
+  .gauge.pending .gauge-ratio { color: #89baff; }
+  .gauge-caption { font-size: .77rem; color: #a7b4c4; min-height: 2.4em; margin-top: 6px; }
+  .gauge svg { width: 100%; height: auto; display: block; overflow: visible; }
+  summary { cursor: pointer; color: #a7b4c4; padding: 8px 0; }
+  @media (max-width: 540px) { .gauges { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -73,12 +86,18 @@ HTML_PAGE = """<!doctype html>
   </div>
   <div id="inverseMetrics" class="sub"></div>
   <div id="timingMetrics" class="sub"></div>
-  <div id="objectiveTable" style="max-width:96vw;overflow:auto;display:none">
+  <section id="objectiveGraphs" class="objective-graphs" style="display:none" aria-labelledby="graphsTitle">
+    <h2 id="graphsTitle">How far off is each objective?</h2>
+    <p class="graph-note">Left is closer to the target. The dashed <b>1×</b> line is one error scale—not a pass/fail limit. All six charts use the same 0–4× axis. Blue diamond: prediction. Amber dot/bar: actual MuJoCo arrival.</p>
+    <div id="objectiveGauges" class="gauges"></div>
+  </section>
+  <details id="objectiveTable" style="max-width:96vw;overflow:auto;display:none">
+    <summary>Exact target, scale and measured numbers</summary>
     <p>All values are at the chosen arrival instant. Angle errors/scales are in degrees; direction values are unit vectors. Scales are preferences, not success tolerances.</p>
     <table style="border-collapse:collapse;font-size:0.8rem;text-align:right"><thead><tr>
       <th>Objective</th><th>Target</th><th>Scale</th><th>Predicted</th><th>MuJoCo actual</th><th>Actual error</th><th>Error / scale</th>
     </tr></thead><tbody id="objectiveRows"></tbody></table>
-  </div>
+  </details>
   <div class="stats">
     <div class="card"><div class="label">Ball #</div><div class="val" id="ball">-</div></div>
     <div class="card"><div class="label">Table Bounces</div><div class="val" id="bounces">0</div></div>
@@ -88,6 +107,73 @@ HTML_PAGE = """<!doctype html>
     <div class="card"><div class="label" id="fpsLabel">Render FPS</div><div class="val" id="fps">-</div></div>
   </div>
 <script>
+const OBJECTIVE_LABELS = {position:'Position', speed:'Speed', velocity_direction:'Velocity direction', spin_rate:'Spin rate', spin_direction:'Spin direction', arrival_time:'Arrival time'};
+function gaugeModel(row) {
+  const finite = v => typeof v === 'number' && Number.isFinite(v);
+  const scaleOK = finite(row.scale) && row.scale > 0;
+  const ratio = error => {
+    const value = scaleOK && finite(error) ? Math.abs(error / row.scale) : null;
+    return finite(value) ? value : null;
+  };
+  const actual = ratio(row.actual_error);
+  const predicted = ratio(row.predicted_error);
+  const x = ratio => ratio === null ? null : 16 + 264*Math.min(ratio,4)/4;
+  return {actual,predicted,actualX:x(actual),predictedX:x(predicted),
+          actualOverflow:actual !== null && actual > 4, predictedOverflow:predicted !== null && predicted > 4};
+}
+function renderObjectiveGauges(rows) {
+  const container = document.getElementById('objectiveGauges');
+  container.replaceChildren();
+  document.getElementById('objectiveGraphs').style.display = rows.length ? 'block' : 'none';
+  for (const row of rows) {
+    const model = gaugeModel(row);
+    const actual = model.actual !== null;
+    const ratio = actual ? model.actual : model.predicted;
+    const name = OBJECTIVE_LABELS[row.name] || row.name;
+    const card = document.createElement('article');
+    card.className = 'gauge' + (actual ? '' : ' pending');
+    const top = document.createElement('div'); top.className = 'gauge-top';
+    const title = document.createElement('span'); title.className = 'gauge-name'; title.textContent = name;
+    const badge = document.createElement('span'); badge.className = 'gauge-ratio';
+    badge.textContent = ratio === null ? 'Awaiting solution' : ratio.toFixed(2)+'× scale';
+    top.append(title,badge); card.appendChild(top);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 296 62'); svg.setAttribute('role','img');
+    svg.setAttribute('aria-label',name+': '+(actual?'actual':'predicted')+' absolute error '+(ratio===null?'unavailable':ratio.toFixed(3)+' error scales')+'. One scale is a preference, not a success threshold.');
+    function shape(tag, attributes, text) {
+      const node = document.createElementNS('http://www.w3.org/2000/svg',tag);
+      for (const [key,value] of Object.entries(attributes)) node.setAttribute(key,String(value));
+      if (text !== undefined) node.textContent = text;
+      svg.appendChild(node); return node;
+    }
+    shape('rect',{x:16,y:17,width:264,height:17,rx:5,fill:'#273444'});
+    shape('rect',{x:16,y:17,width:66,height:17,rx:5,fill:'#344b62'});
+    if (actual) {
+      shape('rect',{x:16,y:21,width:Math.max(0,model.actualX-16),height:9,rx:4,fill:'#f5bb65'});
+      shape('circle',{cx:model.actualX,cy:25.5,r:5,fill:'#f5bb65',stroke:'#101820','stroke-width':1.5});
+      if(model.actualOverflow) shape('path',{d:'M 274 17 L 286 25 L 274 34',fill:'none',stroke:'#f5bb65','stroke-width':2});
+    }
+    shape('line',{x1:82,x2:82,y1:8,y2:40,stroke:'#e4edf7','stroke-width':1.5,'stroke-dasharray':'3 3'});
+    if(model.predictedX !== null) {
+      const x=model.predictedX;
+      shape('path',{d:'M '+x+' 12 l 5 -5 l 5 5 l -5 5 Z',transform:'translate(-5 0)',fill:'#89baff',stroke:'#0f1419','stroke-width':1});
+      if(model.predictedOverflow) shape('text',{x:280,y:9,fill:'#89baff','font-size':9,'text-anchor':'end'},'>4 predicted');
+    }
+    for(let n=0;n<=4;n++) shape('text',{x:16+66*n,y:54,fill:n===1?'#e4edf7':'#a7b4c4','font-size':10,'text-anchor':'middle'},n+'×');
+    card.appendChild(svg);
+    const caption=document.createElement('div'); caption.className='gauge-caption';
+    if(ratio===null) caption.textContent='No finite error available yet.';
+    else {
+      const signed=actual?row.actual_error:row.predicted_error;
+      let direction='';
+      if(row.name==='speed') direction=signed<0?'slower':signed>0?'faster':'on target';
+      if(row.name==='spin_rate') direction=signed<0?'less spin':signed>0?'more spin':'on target';
+      if(row.name==='arrival_time') direction=signed<0?'early':signed>0?'late':'on time';
+      caption.textContent=(actual?'Measured at arrival':'Prediction only · awaiting arrival')+(direction?' · '+direction:'')+(ratio>4?' · exceeds chart; exact ratio shown above':'');
+    }
+    card.appendChild(caption); container.appendChild(card);
+  }
+}
 async function ctl(action, value) {
   await fetch('/control', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action, value})});
   poll();
@@ -107,6 +193,7 @@ async function poll() {
       document.getElementById('inverseMetrics').textContent = 'Displayed seed/preset: ' + (s.displayed_seed ?? s.seed ?? '-') + '/' + (s.displayed_preset ?? s.preset ?? '-') + ' | Requested: ' + (s.requested_seed ?? s.seed ?? '-') + '/' + (s.requested_preset ?? s.preset ?? '-') + ' | Search: ' + load + ' | Solver: ' + (s.solver_status || '-') + ' | Target error: ' + error + ' | Contacts: ' + ((s.contacts_before_arrival || []).join(', ') || 'none') + (s.error ? ' | ' + s.error : '');
       document.getElementById('objectiveControls').style.display = s.objectives === 'all' || s.search_state ? 'flex' : 'none';
       document.getElementById('objectiveTable').style.display = s.metric_rows ? 'block' : 'none';
+      renderObjectiveGauges(s.metric_rows || []);
       const format = v => v == null ? '-' : Array.isArray(v) ? '[' + v.map(x=>Number(x).toFixed(3)).join(', ') + ']' : Number(v).toPrecision(4);
       const body = document.getElementById('objectiveRows');
       body.replaceChildren();

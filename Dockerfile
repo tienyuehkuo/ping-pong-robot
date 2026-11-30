@@ -7,7 +7,7 @@ COPY tests ./tests
 RUN pip install --no-cache-dir ".[test]"
 ENV MUJOCO_GL=osmesa
 ENV LIBGL_ALWAYS_SOFTWARE=1
-RUN python -m pytest -q tests/test_playground.py tests/test_literature_models.py tests/test_contact_models.py tests/test_empirical_calibration.py tests/test_demo_server.py tests/test_inverse_shot.py tests/test_inverse_replay.py tests/test_buffered_replay.py tests/test_buffered_replay_integration.py
+RUN python -m pytest -q tests/test_playground.py tests/test_literature_models.py tests/test_contact_models.py tests/test_empirical_calibration.py tests/test_demo_server.py tests/test_inverse_shot.py tests/test_inverse_replay.py tests/test_buffered_replay.py tests/test_buffered_replay_integration.py tests/test_demo_gauges.py
 EXPOSE 8080
 ENTRYPOINT ["ping-pong-demo"]
 CMD ["--host", "0.0.0.0", "--port", "8080"]
