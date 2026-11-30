@@ -10,6 +10,27 @@ slip vector, seed and display scale. Change --seed for a different reproducible
 sequence. Optional --restitution and --friction specify **generic assumed**
 coefficients; the defaults e=0.8 and mu=0.3 are not calibrated table or rubber data.
 
+## Docker (Linux/macOS shell)
+
+Use a checkout containing the contact-demo module (the PR #11 branch until it
+is merged). From the repository root:
+
+    docker build -t ping-pong-demo .
+    mkdir -p results
+    docker run --rm --entrypoint python -v "$PWD/results:/app/results" ping-pong-demo -m ping_pong_sim.contact_demo --output /app/results/contact-demo.gif --seed 7 --balls 6
+
+Open results/contact-demo.gif in a browser or image viewer. The JSON metrics
+are in results/contact-demo.json. No port mapping is needed: this command exports
+files and exits; it does not start the older browser/MJPEG launcher. Override the
+image ENTRYPOINT as shown, otherwise module arguments go to the wrong program.
+Change --seed to get another sequence. Docker Desktop must be running when using
+Docker Desktop. For PowerShell, replace the mount with:
+
+    -v "${PWD}/results:/app/results"
+
+Docker itself has not been built or run on this development host because the
+Docker executable is absent. The module export and contact tests run locally.
+
 ## What you see
 
 - Every sphere touches the same marked surface point (0,0,0); its center at impact
