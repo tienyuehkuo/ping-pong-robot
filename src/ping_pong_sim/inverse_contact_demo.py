@@ -108,12 +108,12 @@ def _paddle_center(normal,point_velocity,t):
     return CONTACT-(RADIUS+.008)*np.asarray(normal)+np.asarray(point_velocity)*t
 
 class Renderer:
-    def __init__(self):
+    def __init__(self, *, world_xml=""):
         import mujoco
         self.m=mujoco
         self.xml=f"""<mujoco><statistic extent='2' center='0 0 1.2'/><visual><map znear='.001' zfar='100'/><global offwidth='900' offheight='600'/><headlight ambient='.55 .55 .55' diffuse='.75 .75 .75' specular='.2 .2 .2'/></visual>
         <asset><texture type='skybox' builtin='gradient' rgb1='.12 .18 .25' rgb2='.48 .58 .65' width='512' height='3072'/><texture name='paint' type='cube' builtin='checker' rgb1='1 .9 .62' rgb2='.4 .15 .55' width='64' height='64'/><material name='paint' texture='paint'/></asset><worldbody><light pos='0 -3 6' dir='0 0 -1' diffuse='1 1 1' specular='.3 .3 .3'/><light pos='-4 2 3' dir='1 -1 -1' diffuse='.45 .55 .75' specular='.1 .1 .1'/>
-        <body name='ball' mocap='true'><geom type='sphere' size='{RADIUS}' material='paint'/></body>
+        {world_xml}<body name='ball' mocap='true'><geom type='sphere' size='{RADIUS}' material='paint'/></body>
         <body name='paddle' mocap='true'><geom type='cylinder' size='.12 .008' quat='1 0 0 0' rgba='.3 .58 .9 1'/><geom type='capsule' fromto='0 -.10 0 0 -.28 0' size='.013' rgba='.65 .4 .17 1'/></body>
         </worldbody></mujoco>"""
         self.model=mujoco.MjModel.from_xml_string(self.xml); self.data=mujoco.MjData(self.model)
@@ -121,7 +121,7 @@ class Renderer:
         self.camera=mujoco.MjvCamera(); self.camera.type=mujoco.mjtCamera.mjCAMERA_FREE
         self.camera.lookat[:]=[0,0,1];self.camera.distance=4;self.camera.azimuth=135;self.camera.elevation=-20
     def frame(self,case,t):
-        m=self.m; c=case['result'].candidate; pos,v,w=_state(case,t)
+        m=self.m; pos,v,w=_state(case,t)
         self.data.mocap_pos[0]=pos
         clip=case['interaction'];idx=int(np.clip(np.searchsorted(clip['times'],t),0,len(clip['times'])-1))
         self.data.mocap_quat[0]=clip['quaternions'][idx]
@@ -173,7 +173,7 @@ class Renderer:
             self.camera.elevation=-89 if cam=='top' else -20
     def bundle(self,case):
         # 60 distinct native frames per second at the default 0.2x playback speed.
-        times=np.linspace(case['interaction']['times'][0],case['interaction']['times'][-1],85)
+        times=np.linspace(case['interaction']['times'][0],case['interaction']['times'][-1],getattr(self,'frame_count',85))
         from PIL import Image
         frames=[]
         for t in times:
@@ -183,8 +183,9 @@ class Renderer:
     def close(self): self.render.close()
 
 class Server:
-    def __init__(self,host='127.0.0.1',port=8765,seed=7):
-        self.lock=threading.RLock();self.case=make_case(seed);self.renderer=None;self.cache={}
+    def __init__(self,host='127.0.0.1',port=8765,seed=7, *, case_factory=make_case, renderer_factory=Renderer, html=HTML):
+        self.renderer_factory=renderer_factory
+        self.lock=threading.RLock();self.case=case_factory(seed);self.renderer=None;self.cache={}
         outer=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*a):pass
@@ -201,7 +202,7 @@ class Server:
                     outer.case['camera']=camera
                     if camera not in outer.cache:outer.cache[camera]=outer.renderer.bundle(outer.case)
                     return self.send(outer.cache[camera])
-                if self.path=='/':return self.send(HTML.encode(),'text/html')
+                if self.path=='/':return self.send(html.encode(),'text/html')
                 with outer.lock:
                     if self.path.startswith('/frame'):
                         from PIL import Image
@@ -219,13 +220,13 @@ class Server:
                 try:
                     with outer.lock:
                         if self.path=='/new':
-                            outer.case=make_case(int(outer.case['seed'])+1,d.get('mode','reachable'),d.get('scales',(.6,.25,45,.4)))
+                            outer.case=case_factory(int(outer.case['seed'])+1,d.get('mode','reachable'),d.get('scales',(.6,.25,45,.4)))
                         elif self.path=='/control':
                             a=d.get('action');v=d.get('value')
                             if a=='toggle':outer.case['paused']=not outer.case['paused']
                             elif a=='rescale':
                                 old=outer.case
-                                updated=make_case(old['seed'],old['mode'],scales=v)
+                                updated=case_factory(old['seed'],old['mode'],scales=v)
                                 updated.update(t=old['t'],paused=old['paused'],camera=old['camera'],scale=old['scale'])
                                 outer.case=updated
                             elif a=='restart':outer.case['t']=float(outer.case['interaction']['times'][0])
@@ -250,7 +251,7 @@ class Server:
         c=self.case
         return dict(t=c['t'],paused=c['paused'],report=c['report'])
     def serve(self):
-        self.renderer=Renderer()
+        self.renderer=self.renderer_factory()
         self.http.serve_forever()
     def close(self):self.http.shutdown();self.renderer.close()
 
