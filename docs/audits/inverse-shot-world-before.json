@@ -1,0 +1,340 @@
+{
+  "selection": "Worst predicted-cost case per family/budget/cap stratum, first limit strata; not representative.",
+  "source_sha256": {
+    "inverse_shot.py": "982fe182430c1066e17e8a1128e214a2f36dd2f5ccd3f83fd2262725267ada54",
+    "forward_flight.py": "21875ff607f10929052240e5bdc91e735cb92a8c7d11af27ed5aada0f61a1774",
+    "inverse_shot_audit.py": "0a69553ca01ed5706fb9e03e192ab89cbf68da7b165f98c7f10bff7a209c2287"
+  },
+  "cases": [
+    {
+      "case_id": 137,
+      "family": "arbitrary_table",
+      "budget_ms": 20.0,
+      "evaluation_cap": 32,
+      "contacts": {},
+      "arrival_time_s": 0.9294631397753227,
+      "requested_arrival_s": 0.9294631397753227,
+      "position_difference_m": 9.326675899406965e-05,
+      "velocity_difference_m_s": 3.696964990035149e-05,
+      "spin_difference_rad_s": 3.704182953623407e-06,
+      "predicted_cost": 8558.766173647355,
+      "actual_cost": 8560.599851955458,
+      "actual_errors": {
+        "position": 0.5640444915318009,
+        "speed": -0.8500464718892724,
+        "velocity_direction": 0.6332413130730988,
+        "spin_rate": -4.968702157697379,
+        "spin_direction": 1.0717219910795916e-14,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 92.4776619482007,
+        "speed": -1.097456601750944,
+        "velocity_direction": 2.6929920269547525,
+        "spin_rate": -0.1589827028351821,
+        "spin_direction": 9.062001886734905e-15,
+        "arrival_time": 0.0
+      }
+    },
+    {
+      "case_id": 137,
+      "family": "arbitrary_table",
+      "budget_ms": 20.0,
+      "evaluation_cap": 512,
+      "contacts": {},
+      "arrival_time_s": 0.9294631397753227,
+      "requested_arrival_s": 0.9294631397753227,
+      "position_difference_m": 9.326675899406965e-05,
+      "velocity_difference_m_s": 3.696964990035149e-05,
+      "spin_difference_rad_s": 3.704182953623407e-06,
+      "predicted_cost": 8558.766173647355,
+      "actual_cost": 8560.599851955458,
+      "actual_errors": {
+        "position": 0.5640444915318009,
+        "speed": -0.8500464718892724,
+        "velocity_direction": 0.6332413130730988,
+        "spin_rate": -4.968702157697379,
+        "spin_direction": 1.0717219910795916e-14,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 92.4776619482007,
+        "speed": -1.097456601750944,
+        "velocity_direction": 2.6929920269547525,
+        "spin_rate": -0.1589827028351821,
+        "spin_direction": 9.062001886734905e-15,
+        "arrival_time": 0.0
+      }
+    },
+    {
+      "case_id": 136,
+      "family": "arbitrary_table",
+      "budget_ms": 200.0,
+      "evaluation_cap": 32,
+      "contacts": {},
+      "arrival_time_s": 0.8874483788909657,
+      "requested_arrival_s": 0.8874483788909657,
+      "position_difference_m": 9.402603049759425e-05,
+      "velocity_difference_m_s": 3.941075005504901e-05,
+      "spin_difference_rad_s": 8.235929185947769e-06,
+      "predicted_cost": 8748.31817092466,
+      "actual_cost": 8748.135520028703,
+      "actual_errors": {
+        "position": 0.8072328014970976,
+        "speed": -10.420782599436539,
+        "velocity_direction": 1.7897605349662495,
+        "spin_rate": -25.86491188066121,
+        "spin_direction": 0.11483033712784099,
+        "arrival_time": -0.030518458220732514
+      },
+      "actual_normalized_errors": {
+        "position": 77.23867254269334,
+        "speed": -52.113072106733526,
+        "velocity_direction": 7.7076539050548165,
+        "spin_rate": -0.324507858544423,
+        "spin_direction": 0.5747596298287941,
+        "arrival_time": -2.5898101797703474
+      }
+    },
+    {
+      "case_id": 137,
+      "family": "arbitrary_table",
+      "budget_ms": 200.0,
+      "evaluation_cap": 512,
+      "contacts": {},
+      "arrival_time_s": 0.9294631397753227,
+      "requested_arrival_s": 0.9294631397753227,
+      "position_difference_m": 9.326846336772193e-05,
+      "velocity_difference_m_s": 3.697055052508159e-05,
+      "spin_difference_rad_s": 3.7041830317419543e-06,
+      "predicted_cost": 8557.107938268715,
+      "actual_cost": 8558.940996458263,
+      "actual_errors": {
+        "position": 0.5639897778751316,
+        "speed": -0.8501538672182525,
+        "velocity_direction": 0.6332374374750878,
+        "spin_rate": -4.968702157697457,
+        "spin_direction": 7.35381671261167e-15,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 92.4686913951302,
+        "speed": -1.0975952550089527,
+        "velocity_direction": 2.6929755451581165,
+        "spin_rate": -0.1589827028351846,
+        "spin_direction": 6.218058552410593e-15,
+        "arrival_time": 0.0
+      }
+    },
+    {
+      "case_id": 78,
+      "family": "partial_table",
+      "budget_ms": 20.0,
+      "evaluation_cap": 32,
+      "contacts": {},
+      "arrival_time_s": 0.5712142706146455,
+      "requested_arrival_s": 0.5712142706146455,
+      "position_difference_m": 5.154036589305093e-05,
+      "velocity_difference_m_s": 2.1147044014493736e-05,
+      "spin_difference_rad_s": 6.668292492800806e-16,
+      "predicted_cost": 1467.197323704577,
+      "actual_cost": 1467.483561814209,
+      "actual_errors": {
+        "position": 0.25063446020723423,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 38.30774806503521,
+        "arrival_time": 0.0
+      }
+    },
+    {
+      "case_id": 78,
+      "family": "partial_table",
+      "budget_ms": 20.0,
+      "evaluation_cap": 512,
+      "contacts": {},
+      "arrival_time_s": 0.5712142706146455,
+      "requested_arrival_s": 0.5712142706146455,
+      "position_difference_m": 5.154036589305093e-05,
+      "velocity_difference_m_s": 2.1147044014493736e-05,
+      "spin_difference_rad_s": 6.668292492800806e-16,
+      "predicted_cost": 1467.197323704577,
+      "actual_cost": 1467.483561814209,
+      "actual_errors": {
+        "position": 0.25063446020723423,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 38.30774806503521,
+        "arrival_time": 0.0
+      }
+    },
+    {
+      "case_id": 78,
+      "family": "partial_table",
+      "budget_ms": 200.0,
+      "evaluation_cap": 32,
+      "contacts": {},
+      "arrival_time_s": 0.5779978327265236,
+      "requested_arrival_s": 0.5779978327265236,
+      "position_difference_m": 5.29321592568067e-05,
+      "velocity_difference_m_s": 2.225663539827588e-05,
+      "spin_difference_rad_s": 2.197559015944944e-07,
+      "predicted_cost": 873.8931161101781,
+      "actual_cost": 873.9697909328939,
+      "actual_errors": {
+        "position": 0.19340888714616397,
+        "arrival_time": 0.006783562111878139
+      },
+      "actual_normalized_errors": {
+        "position": 29.56121403340938,
+        "arrival_time": 0.32313434335299873
+      }
+    },
+    {
+      "case_id": 78,
+      "family": "partial_table",
+      "budget_ms": 200.0,
+      "evaluation_cap": 512,
+      "contacts": {},
+      "arrival_time_s": 0.5779978327265236,
+      "requested_arrival_s": 0.5779978327265236,
+      "position_difference_m": 5.29321592568067e-05,
+      "velocity_difference_m_s": 2.225663539827588e-05,
+      "spin_difference_rad_s": 2.197559015944944e-07,
+      "predicted_cost": 873.8931161101781,
+      "actual_cost": 873.9697909328939,
+      "actual_errors": {
+        "position": 0.19340888714616397,
+        "arrival_time": 0.006783562111878139
+      },
+      "actual_normalized_errors": {
+        "position": 29.56121403340938,
+        "arrival_time": 0.32313434335299873
+      }
+    },
+    {
+      "case_id": 83,
+      "family": "reachable_table",
+      "budget_ms": 20.0,
+      "evaluation_cap": 32,
+      "contacts": {},
+      "arrival_time_s": 0.3274210209686519,
+      "requested_arrival_s": 0.3274210209686519,
+      "position_difference_m": 3.95208386738287e-05,
+      "velocity_difference_m_s": 4.191998010304089e-05,
+      "spin_difference_rad_s": 5.754855815364746e-06,
+      "predicted_cost": 2304.229169451531,
+      "actual_cost": 2304.5062692170245,
+      "actual_errors": {
+        "position": 0.46921788990370855,
+        "speed": -0.9393686489237085,
+        "velocity_direction": 0.060900958050693184,
+        "spin_rate": -7.48815241387544,
+        "spin_direction": 1.57337212121226e-14,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 47.98931881295911,
+        "speed": -1.1932128177669705,
+        "velocity_direction": 0.1377074104747492,
+        "spin_rate": -0.2980418188944774,
+        "spin_direction": 2.6418450393365287e-13,
+        "arrival_time": 0.0
+      }
+    },
+    {
+      "case_id": 83,
+      "family": "reachable_table",
+      "budget_ms": 20.0,
+      "evaluation_cap": 512,
+      "contacts": {},
+      "arrival_time_s": 0.3274210209686519,
+      "requested_arrival_s": 0.3274210209686519,
+      "position_difference_m": 3.95208386738287e-05,
+      "velocity_difference_m_s": 4.191998010304089e-05,
+      "spin_difference_rad_s": 5.754855815364746e-06,
+      "predicted_cost": 2304.229169451531,
+      "actual_cost": 2304.5062692170245,
+      "actual_errors": {
+        "position": 0.46921788990370855,
+        "speed": -0.9393686489237085,
+        "velocity_direction": 0.060900958050693184,
+        "spin_rate": -7.48815241387544,
+        "spin_direction": 1.57337212121226e-14,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 47.98931881295911,
+        "speed": -1.1932128177669705,
+        "velocity_direction": 0.1377074104747492,
+        "spin_rate": -0.2980418188944774,
+        "spin_direction": 2.6418450393365287e-13,
+        "arrival_time": 0.0
+      }
+    },
+    {
+      "case_id": 43,
+      "family": "reachable_table",
+      "budget_ms": 200.0,
+      "evaluation_cap": 32,
+      "contacts": {},
+      "arrival_time_s": 0.3958373632773191,
+      "requested_arrival_s": 0.3958373632773191,
+      "position_difference_m": 5.354697740639583e-05,
+      "velocity_difference_m_s": 4.194860993220188e-05,
+      "spin_difference_rad_s": 6.1540703163742424e-06,
+      "predicted_cost": 677.588345527239,
+      "actual_cost": 677.7240010568889,
+      "actual_errors": {
+        "position": 0.30847682456079417,
+        "speed": -0.5228854215557366,
+        "velocity_direction": 0.11848413292812589,
+        "spin_rate": -28.973458359754858,
+        "spin_direction": 0.044427959299263235,
+        "arrival_time": 0.026577297991931148
+      },
+      "actual_normalized_errors": {
+        "position": 25.969521757458356,
+        "speed": -1.2987819885271303,
+        "velocity_direction": 0.6825952037483415,
+        "spin_rate": -0.5801413457661115,
+        "spin_direction": 0.5532183344935308,
+        "arrival_time": 0.7159297264370565
+      }
+    },
+    {
+      "case_id": 14,
+      "family": "reachable_table",
+      "budget_ms": 200.0,
+      "evaluation_cap": 512,
+      "contacts": {},
+      "arrival_time_s": 0.31215178643415276,
+      "requested_arrival_s": 0.31215178643415276,
+      "position_difference_m": 3.7826488624447754e-05,
+      "velocity_difference_m_s": 3.997325494479331e-05,
+      "spin_difference_rad_s": 1.911963581735447e-06,
+      "predicted_cost": 1329.7066084557025,
+      "actual_cost": 1329.8557997087305,
+      "actual_errors": {
+        "position": 0.4800852964247955,
+        "speed": -1.060319679841803,
+        "velocity_direction": 0.022862000250526076,
+        "spin_rate": -2.485935400936526,
+        "spin_direction": 4.778152774110937e-15,
+        "arrival_time": 0.0
+      },
+      "actual_normalized_errors": {
+        "position": 36.4647077714206,
+        "speed": -0.42251436991833946,
+        "velocity_direction": 0.03748269790068981,
+        "spin_rate": -0.031040428462331005,
+        "spin_direction": 9.52275219399351e-15,
+        "arrival_time": 0.0
+      }
+    }
+  ],
+  "contacted_cases": 0,
+  "scope": "Actual MuJoCo integration at accuracy-first timestep; common provisional force law, no empirical validation."
+}

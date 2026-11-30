@@ -167,3 +167,8 @@ recovery, target-hardware latency statistics, broader independent MuJoCo replay
 of searched shots, more robust constraint steering, and acceptance limits agreed
 with the project owner remain future work. Existing forward-flight model
 limitations and unresolved bounce mismatch remain unchanged.
+
+## Statistical validation
+
+See [the randomized audit](inverse-shot-audit.md) for paired timing/quality
+measurements, reproduced defects, and the remaining short-budget search limitations.
