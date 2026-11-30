@@ -47,8 +47,17 @@ Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not r
 
 - [Dockerized demo](docs/demo.md) — run a live browser-based simulation of random ball launches and table bounces in Docker.
 - [Design and requirements](docs/requirements.md) explains each component, why it exists, its inputs and outputs, and the limits of the proposed approach.
+- [Visual inverse-shot replay](docs/inverse-replay.md) — all six objectives, same-target scale presets, velocity/spin arrows, and buffered actual MuJoCo playback with measured errors.
+- [Generic inverse shot search](docs/inverse-shot.md) — optional 3D state/time goals with error-scale priorities; prototype, no intermediate bounces.
 - [Engineering plan](docs/engineering-plan.md) explains what must work before we build on it, how to test each step, and what evidence counts as progress.
 
 ## Repository status
 
 This repository contains the design and plan plus an initial [MuJoCo playground](docs/playground.md). 63 tests pass locally, covering analytical flight cases, source-backed coefficient reproduction, train/test leakage checks, empirical table-contact targets, isolated racket contacts, fast table collisions, and both rendered RGB camera projections. See [ball physics and verification](docs/ball-physics.md) for the provisional baseline and [literature-backed calibration](docs/literature-calibration.md) for selectable empirical models and a held-out real-trajectory evaluation. The calibrated flight candidate shows only a small test improvement, not universal realism; racket spin-contact calibration remains unresolved. CPU-only OSMesa rendering works; the accuracy-first physics configuration remains below real-time throughput. The Docker recipe remains unverified because the development host lacks Docker. No engineering milestone or final real-time performance claim is being made. Earlier exploratory code was set aside; it remains recoverable in Git history. These documents describe the project owner’s intent as of 2026-11-29, not an independently confirmed course grading rubric.
+
+A [generic inverse-shot prototype](docs/inverse-shot.md) now searches outgoing
+velocity, spin, and arrival time for optional 3D position, speed/direction,
+spin rate/direction, and time goals. Error scales alone express soft priorities.
+It retains finer-replayed candidates and reports each objective error; geometry
+is a feasibility filter, not an obstacle-avoidance planner. No intermediate
+bounce or arm feasibility is claimed, and this is not a real-time controller.
