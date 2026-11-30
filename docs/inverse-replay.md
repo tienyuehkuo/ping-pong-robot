@@ -100,6 +100,39 @@ are signed scalar differences. The objective is the sum of squares of the
 normalized errors, not their signed sum. All results are at **one shared chosen
 arrival instant**, not each metric's best instant along the path.
 
+## Graphical error-versus-scale view
+
+The primary results view is now six graphical gauges, one per objective. Each
+uses the same fixed linear 0–4x axis for absolute error divided by its scale.
+The dashed 1x marker is a preference reference, **not a pass/fail boundary**.
+There is no green/red success coloring.
+
+Blue diamonds show predicted arrival error; amber bars/dots show measured MuJoCo
+arrival error. Before arrival, a prediction-only label is shown and no actual
+bar is invented. Zero actual error remains a measured zero, not missing data.
+For errors above 4x, an overflow arrow and exact ratio prevent clipped bars
+from concealing the magnitude. Early/late, slower/faster and more/less-spin captions
+preserve the meaning lost when plotting absolute magnitudes.
+
+Exact target values, scales, vectors and signed errors remain in a collapsed
+expandable details section. Its open/closed state survives status polling. The
+layout is two columns on desktop and one column on narrow screens. SVG labels
+provide screen-reader descriptions in addition to colors and marker shapes.
+
+The graph is a direct view of existing metrics; no physics, target sampling,
+error scales, search budgets or optimizer scoring changed for this UI addition.
+
+Local Chromium desktop/mobile checks exercise normal status-to-chart wiring,
+predicted-only and zero values, overflow, signed captions and numeric details.
+Browser tests are opt-in with TEST_BROWSER=1 and require an installed Node,
+Playwright core and Chromium (PLAYWRIGHT_MODULE/BROWSER_EXECUTABLE can select
+them). No new runtime dependency is needed in the Docker application.
+The focused UI/HTTP/buffer regression run passed 24 tests, with one unrelated
+opt-in MuJoCo rendering test skipped; the actual Chromium desktop/mobile gauge
+test ran successfully. Screenshots were visually inspected using recorded
+MuJoCo metrics. Physics was unchanged, so the full physics suite was not rerun
+for this presentation-only addition.
+
 ## Responsive playback versus computation
 
 The default HTTP viewer serves a buffered clip at 30 frames/s. A separate spawned
