@@ -4,18 +4,37 @@
 
 # Generic inverse shot search
 
-This controller-side prototype asks: **from this fixed launch position, what
-outgoing velocity and spin best approach a requested state, and when?**
+This controller-side prototype asks: **for a desired relative displacement
+(and optional arrival velocity, spin, and time), what outgoing velocity and
+spin best approach the target, and when?**
 It does not choose an interception point, calculate racket impact, or control
 an arm. It uses the standalone forward model; it never reads simulator truth.
 
+## Relative displacement and canonical pure-flight frame
+
+Pure flight under uniform gravity and still uniform air is invariant under 3D
+translation and horizontal yaw rotation around `+z`.
+
+- `search_relative_flight(target, ...)` is the core pure-flight entry point:
+  launch is always at `(0, 0, 0)`, and `target.position` (when provided) is the
+  relative displacement `Δp = p_target - p_launch`.
+- Internally, `FlightFrame.from_displacement(Δp)` rotates the horizontal plane
+  around `+z` so `Δp` becomes `(r, 0, Δz)` with `r = hypot(Δx, Δy) >= 0`,
+  keeping gravity fixed along `-z`. Target directions, warm starts, and any
+  custom aerodynamics model are rotated consistently into this canonical frame,
+  and the solved launch/arrival vectors are rotated back.
+- `search_shot(launch_position, target, ...)` is a thin world-frame wrapper:
+  with default `table=None`, it subtracts `launch_position` from
+  `target.position`, delegates to `search_relative_flight`, and shifts the
+  returned positions back to world coordinates.
+
 ## Contract and units
 
-All vectors are world-frame, using the existing predictor axes; all quantities
-are SI. Launch time is zero. Arrival time is **elapsed seconds from launch**.
-Every target field is optional; at least one must be present:
+All quantities are SI. Launch time is zero. Arrival time is **elapsed seconds
+from launch**. Every target field is optional; at least one must be present:
 
-- position: 3D ball-center coordinate, meters;
+- position: 3D relative displacement (`search_relative_flight`) or world-frame
+  ball-center coordinate (`search_shot`), meters;
 - speed: velocity magnitude, m/s;
 - velocity_direction: nonzero 3D vector, normalized on input;
 - spin_rate: angular-velocity magnitude, rad/s (not revolutions/s);
