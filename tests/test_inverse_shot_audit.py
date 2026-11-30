@@ -1,0 +1,63 @@
+"""Deterministic broad-sample coverage; expensive latency runs use audit CLI."""
+from dataclasses import replace
+import json
+
+import numpy as np
+import pytest
+
+from ping_pong_sim.forward_flight import predict_states
+from ping_pong_sim.inverse_shot import SearchConfig, score_state, search_shot
+from ping_pong_sim.inverse_shot_audit import (
+    MODEL, TABLE, check_candidate, distribution, generate_cases, plain, run_audit,
+)
+
+
+def test_random_cases_are_reproducible_varied_and_include_reachable_witnesses():
+    cases = generate_cases(40, 123)
+    assert plain(cases) == plain(generate_cases(40,123))
+    assert {c.family for c in cases} == {'reachable_free','reachable_table','arbitrary_table','partial_table'}
+    durations = []
+    for case in cases:
+        if case.witness is not None:
+            final = predict_states(case.witness,[case.witness_duration],aerodynamics=MODEL,dt=.00025)[0]
+            cost,_,_ = score_state(final,case.witness_duration,case.target)
+            assert cost < 1e-15
+            durations.append(case.witness_duration)
+    assert max(durations)-min(durations)>.1
+    assert len({tuple(c.position) for c in cases})==40
+    json.dumps(plain(cases),allow_nan=False)
+
+
+@pytest.mark.parametrize('budget_ms', [1.,5.,20.,100.])
+def test_many_seeded_requests_do_not_return_false_success_or_bound_violations(budget_ms):
+    config = SearchConfig(time_bounds=(.05,1.2),max_spin=300,max_evaluations=16,
+                          wall_time_s=budget_ms/1000.)
+    for case in generate_cases(20, 456):
+        result = search_shot(case.position,case.target,config=config,
+                             table=TABLE if case.geometry else None)
+        problems,_ = check_candidate(result,case,config,replay=False)
+        assert not problems, (case.id,result,problems)
+
+
+def test_distribution_empty_and_quantiles():
+    assert distribution([])['count']==0
+    assert distribution([1,2,3,None,float('nan')])['median']==2
+    assert distribution([1,2,3])['max']==3
+
+
+@pytest.mark.parametrize('kwargs', [dict(samples=0),dict(repeats=0),dict(budgets_ms=[]),
+                                  dict(budgets_ms=[0]),dict(caps=[0]),dict(caps=[True])])
+def test_audit_rejects_bad_parameters(kwargs):
+    with pytest.raises(ValueError):
+        run_audit(**kwargs)
+
+
+def test_small_audit_serializes_full_report_and_exact_paired_schedule(tmp_path):
+    path = tmp_path/'audit.json'
+    report = run_audit(samples=2,budgets_ms=(1.,5.),caps=(1,2),repeats=2,
+                       seed=7,output=path,replay=False)
+    loaded = json.loads(path.read_text())
+    assert loaded == report
+    assert report['trials']==16
+    assert len({(r['case_id'],r['budget_ms'],r['evaluation_cap'],r['repeat']) for r in report['rows']})==16
+    assert not report['source_changed_during_run']

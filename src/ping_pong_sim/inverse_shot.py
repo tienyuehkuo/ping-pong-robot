@@ -84,6 +84,12 @@ class ShotTarget:
     def __post_init__(self):
         if not any(getattr(self, f.name) is not None for f in fields(self)):
             raise ValueError("At least one target objective is required")
+        for field in fields(self):
+            goal = getattr(self, field.name)
+            expected = (DirectionGoal if field.name.endswith("direction") else
+                        PositionGoal if field.name == "position" else ScalarGoal)
+            if goal is not None and not isinstance(goal, expected):
+                raise ValueError(f"{field.name}: incorrect goal type; expected {expected.__name__}")
         for name in ("speed", "spin_rate", "arrival_time"):
             goal = getattr(self, name)
             if goal is not None and goal.value < 0:
@@ -187,6 +193,29 @@ def score_state(state: BallState, duration: float, target: ShotTarget):
     return sum(e * e for e in normalized.values()), errors, normalized
 
 
+def _net_sweep_intersects(points, table, clearance):
+    """Conservative piecewise-linear swept-sphere/AABB replay guard.
+
+    Box expansion is conservative at corners; curvature within one verify_dt
+    segment is still a numerical approximation, not exact collision detection.
+    """
+    lower = np.array([-table.net_half_thickness-table.ball_radius,
+                      -table.net_half_width-table.ball_radius, -np.inf])
+    upper = np.array([table.net_half_thickness+table.ball_radius,
+                      table.net_half_width+table.ball_radius,
+                      table.net_clear_z+clearance])
+    if len(points) == 1:
+        return bool(np.all((points[0] >= lower) & (points[0] <= upper)))
+    start, delta = points[:-1], np.diff(points, axis=0)
+    parallel = np.abs(delta) < 1e-15
+    outside = np.any(parallel & ((start < lower) | (start > upper)), axis=1)
+    safe_delta = np.where(parallel, 1., delta)
+    a, b = (lower-start)/safe_delta, (upper-start)/safe_delta
+    enter = np.max(np.where(parallel, -np.inf, np.minimum(a,b)), axis=1)
+    leave = np.min(np.where(parallel, np.inf, np.maximum(a,b)), axis=1)
+    return bool(np.any(~outside & (np.maximum(enter,0.) <= np.minimum(leave,1.))))
+
+
 class _BudgetExpired(Exception):
     pass
 
@@ -273,7 +302,19 @@ def search_shot(launch_position, target: ShotTarget, *,
                         valid = False
                     flight = simulate_flight(launch, aerodynamics=aerodynamics, table=table,
                                              bounce_model=None, max_time=duration,
-                                             dt=cfg.verify_dt)
+                                             dt=cfg.verify_dt, record_trajectory=True)
+                    # The plane-event model misses parallel/near-plane net paths.
+                    # Conservatively sweep each replay segment through the net
+                    # box expanded by ball radius (and requested top clearance).
+                    points = np.array([s.position for s in flight.samples])
+                    if _net_sweep_intersects(points, table, cfg.min_net_clearance):
+                        valid = False
+                    # Temporal event slack must not admit a penetrated endpoint.
+                    if fine.position[2] < table.floor_contact_z - 1e-9:
+                        valid = False
+                    if (table.is_on_table(*fine.position[:2]) and
+                            fine.position[2] < table.table_contact_z - 1e-9):
+                        valid = False
                     if flight.status == "unsupported_regime":
                         raise UnsupportedRegime(flight.error or "Unsupported geometry replay")
                     valid = valid and flight.status != "net_hit" and (
@@ -301,8 +342,13 @@ def search_shot(launch_position, target: ShotTarget, *,
 
     seeds = []
     if warm_start is not None:
-        seeds.append(np.r_[warm_start.launch.velocity, warm_start.launch.spin,
-                           np.clip(warm_start.duration, lo, hi)])
+        velocity = np.array(warm_start.launch.velocity, copy=True)
+        spin = np.array(warm_start.launch.spin, copy=True)
+        for vector, limit in ((velocity, cfg.max_speed), (spin, cfg.max_spin)):
+            norm = np.linalg.norm(vector)
+            if norm > limit:
+                vector *= limit / norm
+        seeds.append(np.r_[velocity, spin, np.clip(warm_start.duration, lo, hi)])
     times = np.linspace(lo + .1 * span, hi - .1 * span, cfg.starts)
     if target.arrival_time is not None:
         times[0] = np.clip(target.arrival_time.value, lo, hi)
