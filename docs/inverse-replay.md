@@ -1,101 +1,155 @@
-# Inverse shot: visual MuJoCo replay
+# All-objective inverse-shot replay
 
-Generate a random launch position above one half of the table and an airborne
-3D target above the opposite half. Run the inverse solver, then initialize
-MuJoCo **once** with its outgoing velocity and spin. All subsequent movement is
-actual MuJoCo time-stepping with drag, Magnus lift, spin decay, gravity, and
-contacts. No predicted positions are copied into the ball during playback.
-The launch side alternates. This is an experiment, not an autonomous robot.
+The default viewer now requests **all six objectives**: airborne 3D ball-center
+position, speed, velocity direction, spin rate, oriented spin direction, and
+elapsed arrival time. Target values are sampled independently, not obtained by
+running a known successful launch backward. They generally conflict: a close
+position hit is no longer evidence of satisfying the whole request.
 
-## Run locally
+## Run
 
-From an environment with project dependencies and CPU OSMesa installed:
+With dependencies and CPU OSMesa installed:
 
     MUJOCO_GL=osmesa python -m ping_pong_sim.inverse_replay --port 8080 --seed 7
 
-Open http://localhost:8080. Existing camera, pause, speed, and launch controls
-are reused. Launch New Ball chooses a new random problem and solves it; it is
-not simply another heuristic launch. Searches run between shots and can stall
-the viewer/controls for their search budget. Playback defaults to 0.25x simulated
-time; accuracy-first physics is not a claim of wall-clock real-time throughput.
-
-With the existing Docker recipe:
+Open http://localhost:8080. With Docker:
 
     docker build -t ping-pong-demo .
-    docker run --rm -p 8080:8080 --entrypoint python ping-pong-demo \
+    docker run --rm -p 127.0.0.1:8080:8080 --entrypoint python ping-pong-demo \
       -m ping_pong_sim.inverse_replay --host 0.0.0.0 --port 8080 --seed 7
 
-Docker execution remains unverified on the development host (Docker absent).
-The module invocation, rather than a new duplicated server, reuses the existing
-browser stream. The original random-launch demo remains available unchanged.
+Docker itself remains unverified on this development host (Docker absent).
 
-## What the marks mean
+## Compare priorities fairly
 
-- **Cyan:** fixed launch position.
-- **Green crosshair / translucent sphere:** requested target ball-center position.
-- **Orange:** actual ball and sampled MuJoCo path, not the predicted path.
-- **Pink:** actual MuJoCo ball-center position at the solver's arrival instant.
+Preset buttons solve **the same launch position and same six target values**
+with different scales. Launch New Ball changes the seed/problem; changing the
+preset does not. Replay solution restarts the current clip immediately without
+re-solving. Camera changes re-solve and re-render the same seeded problem; under
+a time budget, their local-search result can differ slightly, so this is not a
+promise of an identical launch viewed from another camera.
+Because search is budgeted/local, there is no guarantee of finding a global
+optimum or monotonically improving every favored objective on every problem.
 
-Markers are added only to the rendering scene. They cannot collide, attract,
-redirect, or otherwise change the ball physics. Their visible size is for
-readability, **not a success tolerance**. The target is airborne at z=1.00–1.15 m,
-not a requested table bounce/landing. This deliberately isolates the verified
-between-contact predictor rather than claiming the unresolved bounce is solved.
+Scales, in order position / speed / velocity direction / spin rate / spin
+direction / arrival time:
 
-## Quantitative comparison
+- Balanced: 3 cm / 0.8 m/s / 12 degrees / 25 rad/s / 15 degrees / 35 ms.
+- Position first: 0.8 cm / 2 m/s / 30 degrees / 60 rad/s / 40 degrees / 60 ms.
+- Velocity first: 12 cm / 0.2 m/s / 3 degrees / 60 rad/s / 40 degrees / 60 ms.
+- Spin first: 12 cm / 2 m/s / 30 degrees / 5 rad/s / 3 degrees / 60 ms.
+- Time first: 12 cm / 2 m/s / 30 degrees / 60 rad/s / 40 degrees / 5 ms.
 
-The viewer and /status endpoint report solver status, predicted position error,
-actual target distance, and predictor-vs-MuJoCo position difference. The world
-is advanced exactly to the solver's chosen elapsed arrival time (a fractional
-last integration step if needed). It is **not** scored at the closest animation
-frame, nor at whichever time happens to minimize distance along the trajectory.
-Ball contacts before arrival are reported explicitly; a collision means the
-free-flight comparison has left its intended scope. No contacts are expected
-for the generated airborne targets. Solver success is distinct from world replay
-accuracy: a target_met solver status is not itself proof of a successful replay.
+The optimizer minimizes sum((error/scale)^2). There are **no extra weights**.
+Scales are tradeoff preferences, not success tolerances or measured statistical
+uncertainties. This all-objective demo intentionally reports best_effort unless
+explicit acceptance tolerances exist; a small combined score is not success.
+The old position/time-only experiment is available explicitly:
 
-Search currently targets position and arrival time; it does not invent speed
-or spin requests. It uses the same provisional aerodynamic law as the world,
-but separate numerical implementations. Agreement tests model consistency,
-not real-world accuracy. No intermediate bounce, racket control, robot return,
-legal table-tennis shot, or final engineering-gate acceptance is claimed.
+    MUJOCO_GL=osmesa python -m ping_pong_sim.inverse_replay --objectives position_time
 
-## Export an animation and measurements
+That legacy mode retains its slower live stepping and 0.25x default playback.
+
+## What is visualized
+
+- Green crosshair/sphere: target position; orange: real ball and actual path.
+- Blue arrow: desired arrival velocity. Cyan: actual velocity (current during
+  flight, frozen at actual arrival afterward).
+- Pink arrow: desired arrival angular velocity. Purple: actual angular velocity,
+  using the same current/arrival convention. Axes are oriented: reversing them
+  reverses the spin. This is an axis/rate overlay, not a painted physical ball.
+- Pink sphere: actual arrival position; cyan sphere: launch position.
+
+Arrow length is linearly proportional to magnitude, with fixed conversions:
+0.08 m of arrow per m/s velocity and 0.004 m per rad/s spin. They are not
+individually normalized to equal lengths. Markers only modify the rendering
+scene and never collide with or redirect the ball. Marker size is for
+readability, not a success tolerance. Direction arrows are debug information,
+not additional observations supplied to a final camera-driven controller.
+
+The objective panel shows target, scale, predicted result, actual MuJoCo result,
+actual error and error/scale for every active objective. Direction values are
+unit vectors; their errors and scales display in degrees, while computation
+uses radians. Position error is Euclidean distance; speed/spin-rate/time errors
+are signed scalar differences. The objective is the sum of squares of the
+normalized errors, not their signed sum. All results are at **one shared chosen
+arrival instant**, not each metric's best instant along the path.
+
+## Responsive playback versus computation
+
+The default HTTP viewer serves a buffered clip at 30 frames/s. A separate spawned
+worker process performs the inverse search, actual 64 kHz MuJoCo integration,
+and OSMesa rendering. The HTTP/control loop does not run the solver or physics,
+and never waits for an unfinished worker future. Pause/speed controls therefore
+remain available while the next clip is being prepared; the prior clip remains
+visible. Loading/error state is explicit. Rapid requests are coalesced and stale
+results are not installed. First load or a changed preset still takes computation
+time; buffering does not make physics/search real-time. New problems are manual,
+so the same target can be compared instead of disappearing automatically.
+
+The ball is initialized **once** from searched velocity/spin. Every moving frame
+comes from MuJoCo stepping, not prescribed predictor positions. Prefix/suffix
+holds repeat real frames deliberately. Heavy preparation and replay throughput
+are different measurements; 30 FPS playback is not a 30 FPS physics benchmark.
+
+The world is stepped exactly to the solver's chosen arrival time, using a
+fractional final step when needed. It reports contacts before arrival and
+predictor-vs-world position difference. Solver and world share the provisional
+aerodynamic law, so agreement tests numerical consistency, not real-world
+accuracy. Targets remain airborne above the opposite table half, not table
+landing/bounce requests. No autonomous robot, racket control, across-bounce
+accuracy or final engineering acceptance is claimed.
+
+## Export the tradeoff demonstration
 
     MUJOCO_GL=osmesa python -m ping_pong_sim.inverse_replay \
-      --export-gif results/inverse-replay.gif --balls 2 --seed 7
+      --export-gif results/scale-comparison.gif --seed 7 \
+      --compare-scales position_first velocity_first spin_first
 
-Exports actual rendered MuJoCo frames plus a neighboring JSON measurement report.
-The GIF uses 0.25x simulated-time playback and includes an on-frame legend and
-actual arrival-error text. Initial positions/targets are seeded; wall-budgeted
-search results can still vary with host load. An unsuccessful search is not
-replaced with a fabricated flight; export refuses when no valid candidate exists.
+Exports the same six-value target under three priority presets, with velocity
+and spin arrows, actual-error overlays, and a neighboring JSON report. A single
+preset and several randomly generated problems can still be exported with
+--export-gif results/replay.gif --preset balanced --balls 2. Search failures are
+not replaced by fabricated shots. Budgeted searches may vary with host load.
 
-## Observed two-shot export (seed 7, 2026-11-30)
+## Observed conflicting-target example (seed 7)
 
-Both opposite-direction shots reported no ball contacts before arrival. Actual
-target distances at the chosen arrival instant were 0.155 mm and 0.059 mm;
-predictor-vs-MuJoCo differences were 0.035 mm and 0.037 mm. Both solver candidates
-met the configured 1 cm position and 10 ms time tolerances. Searches used about
-2.5–2.8 seconds and exhausted their 350-evaluation budgets. This tiny, favorable
-two-case example is not a general accuracy bound or physical-world validation.
+One development-host run of the same target produced these actual MuJoCo errors:
 
-Tests:
+- Position first: 0.10 mm position, -2.31 m/s speed, 25.18 degrees velocity
+  direction, -5.04 rad/s spin rate, 0.93 degrees spin direction, -20.83 ms time.
+- Velocity first: 497.62 mm position, -0.141 m/s speed, 10.44 degrees velocity
+  direction, +63.52 rad/s spin rate, 83.43 degrees spin direction, -130.63 ms time.
+- Spin first: 20.98 mm position, -2.27 m/s speed, 25.03 degrees velocity
+  direction, -0.018 rad/s spin rate, 0.0068 degrees spin direction, -20.71 ms time.
 
-    python -m pytest -q tests/test_inverse_replay.py
-    MUJOCO_GL=osmesa TEST_RENDER=1 python -m pytest -q tests/test_inverse_replay.py
+All three had no ball contacts before arrival. These show tradeoffs rather than
+three successful matches; each was best_effort. They are individual budgeted
+local-search outcomes, not global optima or real-world accuracy guarantees.
 
-Tests check both launch sides, one-step physical movement, exact arrival-time
-measurement, state/marker independence, JSON metrics, no fabricated flight after
-a failed search, GIF export, and inverse HTTP JPEG/status/camera controls.
+## Verification
 
-Final development-host verification (2026-11-30):
-
+    python -m pytest -q tests/test_inverse_replay.py tests/test_buffered_replay.py
     MUJOCO_GL=osmesa TEST_RENDER=1 python -m pytest -q
-    # 127 passed, 1 expected failure, no skips (123.04 seconds)
 
-The expected failure is the pre-existing unresolved high-slip bounce mismatch.
-All CPU rendering/viewer tests ran. Syntax compilation and git diff --check
-also passed. An independent read-only review found no correctness blocker for
-the default demo. HTTP tests verify the host-side endpoint, not rendering on a
-particular remote viewer device. Docker itself remains unverified.
+Tests cover fixed-target scale changes, six actual/normalized objective errors,
+world-frame spin and velocity arrows, marker/physics independence, exact arrival
+measurement, no fake flight on search failure, rendered clips, HTTP controls,
+buffered-worker failure/stale-result handling, and a real spawned-worker HTTP
+integration test with under-one-second control/status response assertions during
+computation. Host-side tests are not proof of rendering on a particular remote
+viewer device.
+
+Historical position/time-only seed-7 experiment: actual target distances were
+0.155 mm and 0.059 mm, with no pre-arrival contacts. Those favorable numbers do
+**not** describe the new conflicting six-objective targets. Earlier full suite
+before this upgrade passed 127 tests with one pre-existing expected failure.
+
+Current verification (2026-11-30): the full CPU-rendering-enabled suite passed
+**153 tests**, with **1 pre-existing expected failure** (the unresolved high-slip
+bounce mismatch), no skips, in 176.35 seconds. The real spawned-worker/HTTP and
+buffered-state suite separately passed 19 tests in 23.32 seconds; control/status
+requests met the test's under-one-second bound while computation was pending.
+Syntax compilation and git diff --check passed. Independent reviews' labeling,
+frame-rate validation and legacy-preset findings were addressed. Docker itself
+and rendering on a particular remote viewer device remain unverified.

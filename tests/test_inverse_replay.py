@@ -16,7 +16,7 @@ CONFIG = SearchConfig(starts=1, max_evaluations=180, wall_time_s=15,
 
 @pytest.mark.parametrize('side', ['left', 'right'])
 def test_opposite_side_target_and_actual_physics_arrival(side):
-    demo = InverseShotReplay(seed=7, launch_side=side, search_config=CONFIG)
+    demo = InverseShotReplay(seed=7, launch_side=side, search_config=CONFIG, objectives="position_time")
     c = demo.result.candidate
     assert c is not None
     assert demo.last_launch['position'][0] * demo.target_position[0] < 0
@@ -58,7 +58,7 @@ def test_markers_do_not_change_physical_state_or_model():
 @pytest.mark.skipif(os.environ.get('TEST_RENDER') != '1', reason='Opt-in OSMesa inverse GIF export')
 def test_rendered_export_contains_actual_measurements(tmp_path):
     from PIL import Image
-    report = export_replay(tmp_path/'replay.gif', balls=1, width=480, height=300, fps=10)
+    report = export_replay(tmp_path/'replay.gif', balls=1, width=480, height=300, fps=10, objectives='position_time')
     assert report['shots'][0]['actual_position_error_m'] < .01
     assert report['shots'][0]['contacts_before_arrival'] == []
     with Image.open(report['path']) as image:
@@ -108,3 +108,67 @@ def test_inverse_http_viewer_frame_and_metrics():
         server.shutdown()
         server.server_close()
         state.stop()
+
+
+def test_scale_presets_keep_same_six_target_values():
+    from dataclasses import replace
+    from ping_pong_sim.inverse_replay import SCALE_PRESETS, GOAL_NAMES
+    goals = []
+    scales = []
+    for preset in SCALE_PRESETS:
+        demo = InverseShotReplay(seed=7, preset=preset,
+            search_config=replace(CONFIG, max_evaluations=1))
+        assert demo.objectives == 'all'
+        goals.append([np.asarray(getattr(demo.target, name).value) for name in GOAL_NAMES])
+        scales.append([getattr(demo.target, name).scale for name in GOAL_NAMES])
+        assert len(demo.metric_rows()) == 6
+    for target_values in goals[1:]:
+        for first, second in zip(goals[0], target_values):
+            np.testing.assert_array_equal(first, second)
+    assert len({tuple(scale) for scale in scales}) == 5
+
+
+def test_all_objective_actual_metrics_and_vector_arrows():
+    from ping_pong_sim.inverse_replay import GOAL_NAMES
+    from ping_pong_sim.inverse_shot import score_state
+    demo = InverseShotReplay(seed=7, search_config=CONFIG)
+    assert demo.result.candidate is not None
+    while demo.arrival_actual is None:
+        demo.step_once()
+    _, errors, normalized = score_state(demo.arrival_actual, demo.arrival_actual.time, demo.target)
+    rows = demo.metric_rows()
+    assert {r['name'] for r in rows} == set(GOAL_NAMES)
+    for row in rows:
+        assert row['actual'] is not None
+        assert row['normalized_actual_error'] == pytest.approx(normalized[row['name']])
+        expected = np.degrees(errors[row['name']]) if row['name'].endswith('_direction') else errors[row['name']]
+        assert row['actual_error'] == pytest.approx(expected)
+    assert demo.contacts_before_arrival == []
+    assert demo.result.status == 'best_effort'  # scales are not success thresholds
+    scene = mujoco.MjvScene(demo.world.model, maxgeom=1000)
+    demo.decorate_scene(scene)
+    arrows = [g for g in scene.geoms[:scene.ngeom] if g.type == mujoco.mjtGeom.mjGEOM_ARROW]
+    assert len(arrows) == 4  # desired and actual velocity and oriented spin
+    assert all(np.isfinite(g.pos).all() for g in arrows)
+
+
+@pytest.mark.skipif(os.environ.get('TEST_RENDER') != '1', reason='Opt-in all-objective worker clip')
+def test_all_objective_precomputed_clip_has_world_metrics():
+    from ping_pong_sim.inverse_replay import render_clip
+    clip = render_clip(seed=7, preset='velocity_first', width=320, height=240, fps=10)
+    assert len(clip['frames']) == len(clip['statuses']) > 20
+    assert all(jpeg.startswith(bytes([255, 216])) for jpeg in clip['frames'])
+    first, last = clip['statuses'][0], clip['statuses'][-1]
+    assert first['actual_position_error_m'] is None
+    assert last['actual_position_error_m'] is not None
+    assert last['replay_source'] == 'buffered actual MuJoCo frames'
+    assert len(last['metric_rows']) == 6
+    assert all(row['actual'] is not None for row in last['metric_rows'])
+    assert last['actual_arrival_time_s'] == pytest.approx(last['arrival_s'], abs=1e-10)
+
+
+@pytest.mark.parametrize('fps', [0, -1, 1.5, True])
+def test_worker_clip_rejects_invalid_fps_before_solving(fps):
+    from ping_pong_sim.inverse_replay import render_clip
+    with pytest.raises(ValueError, match='positive integer'):
+        render_clip(fps=fps)
