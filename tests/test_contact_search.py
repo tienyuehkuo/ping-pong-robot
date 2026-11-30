@@ -1,0 +1,130 @@
+from dataclasses import replace
+import math
+import numpy as np
+import pytest
+from ping_pong_sim.contact_search import ContactSearchConfig, search_contact, score_contact
+from ping_pong_sim.inverse_shot import ShotTarget, ScalarGoal, DirectionGoal, PositionGoal
+from ping_pong_sim.surface_contact import ContactLaw, SurfaceContact, predict_contact
+
+
+def target_for(v,w,tol=True):
+    speed,rate=np.linalg.norm(v),np.linalg.norm(w)
+    return ShotTarget(speed=ScalarGoal(speed,1.,1e-5 if tol else None),
+        velocity_direction=DirectionGoal(v,.1,1e-5 if tol else None) if speed else None,
+        spin_rate=ScalarGoal(rate,50.,1e-4 if tol else None),
+        spin_direction=DirectionGoal(w,.1,1e-5 if tol else None) if rate else None)
+
+
+def test_analytical_fast_path():
+    law=ContactLaw(.8,.3)
+    v=np.array([2,1,-5]);w=np.array([20,-100,30])
+    out=predict_contact(v,w,SurfaceContact(velocity=[1,0,2]),law)
+    r=search_contact(v,w,target_for(out.velocity,out.spin),law)
+    assert r.method=='analytical'
+    assert r.status=='target_met'
+    assert r.evaluations==2
+    assert r.candidate.cost < 1e-15
+
+
+def test_scales_are_not_success_thresholds():
+    law=ContactLaw(.8,.3)
+    r=search_contact([0,0,-5],[0]*3,target_for([0,0,4],[0]*3,tol=False),law)
+    assert r.method=='analytical'
+    assert r.status=='best_effort'
+
+
+def test_score_has_four_independent_scales_and_oriented_angles():
+    t=ShotTarget(speed=ScalarGoal(2,2),velocity_direction=DirectionGoal([0,1,0],.5),
+                 spin_rate=ScalarGoal(10,5),spin_direction=DirectionGoal([0,0,-1],.25))
+    cost,err,norm=score_contact([4,0,0],[0,0,20],t)
+    assert err['speed']==2
+    assert err['spin_rate']==10
+    assert err['velocity_direction']==pytest.approx(math.pi/2)
+    assert err['spin_direction']==pytest.approx(math.pi)
+    assert cost==pytest.approx(sum(x*x for x in norm.values()))
+    t2=replace(t,speed=ScalarGoal(2,4))
+    cost2,_,_=score_contact([4,0,0],[0,0,20],t2)
+    assert cost-cost2==pytest.approx(.75)
+
+
+def test_impossible_target_best_effort_is_verified_and_bounded():
+    law=ContactLaw(.8,.5)
+    t=target_for([0,0,5],[0,0,200])
+    cfg=ContactSearchConfig(max_evaluations=180,wall_time_s=3)
+    r=search_contact([0,0,-5],[0]*3,t,law,config=cfg)
+    assert r.method=='numerical'
+    assert r.status=='best_effort'
+    assert r.candidate is not None
+    c=r.candidate
+    assert np.linalg.norm(c.surface.point_velocity)<=cfg.max_surface_speed*(1+1e-12)
+    assert c.replay.normal_velocity_before <= -cfg.min_approach_speed
+    assert r.evaluations<=cfg.max_evaluations
+    assert c.cost<=r.initial_cost
+    check=predict_contact([0,0,-5],[0]*3,c.surface,law)
+    np.testing.assert_allclose(c.replay.velocity,check.velocity)
+    assert c.cost==pytest.approx(score_contact(check.velocity,check.spin,t)[0])
+
+
+def test_budget_and_zero_direction():
+    cfg=ContactSearchConfig(max_evaluations=2,wall_time_s=3)
+    r=search_contact([0,0,-5],[0]*3,target_for([0,0,5],[0,0,200]),ContactLaw(.8,0),config=cfg)
+    assert r.evaluations<=2
+    assert r.status=='no_valid_candidate'  # frictionless cannot create defined spin direction
+    assert r.termination=='evaluation_budget'
+    _,err,_=score_contact([0]*3,[0]*3,ShotTarget(spin_direction=DirectionGoal([1,0,0],1)))
+    assert err['spin_direction']==math.pi
+    # Zero spin target is legal; a direction for it is not.
+    assert target_for([0,0,4],[0]*3).spin_direction is None
+    with pytest.raises(ValueError):
+        ShotTarget(spin_rate=ScalarGoal(0,1),spin_direction=DirectionGoal([1,0,0],1))
+
+
+def test_partial_goal_and_seed_repeatability():
+    t=ShotTarget(speed=ScalarGoal(6,1,.1))
+    cfg=ContactSearchConfig(max_evaluations=80,wall_time_s=5)
+    a=search_contact([0,0,-5],[0]*3,t,ContactLaw(.8,.3),config=cfg,seed=99)
+    b=search_contact([0,0,-5],[0]*3,t,ContactLaw(.8,.3),config=cfg,seed=99)
+    assert a.candidate is not None
+    assert a.candidate.cost==pytest.approx(b.candidate.cost,abs=1e-12)
+
+
+@pytest.mark.parametrize('field,value',[('max_evaluations',1),('max_evaluations',True),('starts',0),
+    ('max_surface_speed',0),('wall_time_s',float('nan'))])
+def test_invalid_config(field,value):
+    with pytest.raises(ValueError):
+        ContactSearchConfig(**{field:value})
+
+
+def test_noncontact_goals_rejected():
+    with pytest.raises(ValueError):
+        search_contact([0]*3,[0]*3,ShotTarget(position=PositionGoal([0]*3,1)),ContactLaw(.8,.3))
+
+
+@pytest.mark.parametrize('v,w',[([0,0,-5],[1e200,0,0]),([0,0,-1e200],[0,0,0])])
+def test_finite_out_of_model_range_does_not_abort_search(v,w):
+    with np.errstate(over='ignore',invalid='ignore'):
+        r=search_contact(v,w,ShotTarget(speed=ScalarGoal(1,1)),ContactLaw(.8,.3),
+                         config=ContactSearchConfig(max_evaluations=5,wall_time_s=1))
+    assert r.evaluations<=5
+    assert r.status=='no_valid_candidate' or math.isfinite(r.candidate.cost)
+
+
+def test_search_scale_changes_tradeoff_on_same_incompatible_target():
+    cfg=ContactSearchConfig(max_evaluations=600,wall_time_s=5)
+    def solve(scale):
+        target=ShotTarget(speed=ScalarGoal(5,scale),
+            velocity_direction=DirectionGoal([0,0,1],.1),
+            spin_rate=ScalarGoal(200,50),spin_direction=DirectionGoal([0,0,1],.5))
+        return search_contact([0,0,-5],[0]*3,target,ContactLaw(.8,.5),config=cfg).candidate
+    strict,loose=solve(.1),solve(10.)
+    assert abs(strict.errors['speed']) < abs(loose.errors['speed'])
+    assert abs(strict.errors['speed']) < .01
+
+
+def test_opposite_extreme_finite_target_does_not_overflow_search_frame():
+    t=ShotTarget(speed=ScalarGoal(1e308,1),velocity_direction=DirectionGoal([0,0,1],1))
+    with np.errstate(over='raise',invalid='raise'):
+        r=search_contact([0,0,-1e308],[0]*3,t,ContactLaw(.8,.3),
+            config=ContactSearchConfig(max_evaluations=5,wall_time_s=1))
+    assert r.status=='no_valid_candidate'
+    assert r.evaluations<=5

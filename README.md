@@ -52,6 +52,7 @@ Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not r
 - [Interactive contact comparison](docs/contact-comparison.md) — native MuJoCo-rendered prediction versus independently simulated contact, with full approach/rebound trajectories.
 - [Random contact animation](docs/contact-demo.md) — fixed impact point, random incident velocity/spin, and slow-motion rebound visualization.
 - [Analytical inverse contact](docs/inverse-contact.md) — solve racket normal and contact-point velocity directly from desired outgoing velocity/spin, with explicit feasibility checks and forward replay.
+- [Inverse racket MuJoCo demo](docs/inverse-contact-demo.md) — random incoming/target states, solved racket motion, and four-scale closest-match fallback for incompatible requests.
 - [Shared contact prediction](docs/surface-contact.md) — sphere–surface impulse mechanics, separate table/racket laws, and explicit validation limits.
 - [Engineering plan](docs/engineering-plan.md) explains what must work before we build on it, how to test each step, and what evidence counts as progress.
 
