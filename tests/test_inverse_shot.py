@@ -341,3 +341,29 @@ def test_relative_flight_vertical_and_positionless_and_anisotropic_wind():
     assert res.status == "target_met"
     replayed = predict_states(res.candidate.launch, [res.candidate.duration], aerodynamics=Crosswind(), dt=0.0005)[0]
     assert np.linalg.norm(replayed.position - target.position.value) < 1e-3
+
+
+def test_aerodynamic_seed_compensates_drag_and_spin_decay_on_first_eval():
+    # Known aerodynamic flight with strong drag + Magnus + spin decay.
+    from ping_pong_sim.ball_physics import Aerodynamics
+    aero = Aerodynamics()
+    witness = BallState([0.0, 0.0, 0.0], [9.5, 0.4, 2.2], [15.0, 120.0, -25.0])
+    duration = 0.35
+    arrival = predict_states(witness, [duration], aerodynamics=aero, dt=0.0005)[0]
+    target = ShotTarget(
+        position=PositionGoal(arrival.position, 0.03, 0.05),
+        speed=ScalarGoal(float(np.linalg.norm(arrival.velocity)), 0.5, 0.1),
+        velocity_direction=DirectionGoal(arrival.velocity, 0.1, 0.02),
+        spin_rate=ScalarGoal(float(np.linalg.norm(arrival.spin)), 10.0, 1e-6),
+        spin_direction=DirectionGoal(arrival.spin, 0.1, 1e-6),
+        arrival_time=ScalarGoal(duration, 0.02, 1e-6),
+    )
+    res = search_relative_flight(
+        target,
+        config=replace(FAST, max_evaluations=1, wall_time_s=2.0, time_bounds=(0.05, 1.0)),
+        aerodynamics=aero,
+    )
+    assert res.status == "target_met", res
+    assert res.evaluations == 1
+    assert abs(res.candidate.errors["position"]) < 0.05
+    assert abs(res.candidate.errors["spin_rate"]) < 1e-6
