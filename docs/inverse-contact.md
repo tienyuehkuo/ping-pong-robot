@@ -103,3 +103,43 @@ after the review-driven additions passed **298 tests, 9 skipped, 1 expected
 failure** (110.66 s), based on main f00142d plus this change. Native-render/browser
 checks were not explicitly enabled for this change; skips are not render successes.
 Docker execution remains unverified.
+
+## Closest-match fallback
+
+For incompatible requested states, use contact_search.search_contact.
+It first tries the analytical inverse, then uses a bounded multistart SLSQP search
+for the best verified candidate encountered. Its five search variables are two
+normal angles in the shot-adapted frame and three contact-point velocity
+components. The velocity has a radial speed bound; this is not an arm limit.
+
+Targets reuse the flight solver's ShotTarget, ScalarGoal and DirectionGoal.
+The objective is the sum of four squared normalized errors:
+
+    ((achieved_speed - target_speed) / speed_scale)^2
+  + (velocity_angle / velocity_direction_scale)^2
+  + ((achieved_spin_rate - target_spin_rate) / spin_rate_scale)^2
+  + (spin_angle / spin_direction_scale)^2
+
+Omit any unwanted goal. Magnitude units are m/s and rad/s; direction scales are
+radians. Angles are oriented-vector angles in [0, pi], so opposite spin is not
+equivalent spin. Smaller scales give a goal more priority. Scales are **not**
+success thresholds: every active goal must also provide and meet an explicit
+optional tolerance to receive target_met. Otherwise the best candidate is
+best_effort. Undefined achieved directions near zero magnitude cannot be
+returned for an active direction goal; a zero-magnitude target cannot specify a
+direction. A failed search returns no_valid_candidate, not proof of physical
+impossibility. Returned results include raw/normalized errors, cost, termination,
+evaluation slots and elapsed time.
+
+Every retained candidate is a real positive approaching impact under the stated
+contact law, within the configured surface-speed bound. Final forward replay is
+authoritative. Finite but numerically out-of-range trial states are discarded.
+Evaluation slots conservatively count analytical attempts, numerical predictions
+and final replay. Wall-time checks are cooperative, not a hard real-time bound.
+A seed makes evaluation-bounded runs repeatable; wall-time-limited runs can vary.
+The result is a local best encountered, **not** a globally closest-state guarantee.
+
+See [the interactive native MuJoCo demo](inverse-contact-demo.md) for reachable
+and independently requested randomized targets, full trajectories, solved racket
+motion and the four scale controls. This visualizes the analytical prediction;
+it is not an independent collision experiment or arm-motion plan.
