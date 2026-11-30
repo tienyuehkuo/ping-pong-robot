@@ -4,8 +4,9 @@ from importlib.resources import files
 import json
 import math
 import numpy as np
-from ping_pong_sim.ball_physics import RADIUS, MASS, INERTIA
+from ping_pong_sim.ball_physics import RADIUS
 from ping_pong_sim.literature_models import UnsupportedRegime
+from ping_pong_sim.surface_contact import ContactLaw, SurfaceContact, predict_contact
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,30 @@ class RubberNormalRestitution:
         if not 0<e<=1:
             raise UnsupportedRegime('These assumed blade/rubber parameters yield nonpassive restitution')
         return e
+
+
+@dataclass(frozen=True)
+class RubberRacketContact:
+    """Prescribed-motion rigid-plane baseline, NOT calibrated rubber spin transfer.
+
+    Normal response uses the source-specific blade fit. Tangential friction must
+    be supplied independently; this class does not infer it from that fit.
+    """
+    normal_response: RubberNormalRestitution
+    friction: float
+
+    def __post_init__(self):
+        ContactLaw(0., self.friction)  # shared coefficient validation
+
+    def predict(self, velocity, spin, surface: SurfaceContact):
+        v = np.asarray(velocity, dtype=float)
+        w = np.asarray(spin, dtype=float)
+        if v.shape != (3,) or w.shape != (3,) or not np.isfinite([v, w]).all():
+            raise ValueError('Expected finite velocity/spin 3-vectors')
+        normal_speed = -float(np.dot(v - surface.point_velocity, surface.normal))
+        # No impact needs no material extrapolation, even outside fitted speeds.
+        e = self.normal_response.coefficient(normal_speed) if normal_speed > 0 else 0.
+        return predict_contact(v, w, surface, ContactLaw(e, self.friction))
 
 
 @dataclass(frozen=True)
@@ -59,13 +84,10 @@ class InabaTableContact:
     def rebound(self,velocity,spin):
         v,w=np.asarray(velocity,dtype=float).copy(),np.asarray(spin,dtype=float).copy()
         p=self.parameters(v,w)
-        slip=v.copy();slip[2]=0;slip+=np.cross(w,[0,0,-RADIUS])
-        jn=MASS*(1+p['restitution'])*(-v[2])
-        jt=min(p['friction']*jn,MASS*np.linalg.norm(slip)/(1+MASS*RADIUS**2/INERTIA))
-        impulse=-jt*slip/np.linalg.norm(slip)
-        v+=impulse/MASS;v[2]=-p['restitution']*velocity[2]
-        w+=np.cross([0,0,-RADIUS],impulse)/INERTIA
-        return v,w,p
+        result=predict_contact(v,w,SurfaceContact(),
+                               ContactLaw(p['restitution'],p['friction']))
+        # Preserve the legacy tuple API and writable independent output arrays.
+        return result.velocity.copy(),result.spin.copy(),p
 
     @staticmethod
     def solver_damping(restitution,stiffness=1e8):
