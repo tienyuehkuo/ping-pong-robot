@@ -1,0 +1,175 @@
+"""Predict -> inverse flight -> inverse racket -> independent MuJoCo execution."""
+import argparse
+import json
+import math
+from dataclasses import replace
+from importlib.resources import files
+import numpy as np
+from .forward_flight import BallState, predict_states
+from .inverse_shot import (ShotTarget, PositionGoal, ScalarGoal, DirectionGoal,
+                           SearchConfig, search_shot, score_state)
+from .surface_contact import ContactLaw, SurfaceContact, predict_contact
+from .contact_search import ContactSearchConfig, search_contact
+from .inverse_contact import solve_contact
+from .interception_dynamics import execute, TABLE_XML
+from .inverse_contact_demo import Renderer as ContactRenderer, Server
+
+
+def state_target(state, duration, scales=(.6,.25,45.,.4)):
+    speed=float(np.linalg.norm(state.velocity)); spin=float(np.linalg.norm(state.spin))
+    return ShotTarget(position=PositionGoal(state.position,.03,.03),
+        speed=ScalarGoal(speed,scales[0],.15),
+        velocity_direction=DirectionGoal(state.velocity,scales[1],.04) if speed>1e-8 else None,
+        spin_rate=ScalarGoal(spin,scales[2],3.),
+        spin_direction=DirectionGoal(state.spin,scales[3],.08) if spin>1e-8 else None,
+        arrival_time=ScalarGoal(duration,.015,.01))
+
+
+def serial(value):
+    if isinstance(value,np.ndarray):return value.tolist()
+    if isinstance(value,np.generic):return value.item()
+    if isinstance(value,dict):return {k:serial(v) for k,v in value.items()}
+    if isinstance(value,(list,tuple)):return [serial(v) for v in value]
+    return value
+
+
+def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
+              lead=.14, reaction_delay=.03):
+    if mode not in ('reachable','arbitrary'):raise ValueError('mode must be reachable or arbitrary')
+    if len(scales)!=4 or any(not math.isfinite(float(s)) or s<=0 for s in scales):
+        raise ValueError('four positive finite error scales required')
+    if not math.isfinite(lead) or not .05<=lead<=.3:
+        raise ValueError('interception lead must be in [.05,.3] seconds')
+    if not math.isfinite(reaction_delay) or not 0<=reaction_delay<lead:
+        raise ValueError('reaction delay must be nonnegative and less than interception lead')
+    rng=np.random.default_rng(seed)
+    initial=BallState([.3,rng.uniform(-.13,.13),rng.uniform(1.16,1.25)],
+                      [rng.uniform(3.5,4.5),rng.uniform(-.2,.2),rng.uniform(.1,.6)],rng.uniform(-30,30,3))
+    intercept=predict_states(initial,[lead])[0]
+    law=ContactLaw(.8,.3)
+    duration=float(rng.uniform(.24,.29))
+    if mode=='reachable':
+        n=np.array([-1.,rng.uniform(-.04,.04),rng.uniform(.16,.24)]);n/=np.linalg.norm(n)
+        witness=predict_contact(intercept.velocity,intercept.spin,
+                 SurfaceContact(normal=n,velocity=[rng.uniform(-1.4,-.8),0,.15]),law)
+        target_state=predict_states(BallState(intercept.position,witness.velocity,witness.spin),[duration])[0]
+        if target_state.position[0]>=0:
+            raise RuntimeError('reachable generator did not cross to opposite side')
+    else:
+        target_state=BallState([rng.uniform(-1.15,-.45),rng.uniform(-.5,.5),rng.uniform(.85,1.2)],
+                              [rng.uniform(-7,-3),rng.uniform(-1,1),rng.uniform(-3,-.3)],rng.uniform(-180,180,3))
+    target=state_target(target_state,duration,scales)
+    # No witness state is supplied as a seed; both inverse stages must solve.
+    flight=search_shot(intercept.position,target,config=SearchConfig(
+        starts=2,max_evaluations=budget,wall_time_s=4.,max_iterations=70,
+        time_bounds=(.18,.4),dt=.004,verify_dt=.001))
+    desired=flight.candidate
+    report=dict(seed=int(seed),mode=mode,initial=serial(dict(position=initial.position,velocity=initial.velocity,spin=initial.spin)),
+        interception=serial(dict(position=intercept.position,velocity=intercept.velocity,spin=intercept.spin,
+            lead_s=lead,reaction_delay_s=reaction_delay,available_motion_s=lead-reaction_delay)),
+        requested=serial(dict(position=target_state.position,velocity=target_state.velocity,spin=target_state.spin,
+            arrival_time=duration,speed=np.linalg.norm(target_state.velocity),velocity_direction=target_state.velocity/np.linalg.norm(target_state.velocity))),
+        flight=dict(status=flight.status,termination=flight.termination,evaluations=flight.evaluations,elapsed_s=flight.elapsed_s),
+        witness_disclosed_to_solver=False,
+        model='omniscient initial state; ideal scheduled racket; shared provisional aerodynamics; independent MuJoCo dynamics')
+    if desired is None:
+        # Still show unhit incoming flight. No fake replacement collision solution.
+        contact_result=None;surface=SurfaceContact(normal=[-1,0,0],velocity=[0,0,0])
+        contact_position=np.array([0.,0.,-5.]);follow=duration+.18
+        report['contact_solver']=dict(status='not_attempted',reason='no flight candidate')
+    else:
+        report['flight'].update(cost=desired.cost,errors=desired.errors,launch_velocity=desired.launch.velocity.tolist(),
+                                launch_spin=desired.launch.spin.tolist(),duration=desired.duration)
+        contact_target=replace(state_target(desired.launch,desired.duration,scales),position=None,arrival_time=None)
+        exact=solve_contact(intercept.velocity,intercept.spin,desired.launch.velocity,desired.launch.spin,law)
+        contact_result=search_contact(intercept.velocity,intercept.spin,contact_target,law,
+            config=ContactSearchConfig(max_evaluations=700,wall_time_s=1.,starts=5),seed=int(seed))
+        cand=contact_result.candidate
+        surface=cand.surface if cand else SurfaceContact(normal=[-1,0,0],velocity=[0,0,0])
+        contact_position=intercept.position if cand else np.array([0.,0.,-5.])
+        follow=max(duration,desired.duration)+.18
+        report['contact_solver']=dict(status=contact_result.status,exact_status=exact.status,exact_reason=exact.reason,
+                termination=contact_result.termination,method=contact_result.method,evaluations=contact_result.evaluations,
+                elapsed_s=contact_result.elapsed_s,cost=None if cand is None else cand.cost,
+                errors=None if cand is None else cand.errors)
+    clip=execute(initial,contact_position,surface,lead,follow,reaction_delay=reaction_delay)
+    simulation={key:clip[key] for key in ('contact_count','contact_time','environment_contacts','metadata',
+                                          'measured_outgoing_velocity','measured_outgoing_spin')}
+    simulation['status']='contact_recorded' if clip['outgoing'] is not None else 'missed_or_unseparated_contact'
+    if clip['incoming'] is not None:
+        ct=clip['contact_time']
+        at_contact=predict_states(initial,[lead+ct])[0]
+        simulation['incoming_prediction_errors']={name:float(np.linalg.norm(clip['incoming'][name]-getattr(at_contact,name))) for name in ('position','velocity','spin')}
+        simulation['scheduled_contact_position_error']=float(np.linalg.norm(clip['incoming']['position']-intercept.position))
+        simulation['scheduled_contact_time_error']=ct
+    if clip['outgoing'] is not None and desired is not None:
+        simulation['outgoing_errors_vs_flight_plan']=dict(velocity=float(np.linalg.norm(clip['outgoing']['velocity']-desired.launch.velocity)),
+                                                        spin=float(np.linalg.norm(clip['outgoing']['spin']-desired.launch.spin)))
+    def sampled_state(t):
+        vecs=[np.array([np.interp(t,clip['times'],clip[key][:,j]) for j in range(3)]) for key in ('positions','velocities','spins')]
+        return BallState(*vecs)
+    measured=sampled_state(duration)
+    _,errors,_=score_state(measured,duration,target)
+    simulation['target_errors_at_requested_time']=errors
+    simulation['target_state_at_requested_time']=dict(position=measured.position,velocity=measured.velocity,spin=measured.spin)
+    simulation['target_vector_errors']=dict(position=float(np.linalg.norm(measured.position-target_state.position)),
+        velocity=float(np.linalg.norm(measured.velocity-target_state.velocity)),spin=float(np.linalg.norm(measured.spin-target_state.spin)))
+    # Fixed scheduled-contact clock: no closest-point/time shifting to hide errors.
+    if desired is not None:
+        _,errors,_=score_state(sampled_state(desired.duration),desired.duration,target)
+        simulation['target_errors_at_planned_time']=errors
+    events=[e for e in clip['environment_contacts'] if clip['contact_time'] is not None and e['time']>=clip['contact_time']]
+    landings=[e for e in events if e['object']=='table']
+    simulation['net_hit']=any(e['object']=='net' for e in events)
+    simulation['first_table_landing']=landings[0] if landings else None
+    simulation['opposite_side_landing']=None if not landings else bool(landings[0]['position'][0]<0)
+    simulation['rally_legality']='not_certified; first post-hit landing/net observations only'
+    report['simulation']=serial(simulation)
+    # Predicted post-hit path uses the forward contact replay, not desired launch substitution.
+    predicted=[]
+    if contact_result is not None and contact_result.candidate is not None:
+        c=contact_result.candidate
+        predicted=[s.position for s in predict_states(BallState(intercept.position,c.replay.velocity,c.replay.spin),np.linspace(0,follow,90))]
+    flight_path=[] if desired is None else [s.position for s in predict_states(desired.launch,np.linspace(0,desired.duration,80))]
+    incoming_path=[s.position for s in predict_states(initial,np.linspace(0,lead,35))]
+    return dict(seed=int(seed),mode=mode,report=report,interaction=clip,result=contact_result,
+                target=target,initial=initial,intercept=intercept,flight=flight,
+                predicted=np.asarray(predicted),flight_path=np.asarray(flight_path),incoming_path=np.asarray(incoming_path),
+                t=-lead,paused=False,camera='oblique',scale=1.)
+
+
+class Renderer(ContactRenderer):
+    frame_count=121
+    def __init__(self):
+        super().__init__(world_xml=TABLE_XML)
+    def fit_camera(self,case):
+        self.camera.lookat[:]=[0,0,.9];self.camera.distance=4.7
+        cam=case.get('camera','oblique')
+        self.camera.azimuth={'oblique':120,'side':90,'top':0}.get(cam,120)
+        self.camera.elevation=-89 if cam=='top' else -23
+    def _segments(self,c):
+        clip=c['interaction'];out=[];ct=clip['contact_time'] or 0.
+        for i,(a,b) in enumerate(zip(clip['positions'],clip['positions'][1:])):
+            out.append((a,b,(.05,.9,1,1) if clip['times'][i]<ct else (1,.32,.025,1)))
+        for key,color in [('predicted',(.2,1,.2,1)),('flight_path',(1,.05,.8,1)),('incoming_path',(.7,.8,1,1))]:
+            pts=c[key];out.extend((pts[i],pts[i+1],color) for i in range(0,len(pts)-1,2))
+        # A visible cross marks the original requested target, never a replacement.
+        p=np.asarray(c['report']['requested']['position'])
+        for axis in np.eye(3)*.05:out.append((p-axis,p+axis,(1,.9,.1,1)))
+        return out
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--port',type=int,default=8766)
+    parser.add_argument('--seed',type=int,default=7);parser.add_argument('--headless',action='store_true')
+    parser.add_argument('--mode',choices=['reachable','arbitrary'],default='reachable')
+    args=parser.parse_args()
+    if args.headless:
+        print(json.dumps(make_case(args.seed,args.mode)['report'],indent=2,allow_nan=False));return
+    html=files('ping_pong_sim.data').joinpath('interception.html').read_text()
+    def factory(seed,mode=args.mode,scales=(.6,.25,45.,.4)):
+        return make_case(seed,mode,scales)
+    Server(args.host,args.port,args.seed,case_factory=factory,renderer_factory=Renderer,html=html).serve()
+
+if __name__=='__main__':main()
