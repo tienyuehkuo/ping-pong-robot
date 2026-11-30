@@ -141,5 +141,6 @@ The result is a local best encountered, **not** a globally closest-state guarant
 
 See [the interactive native MuJoCo demo](inverse-contact-demo.md) for reachable
 and independently requested randomized targets, full trajectories, solved racket
-motion and the four scale controls. This visualizes the analytical prediction;
-it is not an independent collision experiment or arm-motion plan.
+motion and the four scale controls. The demo now independently steps the chosen
+racket interaction in MuJoCo and reports simulated outcomes separately from the
+analytical prediction; neither model establishes arm-motion feasibility.
