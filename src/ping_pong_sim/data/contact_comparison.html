@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact prediction vs MuJoCo</title>
+<style>
+:root{color-scheme:dark;--bg:#0d141c;--panel:#151f2a;--line:#334455;--text:#e7eef6;--muted:#a6b5c5;--blue:#80b9ff;--amber:#ffc46b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif;padding:18px;max-width:1400px;margin-inline:auto}h1{font-size:1.45rem;margin:0}.sub{color:var(--muted);margin:.35rem 0 1rem}.controls,.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}button,select,input{font:inherit;color:var(--text);background:#202d3a;border:1px solid var(--line);border-radius:7px;padding:8px 11px}button{cursor:pointer}button:hover{border-color:#8198ad}button:disabled{opacity:.5;cursor:wait}.active{outline:2px solid var(--blue)}label{color:var(--muted)}input{width:90px}.views{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.pane,.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.pane h2{font-size:1rem;padding:10px 13px;margin:0}.pane h2 span{font-weight:400;color:var(--muted);font-size:.8rem}.blue{color:var(--blue)}.amber{color:var(--amber)}canvas{display:block;width:100%;height:340px;background:radial-gradient(ellipse at 50% 40%,#202d39,#101820)}.legend{font-size:.78rem;color:var(--muted);padding:0 12px 10px}.timeline{width:100%;padding:12px 0}input[type=range]{width:100%;padding:0;accent-color:var(--blue)}.status{min-height:1.5em;color:var(--muted);padding:6px 0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin-top:10px}.card{padding:10px 12px}.label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.value{font-weight:650;font-variant-numeric:tabular-nums;margin-top:3px}details{margin-top:10px;color:var(--muted)}summary{cursor:pointer;padding:9px 0}.vectors{white-space:pre-wrap;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.note{margin:8px 0;color:var(--muted);font-size:.83rem}@media(max-width:700px){body{padding:12px}.views{grid-template-columns:1fr}canvas{height:280px}}
+</style></head><body>
+<h1>Contact prediction vs recorded MuJoCo dynamics</h1><p class="sub">One identical incoming shot, two contact outcomes. The right panel visualizes recorded MuJoCo states—not rendered MuJoCo images or real-world ground truth. Gravity is zero to isolate sphere–plane contact.</p>
+<div class="controls" aria-label="Clip controls"><button id="toggle" disabled>Pause</button><button id="replay" disabled>Replay same clip</button><button id="previous" disabled>Previous sample</button><button id="next" disabled>Next sample</button><button id="impact" disabled>Contact onset</button><button id="separation" disabled>Separation</button><button id="new">New random ball</button><label>Friction <input id="friction" type="number" min="0" max="1" step="0.05" value="0.3"></label><label>Step <select id="dt"><option value="0.000015625">15.625 μs</option><option value="0.0000078125">7.8125 μs (half)</option></select></label><button id="apply" disabled>Apply to same shot</button><label>Playback <select id="rate"><option value="0.02" selected>0.02×</option><option value="0.1" >0.1×</option><option value="0.25">0.25×</option><option value="1">1×</option></select></label><label>Camera <select id="camera"><option value="oblique">Oblique</option><option value="side">Side</option><option value="top">Top</option></select></label></div>
+<div class="timeline"><label for="scrub">Clip time: <output id="time">—</output></label><input id="scrub" type="range" min="0" max="0" step="1" value="0" disabled></div><div id="status" class="status" role="status" aria-live="polite">Loading clip…</div>
+<div class="views"><section class="pane"><h2 class="blue">Predictor <span>instantaneous contact update</span></h2><canvas id="pred" aria-label="Predictor state visualization"></canvas><div class="legend">Velocity (blue): 0.06 m per m/s · spin (cyan): 0.001 m per rad/s. Enlarged orientation inset.</div></section><section class="pane"><h2 class="amber">MuJoCo <span>recorded compliant-contact dynamics</span></h2><canvas id="sim" aria-label="Recorded MuJoCo state visualization"></canvas><div class="legend">Actual recorded states only. Same scales: velocity (amber), spin (pink). Enlarged orientation inset.</div></section></div>
+<div class="stats" id="stats"></div><details><summary>Exact vectors and clip parameters</summary><div id="vectors" class="vectors"></div><div id="notes"></div></details>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const canvases = [$('pred'), $('sim')];
+const colors = ['#80b9ff', '#ffc46b'];
+const velocityScale = .06, spinScale = .001;
+let clip = null, frame = 0, playing = false, requestNo = 0, seed = 7;
+let lastWall = null, playTime = 0;
+const dot = (a,b) => a.reduce((s,x,i)=>s+x*b[i],0);
+const add = (a,b) => a.map((x,i)=>x+b[i]);
+const mul = (a,k) => a.map(x=>x*k);
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function basis() {
+  const camera = $('camera').value;
+  if (camera === 'side') return [[1,0,0],[0,0,1]];
+  if (camera === 'top') return [[1,0,0],[0,1,0]];
+  const a = Math.PI/4, e = Math.PI*28/180;
+  return [[Math.cos(a),-Math.sin(a),0],
+          [Math.sin(a)*Math.sin(e),Math.cos(a)*Math.sin(e),Math.cos(e)]];
+}
+function projection(w,h) {
+  const [right,up] = basis(), scale = Math.min(w,h)*.6;
+  return p => [w*.46+dot(right,p)*scale,h*.59-dot(up,p)*scale];
+}
+function rotate(q,v) {
+  const length = Math.hypot(...q);
+  q = q.map(x=>x/length);
+  const u = q.slice(1), uv = cross(u,v), uuv = cross(u,uv);
+  return add(v,add(mul(uv,2*q[0]),mul(uuv,2)));
+}
+function arrow(ctx,project,p,vector,color,scale) {
+  if (Math.hypot(...vector) < 1e-12) return;
+  const a=project(p), b=project(add(p,mul(vector,scale)));
+  const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+  if (len<.8) return; // vector points into the camera or is subpixel
+  const ux=dx/len,uy=dy/len,head=Math.min(8,len*.4);
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(...b);
+  ctx.lineTo(b[0]-head*ux-head*.4*uy,b[1]-head*uy+head*.4*ux);
+  ctx.lineTo(b[0]-head*ux+head*.4*uy,b[1]-head*uy-head*.4*ux);
+  ctx.closePath();ctx.fill();
+}
+function orientationInset(ctx,q,w,h) {
+  const [right,up]=basis(),view=cross(right,up),radius=25,cx=w-46,cy=52;
+  ctx.fillStyle='#fff0cc';ctx.beginPath();ctx.arc(cx,cy,radius,0,2*Math.PI);ctx.fill();
+  for (let axis=0;axis<2;axis++) {
+    ctx.strokeStyle=axis?'#b45d8e':'#7955bc';ctx.lineWidth=2;ctx.beginPath();let visible=false;
+    for (let i=0;i<=120;i++) {
+      const a=i*2*Math.PI/120,v=[0,0,0];
+      v[(axis+1)%3]=Math.cos(a);v[(axis+2)%3]=Math.sin(a);
+      const world=rotate(q,v),front=dot(world,view)>=0;
+      const x=cx+radius*dot(right,world),y=cy-radius*dot(up,world);
+      if(front){visible?ctx.lineTo(x,y):ctx.moveTo(x,y)} visible=front;
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle='#a6b5c5';ctx.font='10px system-ui';ctx.textAlign='right';
+  ctx.fillText('orientation (enlarged)',w-12,92);ctx.textAlign='left';
+}
+function draw(k,canvas) {
+  const ctx=canvas.getContext('2d'),dpr=devicePixelRatio||1,r=canvas.getBoundingClientRect();
+  if(canvas.width!==Math.round(r.width*dpr)||canvas.height!==Math.round(r.height*dpr)) {
+    canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const w=r.width,h=r.height,project=projection(w,h),col=colors[k];
+  const key=k?'simulation':'prediction',f=clip.frames[frame],s=f[key];
+  ctx.clearRect(0,0,w,h);
+  const line=(points,color,width=1)=>{
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+    points.forEach((p,i)=>{const q=project(p);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.stroke();
+  };
+  const corners=[[-.8,-.8,0],[.8,-.8,0],[.8,.8,0],[-.8,.8,0]];
+  ctx.fillStyle='#244044';ctx.beginPath();corners.forEach((p,i)=>{const q=project(p);i?ctx.lineTo(...q):ctx.moveTo(...q)});ctx.closePath();ctx.fill();
+  for(let i=-4;i<=4;i++) {
+    const a=i*.2;line([[a,-.8,0],[a,.8,0]],'#385456');line([[-.8,a,0],[.8,a,0]],'#385456');
+  }
+  const origin=project([0,0,0]);ctx.strokeStyle='#fff';ctx.lineWidth=1;
+  ctx.beginPath();ctx.arc(...origin,5,0,2*Math.PI);ctx.stroke();
+  for(const [axis,label,color] of [[[.25,0,0],'x','#ee8f95'],[[0,.25,0],'y','#8bd49c'],[[0,0,.25],'z','#b4c8e3']]) {
+    line([[0,0,0],axis],color);const end=project(axis);ctx.fillStyle=color;ctx.fillText(label,...end);
+  }
+  line(clip.frames.slice(0,frame+1).map(f=>f[key].position),col,2);
+  const [x,y]=project(s.position),radius=clip.parameters.ball_radius*Math.min(w,h)*.6;
+  arrow(ctx,project,s.position,s.velocity,col,velocityScale);
+  arrow(ctx,project,s.position,s.spin,k?'#ff92bd':'#52e4d1',spinScale);
+  ctx.fillStyle='#fff1cf';ctx.beginPath();ctx.arc(x,y,radius,0,2*Math.PI);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.stroke();
+  orientationInset(ctx,s.quaternion,w,h);
+  ctx.fillStyle='#e7eef6';ctx.font='12px system-ui';
+  ctx.fillText('Ball radius and trajectory use physical scale',10,18);
+  ctx.fillText(k?(f.touching?'IN CONTACT':(f.time>=clip.separation_time?'SEPARATED':'APPROACH')):
+    (f.time>=clip.impact_time?'POST-IMPULSE':'APPROACH'),10,39);
+}
+function render() {
+  if(!clip)return;
+  const f=clip.frames[frame];$('time').value=(f.time*1000).toFixed(4)+' ms';
+  canvases.forEach((c,i)=>draw(i,c));$('scrub').value=frame;
+  $('toggle').textContent=playing?'Pause':'Resume';
+}
+function pause() {playing=false;lastWall=null;render()}
+function play(restart=false) {
+  if(!clip)return;
+  if(restart||frame===clip.frames.length-1)frame=0;
+  playTime=clip.frames[frame].time;lastWall=null;playing=true;render();
+}
+function animate(now) {
+  if(playing&&clip) {
+    if(lastWall!==null)playTime+=(now-lastWall)/1000*Number($('rate').value);
+    lastWall=now;
+    while(frame+1<clip.frames.length&&clip.frames[frame+1].time<=playTime)frame++;
+    if(playTime>=clip.frames.at(-1).time){frame=clip.frames.length-1;playing=false;lastWall=null}
+    render();
+  }
+  requestAnimationFrame(animate);
+}
+const fmt=(v,n=4)=>Number.isFinite(v)?v.toFixed(n):'—';
+function showStats() {
+  const m=clip.metrics,p=clip.parameters;
+  const items=[['Contact duration',fmt(m.contact_duration_s*1000,3)+' ms'],
+    ['Max penetration',fmt(m.max_penetration_m*1000,3)+' mm'],
+    ['Reference restitution',fmt(p.restitution_reference,4)],['Measured restitution',fmt(m.measured_restitution,4)],
+    ['Velocity error',fmt(m.velocity_error_m_s,4)+' m/s'],['Spin error',fmt(m.spin_error_rad_s,3)+' rad/s'],
+    ['Predicted regime',m.regime],['Seed',clip.seed]];
+  $('stats').replaceChildren(...items.map(([a,b])=>{
+    const e=document.createElement('div');e.className='card';
+    const l=document.createElement('div');l.className='label';l.textContent=a;
+    const v=document.createElement('div');v.className='value';v.textContent=b;e.append(l,v);return e;
+  }));
+  $('vectors').textContent=JSON.stringify({incoming_velocity:m.incoming_velocity,incoming_spin:m.incoming_spin,
+    predicted_velocity:m.predicted_velocity,predicted_spin:m.predicted_spin,
+    simulated_velocity:m.simulated_velocity,simulated_spin:m.simulated_spin,parameters:p},null,2);
+  $('notes').textContent=(clip.notes||[]).join(' ');
+}
+async function load(newSeed) {
+  const id=++requestNo;pause();$('new').disabled=true;$('status').textContent='Preparing MuJoCo clip…';
+  const candidate=newSeed===undefined?seed:newSeed,fr=Number($('friction').value);
+  if(!Number.isFinite(fr)||fr<0||fr>1){$('status').textContent='Friction must be between 0 and 1.';$('new').disabled=false;return}
+  const ac=new AbortController();load.controller?.abort();load.controller=ac;
+  try {
+    const res=await fetch('api/clip?seed='+encodeURIComponent(candidate)+'&friction='+fr+'&dt='+encodeURIComponent($('dt').value),{signal:ac.signal});
+    let data;try{data=await res.json()}catch{throw Error('Server returned HTTP '+res.status+' without valid JSON.')}
+    if(!res.ok)throw Error(data.error||('Request failed (HTTP '+res.status+').'));
+    if(id!==requestNo)return;
+    if(!data.frames?.length)throw Error('The server returned an empty clip.');
+    clip=data;seed=clip.seed;frame=0;
+    $('scrub').max=clip.frames.length-1;$('scrub').disabled=false;
+    for(const key of ['toggle','replay','previous','next','impact','separation','apply'])$(key).disabled=false;
+    $('status').textContent='Seed '+seed+' · '+clip.frames.length+' recorded samples · contact at '+fmt(clip.impact_time*1000,3)+' ms · preparation '+fmt(clip.preparation_s,3)+' s';
+    showStats();render();
+  } catch(e) {
+    if(e.name!=='AbortError'&&id===requestNo)$('status').textContent='Could not load clip: '+e.message;
+  } finally {if(id===requestNo)$('new').disabled=false}
+}
+$('toggle').onclick=()=>playing?pause():play();
+$('replay').onclick=()=>play(true);
+$('new').onclick=()=>load((seed+1)%2147483648);
+$('apply').onclick=()=>load(seed);
+$('previous').onclick=()=>{pause();frame=Math.max(0,frame-1);render()};
+$('next').onclick=()=>{pause();frame=Math.min(clip.frames.length-1,frame+1);render()};
+for(const name of ['impact','separation'])$(name).onclick=()=>{
+  pause();frame=clip.frames.findIndex(f=>f.time>=clip[name+'_time']);render();
+};
+$('scrub').oninput=()=>{pause();frame=Number($('scrub').value);render()};
+$('rate').onchange=()=>{if(clip)playTime=clip.frames[frame].time;lastWall=null};
+$('camera').onchange=render;addEventListener('resize',render);
+requestAnimationFrame(animate);load(seed);
+})();
+</script></body></html>

@@ -1,5 +1,9 @@
 # Random impacts at one fixed point
 
+For browser controls and a side-by-side actual MuJoCo dynamics comparison, use
+[the interactive contact viewer](contact-comparison.md). This page describes
+the standalone GIF exporter.
+
 Export a directly viewable slow-motion GIF without MuJoCo/OpenGL, browser services,
 or additional dependencies (NumPy and Pillow are already project dependencies):
 
