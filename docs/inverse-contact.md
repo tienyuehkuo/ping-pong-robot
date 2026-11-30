@@ -109,8 +109,15 @@ Docker execution remains unverified.
 For incompatible requested states, use contact_search.search_contact.
 It first tries the analytical inverse, then uses a bounded multistart SLSQP search
 for the best verified candidate encountered. Its five search variables are two
-normal angles in the shot-adapted frame and three contact-point velocity
-components. The velocity has a radial speed bound; this is not an arm limit.
+normal angles and three contact-point velocity components, all in the same
+shot-adapted local frame. With basis matrix B, local velocity is B.T @ u_world
+and decoding uses u_world = B @ u_local. Random multistart normals are sampled
+in this basis too. Public inputs, returned surfaces, scoring, and forward replay
+remain world-frame vectors; the normal/tangent contact projections are coordinate
+independent. The velocity has a radial speed bound, preserved by the orthonormal
+transform; this is not an arm limit. Degenerate shot planes retain the documented
+Cartesian fallback, so finite seeded searches in those cases need not be rotation
+equivariant. A finite local search is not a global-optimum guarantee.
 
 Targets reuse the flight solver's ShotTarget, ScalarGoal and DirectionGoal.
 The objective is the sum of four squared normalized errors:
