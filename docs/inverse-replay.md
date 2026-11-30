@@ -20,6 +20,31 @@ Open http://localhost:8080. With Docker:
 
 Docker itself remains unverified on this development host (Docker absent).
 
+## Search latency and budget
+
+The demo and generic solver now default to a **20 ms cooperative wall budget**
+and **32 objective evaluations maximum**, whichever stops the search first.
+Use --search-budget-ms 5 (or another positive finite value) to change the demo
+wall budget. It reaches the spawned worker; it is not just a display setting.
+Search includes the finer-replay/geometry checks performed during evaluations.
+
+The viewer separates actual search elapsed time, configured budget, evaluation
+count, deadline overrun, physics/render time, and total worker preparation time.
+Preparation additionally includes world initialization; worker startup, queueing
+and transport are outside that worker-side measurement. A pause before playback
+therefore does not measure solver time alone.
+
+**This is not a hard real-time deadline.** The Python solver checks its budget
+between evaluations; one in-progress rollout/replay can exceed it, and OS
+scheduling can add latency. Overrun is reported, not hidden or clamped. Tight
+budgets trade solution quality for speed and may return no verified candidate.
+The API does not label a best-effort result as an exact successful shot. A native
+optimized/interruptible search is still needed before making a hard-deadline
+controller claim. In a ten-seed development-host check, the 20 ms target took
+20.18–32.17 ms and 2–3 evaluations, returning a verified best-effort candidate
+in all ten cases. Those are observed timings, including overruns—not a bound
+or evidence that those candidates met the requested objectives.
+
 ## Compare priorities fairly
 
 Preset buttons solve **the same launch position and same six target values**
@@ -112,9 +137,10 @@ preset and several randomly generated problems can still be exported with
 --export-gif results/replay.gif --preset balanced --balls 2. Search failures are
 not replaced by fabricated shots. Budgeted searches may vary with host load.
 
-## Observed conflicting-target example (seed 7)
+## Earlier long-budget conflicting-target reference (seed 7)
 
-One development-host run of the same target produced these actual MuJoCo errors:
+An earlier development-host run with the previous multi-second/700-evaluation
+configuration produced these actual MuJoCo errors. These are **not** 20 ms results:
 
 - Position first: 0.10 mm position, -2.31 m/s speed, 25.18 degrees velocity
   direction, -5.04 rad/s spin rate, 0.93 degrees spin direction, -20.83 ms time.
@@ -145,9 +171,9 @@ Historical position/time-only seed-7 experiment: actual target distances were
 **not** describe the new conflicting six-objective targets. Earlier full suite
 before this upgrade passed 127 tests with one pre-existing expected failure.
 
-Current verification (2026-11-30): the full CPU-rendering-enabled suite passed
-**153 tests**, with **1 pre-existing expected failure** (the unresolved high-slip
-bounce mismatch), no skips, in 176.35 seconds. The real spawned-worker/HTTP and
+Current short-budget verification (2026-11-30): the full CPU-rendering-enabled
+suite passed **159 tests**, with **1 pre-existing expected failure** (the unresolved
+high-slip bounce mismatch), no skips, in 165.65 seconds. The real spawned-worker/HTTP and
 buffered-state suite separately passed 19 tests in 23.32 seconds; control/status
 requests met the test's under-one-second bound while computation was pending.
 Syntax compilation and git diff --check passed. Independent reviews' labeling,

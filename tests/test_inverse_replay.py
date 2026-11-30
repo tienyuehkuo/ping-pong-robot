@@ -58,7 +58,7 @@ def test_markers_do_not_change_physical_state_or_model():
 @pytest.mark.skipif(os.environ.get('TEST_RENDER') != '1', reason='Opt-in OSMesa inverse GIF export')
 def test_rendered_export_contains_actual_measurements(tmp_path):
     from PIL import Image
-    report = export_replay(tmp_path/'replay.gif', balls=1, width=480, height=300, fps=10, objectives='position_time')
+    report = export_replay(tmp_path/'replay.gif', balls=1, width=480, height=300, fps=10, objectives='position_time', search_budget_ms=1000.)
     assert report['shots'][0]['actual_position_error_m'] < .01
     assert report['shots'][0]['contacts_before_arrival'] == []
     with Image.open(report['path']) as image:
@@ -172,3 +172,23 @@ def test_worker_clip_rejects_invalid_fps_before_solving(fps):
     from ping_pong_sim.inverse_replay import render_clip
     with pytest.raises(ValueError, match='positive integer'):
         render_clip(fps=fps)
+
+
+def test_default_search_budget_is_short_and_reported_honestly():
+    from dataclasses import replace
+    demo = InverseShotReplay(seed=7)
+    assert demo.search_config.wall_time_s == .020
+    assert demo.search_config.max_evaluations == 32
+    status = demo.replay_status()
+    assert status['search_evaluations'] <= 32
+    assert status['search_budget_ms'] == 20.
+    assert status['search_overrun_ms'] == pytest.approx(max(0., demo.result.elapsed_s-.020)*1000)
+    demo.result = replace(demo.result, elapsed_s=.031)
+    assert demo.replay_status()['search_overrun_ms'] == pytest.approx(11.)
+    assert 'not hard real-time' in demo.replay_status()['search_deadline_kind']
+
+
+@pytest.mark.parametrize('budget', [0, -1, float('nan'), float('inf')])
+def test_search_budget_requires_positive_finite_value(budget):
+    with pytest.raises(ValueError, match='search_budget_ms'):
+        InverseShotReplay(search_budget_ms=budget)

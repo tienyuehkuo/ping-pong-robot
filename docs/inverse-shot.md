@@ -45,6 +45,12 @@ be returned for an active direction objective: the arrival magnitude must exceed
 the configured min_direction_speed / min_direction_spin. These minimums are
 feasibility filters, not smooth optimization constraints.
 
+Default SearchConfig now uses a 20 ms cooperative wall budget and 32 objective
+evaluations maximum. Callers can explicitly configure other budgets. This is a
+short-budget baseline, not a hard real-time guarantee: in-progress evaluations
+can overrun. The demo reports elapsed search time and overrun independently of
+MuJoCo replay/render preparation time.
+
 ## Algorithm
 
 1. Search seven variables: launch velocity (3), angular velocity (3), duration.
@@ -125,7 +131,8 @@ additional work, not counted as separate coarse objective evaluations.
 
 ## Observed development-host example (2026-11-30)
 
-The example above exhausted its 10-second search budget after 1,481 coarse
+Under the earlier, deliberately loose configuration (not the current default),
+the example above exhausted its 10-second search budget after 1,481 coarse
 evaluations (10.009 s including the in-progress evaluation). It returned
 best_effort: 5.53 mm position error, -1.114 m/s speed error, and -32.49 ms
 arrival-time error, with 0.313 m observed net clearance. These are one run
