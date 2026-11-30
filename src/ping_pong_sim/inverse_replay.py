@@ -9,6 +9,7 @@ from http.server import ThreadingHTTPServer
 import json
 import math
 import os
+import time
 from pathlib import Path
 
 import mujoco
@@ -37,13 +38,15 @@ class InverseShotReplay(RandomBallLauncherDemo):
     """The solver initializes the ball once; subsequent movement is MuJoCo."""
 
     def __init__(self, seed=0, launch_side="alternate", search_config=None,
-                 preset="balanced", objectives="all"):
+                 preset="balanced", objectives="all", search_budget_ms=20.):
         if preset not in SCALE_PRESETS or objectives not in ("all", "position_time"):
             raise ValueError("Unknown scale preset or objective mode")
         self.preset = preset
         self.objectives = objectives
+        if not math.isfinite(search_budget_ms) or search_budget_ms <= 0:
+            raise ValueError("search_budget_ms must be positive and finite")
         self.search_config = search_config or SearchConfig(
-            starts=3, max_evaluations=700, wall_time_s=8,
+            starts=3, max_evaluations=32, wall_time_s=search_budget_ms/1000.,
             time_bounds=(.25, .65), max_spin=150)
         self.target_position = None
         self.result = None
@@ -225,6 +228,10 @@ class InverseShotReplay(RandomBallLauncherDemo):
                     target_kind="airborne ball center", solver_status=self.result.status,
                     search_termination=self.result.termination,
                     search_elapsed_s=self.result.elapsed_s,
+                    search_budget_ms=self.search_config.wall_time_s*1000.,
+                    search_evaluations=self.result.evaluations,
+                    search_overrun_ms=max(0., self.result.elapsed_s-self.search_config.wall_time_s)*1000.,
+                    search_deadline_kind="cooperative, not hard real-time",
                     requested_arrival_s=self.target.arrival_time.value,
                     arrival_s=candidate.duration if candidate else None,
                     predicted_position_error_m=candidate.errors['position'] if candidate else None,
@@ -309,7 +316,8 @@ class InverseShotReplay(RandomBallLauncherDemo):
         return np.asarray(image)
 
 
-def render_clip(seed=7, preset="balanced", camera="overview", width=640, height=360, fps=30):
+def render_clip(seed=7, preset="balanced", camera="overview", width=640, height=360, fps=30,
+                search_budget_ms=20.):
     """Worker-only: solve and precompute actual MuJoCo frames for smooth playback.
 
     Heavy search, 64 kHz physics and CPU rendering are not on the HTTP thread.
@@ -318,8 +326,10 @@ def render_clip(seed=7, preset="balanced", camera="overview", width=640, height=
     """
     if isinstance(fps, bool) or not isinstance(fps, int) or fps < 1:
         raise ValueError("fps must be a positive integer")
-    demo = InverseShotReplay(seed=seed, preset=preset,
+    preparation_started = time.monotonic()
+    demo = InverseShotReplay(seed=seed, preset=preset, search_budget_ms=search_budget_ms,
                              launch_side="left" if seed % 2 else "right")
+    replay_render_started = time.monotonic()
     if demo.result.candidate is None:
         raise RuntimeError("No verified candidate; refusing fabricated playback")
     frames, statuses = [], []
@@ -357,14 +367,20 @@ def render_clip(seed=7, preset="balanced", camera="overview", width=640, height=
             statuses.append(status)
         frames.extend([frames[-1]] * (2*fps))
         statuses.extend([statuses[-1]] * (2*fps))
+    preparation_s = time.monotonic()-preparation_started
+    replay_render_s = time.monotonic()-replay_render_started
+    for status in statuses:
+        status.update(preparation_elapsed_s=preparation_s,
+                      replay_render_elapsed_s=replay_render_s,
+                      preparation_excludes="worker startup, queueing and HTTP transfer")
     return dict(frames=frames, statuses=statuses, fps=fps)
 
 
 def export_replay(output, *, balls=2, seed=7, camera="overview", width=640, height=360, fps=20,
-                  preset="balanced", objectives="all"):
+                  preset="balanced", objectives="all", search_budget_ms=20.):
     if balls < 1 or fps < 1:
         raise ValueError("balls and fps must be positive")
-    demo = InverseShotReplay(seed=seed, preset=preset, objectives=objectives)
+    demo = InverseShotReplay(seed=seed, preset=preset, objectives=objectives, search_budget_ms=search_budget_ms)
     frames, reports = [], []
     with mujoco.Renderer(demo.world.model, height=height, width=width) as renderer:
         for index in range(balls):
@@ -393,13 +409,14 @@ def export_replay(output, *, balls=2, seed=7, camera="overview", width=640, heig
     return report
 
 
-def export_scale_comparison(output, *, seed=7, presets=("position_first", "velocity_first", "spin_first")):
+def export_scale_comparison(output, *, seed=7, presets=("position_first", "velocity_first", "spin_first"),
+                            search_budget_ms=20.):
     """Replay the SAME target with different objective scales, not different shots."""
     if not presets or any(p not in SCALE_PRESETS for p in presets):
         raise ValueError("Expected known scale presets")
     images, reports = [], []
     for preset in presets:
-        clip = render_clip(seed=seed, preset=preset)
+        clip = render_clip(seed=seed, preset=preset, search_budget_ms=search_budget_ms)
         cache = {}
         for jpeg in clip['frames']:
             if jpeg not in cache:
@@ -423,6 +440,8 @@ def main():
     parser.add_argument('--export-gif')
     parser.add_argument('--balls', type=int, default=2)
     parser.add_argument('--preset', choices=list(SCALE_PRESETS), default='balanced')
+    parser.add_argument('--search-budget-ms', type=float, default=20.,
+                        help='Cooperative search budget only; excludes replay/render preparation')
     parser.add_argument('--objectives', choices=['all', 'position_time'], default='all')
     parser.add_argument('--compare-scales', nargs='+', choices=list(SCALE_PRESETS))
     args = parser.parse_args()
@@ -430,19 +449,20 @@ def main():
         parser.error("scale presets require all objectives; position_time uses fixed legacy scales")
     if args.export_gif and args.compare_scales:
         print(json.dumps(export_scale_comparison(args.export_gif, seed=args.seed,
-                                                presets=args.compare_scales), indent=2))
+                                                presets=args.compare_scales, search_budget_ms=args.search_budget_ms), indent=2))
         return
     if args.export_gif:
         print(json.dumps(export_replay(args.export_gif, balls=args.balls, seed=args.seed,
-                                       preset=args.preset, objectives=args.objectives), indent=2))
+                                       preset=args.preset, objectives=args.objectives,
+                                       search_budget_ms=args.search_budget_ms), indent=2))
         return
     if args.objectives == 'position_time':
-        demo = InverseShotReplay(seed=args.seed, objectives='position_time')
+        demo = InverseShotReplay(seed=args.seed, objectives='position_time', search_budget_ms=args.search_budget_ms)
         state = DemoStreamState(demo, camera='overview')
         state.playback_speed = .25
     else:
         from .buffered_replay import BufferedReplayState
-        state = BufferedReplayState(seed=args.seed, preset=args.preset)
+        state = BufferedReplayState(seed=args.seed, preset=args.preset, search_budget_ms=args.search_budget_ms)
     state.start()
     server = ThreadingHTTPServer((args.host, args.port), make_handler(state))
     print(f'Inverse replay viewer: http://localhost:{args.port}', flush=True)

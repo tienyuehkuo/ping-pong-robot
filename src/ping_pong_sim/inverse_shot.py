@@ -101,8 +101,8 @@ class SearchConfig:
     max_spin: float = 1000.0
     starts: int = 5
     max_iterations: int = 80
-    max_evaluations: int = 2000
-    wall_time_s: float = 10.0
+    max_evaluations: int = 32
+    wall_time_s: float = 0.020
     dt: float = 0.004
     verify_dt: float = 0.001
     # Only used if the corresponding direction is an active objective.

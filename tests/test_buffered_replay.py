@@ -121,7 +121,7 @@ def test_pending_controls_responsive_and_coalesced(setup):
     state._tick()
     assert state.status()["displayed_seed"] is None  # stale clip never installed
     assert len(executor.calls) == 2
-    assert executor.calls[-1] == (render_clip_worker, (15, "time_first", "right_rgb"))
+    assert executor.calls[-1] == (render_clip_worker, (15, "time_first", "right_rgb", 20.))
     executor.futures[-1].complete(clip())
     state._tick()
     assert state.status()["displayed_seed"] == 15
@@ -144,7 +144,7 @@ def test_preset_and_camera_preserve_seed_and_old_clip(setup):
     assert status["displayed_preset"] == "balanced"
     assert status["displayed_camera"] == "overview"
     assert state.latest_jpeg == b"jpeg-6"
-    assert executor.calls[-1][1] == (10, "spin_first", "side_view")
+    assert executor.calls[-1][1] == (10, "spin_first", "side_view", 20.)
 
 
 def test_playback_pause_speed_and_final_hold(setup):
@@ -321,3 +321,14 @@ def test_replay_reuses_solution_and_displayed_preset_is_not_requested(setup):
     state.handle_control('replay')
     assert state.latest_jpeg == b'jpeg-0'
     assert len(executor.calls) == 1
+
+
+def test_custom_budget_reaches_worker_and_status():
+    executor = Executor()
+    state = BufferedReplayState(seed=7, executor=executor, search_budget_ms=5.)
+    try:
+        state._tick()
+        assert executor.calls[-1][1] == (7, 'balanced', 'overview', 5.)
+        assert state.status()['requested_search_budget_ms'] == 5.
+    finally:
+        state.stop()

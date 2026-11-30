@@ -20,10 +20,10 @@ PRESETS = ("balanced", "position_first", "velocity_first", "spin_first", "time_f
 CAMERAS = ("overview", "side_view", "left_rgb", "right_rgb")
 
 
-def render_clip_worker(seed, preset, camera):
+def render_clip_worker(seed, preset, camera, search_budget_ms=20.):
     """Pickleable entry point; heavy imports belong only in the spawn worker."""
     from ping_pong_sim.inverse_replay import render_clip
-    return render_clip(seed=seed, preset=preset, camera=camera)
+    return render_clip(seed=seed, preset=preset, camera=camera, search_budget_ms=search_budget_ms)
 
 
 def _placeholder(width, height):
@@ -57,9 +57,12 @@ class BufferedReplayState:
     """
 
     def __init__(self, seed=0, preset="balanced", camera="overview", width=640,
-                 height=360, *, executor=None, clock=time.monotonic):
+                 height=360, *, executor=None, clock=time.monotonic, search_budget_ms=20.):
         if preset not in PRESETS or camera not in CAMERAS:
             raise ValueError("unknown preset or camera")
+        if not math.isfinite(search_budget_ms) or search_budget_ms <= 0:
+            raise ValueError("search_budget_ms must be positive and finite")
+        self.search_budget_ms = float(search_budget_ms)
         self.lock = threading.Lock()
         self.frame_ready = threading.Condition(self.lock)
         self.stop_event = threading.Event()
@@ -189,6 +192,7 @@ class BufferedReplayState:
                            "displayed_preset": self.displayed_preset,
                            "displayed_camera": self.displayed_camera,
                            "search_state": self.search_state, "error": self.error,
+                           "requested_search_budget_ms": self.search_budget_ms,
                            "search_error": self.error,
                            "render_fps": self._clip["fps"] if self._clip else 0.0,
                            "clip_frame_index": int(self._position),
@@ -221,7 +225,7 @@ class BufferedReplayState:
                         self._clip = clip
                         self._position = 0.0
                         self._last_tick = now
-                        self.displayed_seed, self.displayed_preset, self.displayed_camera = self._submitted_request
+                        self.displayed_seed, self.displayed_preset, self.displayed_camera = self._submitted_request[:3]
                         self._displayed_ball_count = self._submitted_ball_count
                         self._publish_locked()
         with self.lock:
@@ -229,7 +233,7 @@ class BufferedReplayState:
             submit = (self._future is None and self._submitted_generation != self._generation)
             if submit:
                 generation = self._generation
-                request = (self.requested_seed, self.requested_preset, self.camera)
+                request = (self.requested_seed, self.requested_preset, self.camera, self.search_budget_ms)
                 ball_count = self._ball_count
         if submit and not self.stop_event.is_set():
             # Submission, deserialization and validation stay outside HTTP lock.

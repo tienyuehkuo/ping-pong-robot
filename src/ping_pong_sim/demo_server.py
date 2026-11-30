@@ -72,6 +72,7 @@ HTML_PAGE = """<!doctype html>
     <button onclick="ctl('preset','time_first')">Time first</button>
   </div>
   <div id="inverseMetrics" class="sub"></div>
+  <div id="timingMetrics" class="sub"></div>
   <div id="objectiveTable" style="max-width:96vw;overflow:auto;display:none">
     <p>All values are at the chosen arrival instant. Angle errors/scales are in degrees; direction values are unit vectors. Scales are preferences, not success tolerances.</p>
     <table style="border-collapse:collapse;font-size:0.8rem;text-align:right"><thead><tr>
@@ -100,6 +101,8 @@ async function poll() {
       document.querySelector('.sub').textContent = (s.search_state ? 'Buffered' : 'Live') + ' MuJoCo replay | Blue/cyan target/actual V | Pink/purple target/actual spin (frozen at arrival afterward)';
       const error = s.actual_position_error_m == null ? 'pending' : (1000*s.actual_position_error_m).toFixed(2) + ' mm';
       document.getElementById('fpsLabel').textContent = s.search_state ? 'Recorded clip FPS' : 'Render FPS';
+      const ms = v => v == null ? '-' : (1000*v).toFixed(1)+' ms';
+      document.getElementById('timingMetrics').textContent = 'Search: '+ms(s.search_elapsed_s)+' / '+(s.search_budget_ms ?? s.requested_search_budget_ms ?? '-')+' ms budget | Evaluations: '+(s.search_evaluations ?? '-')+' | Overrun: '+(s.search_overrun_ms ?? 0).toFixed(1)+' ms | Physics + render: '+ms(s.replay_render_elapsed_s)+' | Worker preparation: '+ms(s.preparation_elapsed_s)+' (excludes startup/queue/transfer; cooperative deadline)';
       const load = s.search_state || 'live';
       document.getElementById('inverseMetrics').textContent = 'Displayed seed/preset: ' + (s.displayed_seed ?? s.seed ?? '-') + '/' + (s.displayed_preset ?? s.preset ?? '-') + ' | Requested: ' + (s.requested_seed ?? s.seed ?? '-') + '/' + (s.requested_preset ?? s.preset ?? '-') + ' | Search: ' + load + ' | Solver: ' + (s.solver_status || '-') + ' | Target error: ' + error + ' | Contacts: ' + ((s.contacts_before_arrival || []).join(', ') || 'none') + (s.error ? ' | ' + s.error : '');
       document.getElementById('objectiveControls').style.display = s.objectives === 'all' || s.search_state ? 'flex' : 'none';
