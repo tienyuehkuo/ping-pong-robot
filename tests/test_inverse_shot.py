@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from ping_pong_sim.forward_flight import BallState, GRAVITY, predict_states
+from ping_pong_sim.forward_flight import TableGeometry, BallState, GRAVITY, predict_states
 from ping_pong_sim.inverse_shot import (
     DirectionGoal, PositionGoal, ScalarGoal, SearchConfig, ShotTarget,
     score_state, search_shot,
@@ -114,7 +114,7 @@ def test_impossible_request_is_best_effort_not_success():
 def test_geometry_rejects_embedded_start_and_early_contact():
     target = ShotTarget(position=PositionGoal([.5, 0, .3], .1),
                         arrival_time=ScalarGoal(.2, .01))
-    result = search_shot([-.5, 0, .3], target, config=replace(FAST, max_evaluations=20), aerodynamics=None)
+    result = search_shot([-.5, 0, .3], target, config=replace(FAST, max_evaluations=20), aerodynamics=None, table=TableGeometry())
     assert result.status == "no_valid_candidate"
     assert result.candidate is None
     assert result.rejected_replays > 0
@@ -123,7 +123,7 @@ def test_geometry_rejects_embedded_start_and_early_contact():
 def test_clear_net_flight():
     target = ShotTarget(position=PositionGoal([.6, 0, 1.2], .02),
                         arrival_time=ScalarGoal(.25, .01))
-    result = search_shot([-.6, 0, 1.2], target, config=FAST, aerodynamics=None)
+    result = search_shot([-.6, 0, 1.2], target, config=FAST, aerodynamics=None, table=TableGeometry())
     assert result.candidate is not None
     assert result.candidate.net_clearance > 0
 
@@ -223,3 +223,18 @@ def test_budget_before_first_evaluation_does_not_claim_unsupported():
     assert result.evaluations == 0
     assert result.termination == 'time_budget'
     assert result.status == 'no_valid_candidate'
+
+
+@pytest.mark.parametrize('launch,arrival', [([0,0,1.1],[0,0,.8]),
+                                              ([-.5,0,.3],[.5,0,.3]),
+                                              ([3,0,.1],[3,0,-.1])])
+def test_default_pure_flight_never_calls_collision_filter(monkeypatch,launch,arrival):
+    import ping_pong_sim.inverse_shot as solver
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Collision filtering is out of scope')
+    monkeypatch.setattr(solver,'simulate_flight',forbidden)
+    target = ShotTarget(position=PositionGoal(arrival,.01,1e-8),
+                        arrival_time=ScalarGoal(.2,.01,1e-8))
+    result = search_shot(launch,target,config=replace(FAST,max_evaluations=1),aerodynamics=None)
+    assert result.status == 'target_met'
+    assert result.candidate.net_clearance is None

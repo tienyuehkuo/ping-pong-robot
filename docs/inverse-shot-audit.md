@@ -1,3 +1,10 @@
+> **Scope correction (2026-11-30): the original audit below was out of scope.**
+> The task is pure flight, not collision filtering. Its mixed-geometry headline
+> statistics must not be presented as pure-flight solver performance. They remain
+> here only as historical evidence. The current audit CLI uses table=None for
+> every solve and every witness, and never calls collision simulation. A new
+> [pure-flight report](pure-flight-audit.md) supersedes these results.
+
 # Inverse-shot statistical audit (2026-11-30)
 
 ## Reproduce

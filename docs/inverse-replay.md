@@ -1,3 +1,7 @@
+> Current scope: **pure flight only**. Collisions are disabled in the inverse
+> solver default, visual replay and randomized audit. Any older geometry/contact
+> discussion below concerns a legacy opt-in path, not the current task.
+
 # All-objective inverse-shot replay
 
 The default viewer now requests **all six objectives**: airborne 3D ball-center
@@ -26,7 +30,9 @@ The demo and generic solver now default to a **20 ms cooperative wall budget**
 and **32 objective evaluations maximum**, whichever stops the search first.
 Use --search-budget-ms 5 (or another positive finite value) to change the demo
 wall budget. It reaches the spawned worker; it is not just a display setting.
-Search includes the finer-replay/geometry checks performed during evaluations.
+Search includes finer pure-flight numerical replay during evaluations, not
+collision or geometry checks. MuJoCo contacts are disabled in inverse mode;
+table/net/floor graphics are visual context only.
 
 The viewer separates actual search elapsed time, configured budget, evaluation
 count, deadline overrun, physics/render time, and total worker preparation time.

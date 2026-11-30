@@ -223,11 +223,12 @@ class _BudgetExpired(Exception):
 def search_shot(launch_position, target: ShotTarget, *,
                 config: SearchConfig = SearchConfig(),
                 aerodynamics: Any | None = Aerodynamics(),
-                table: TableGeometry | None = TableGeometry(),
+                table: TableGeometry | None = None,
                 warm_start: ShotCandidate | None = None) -> SearchResult:
     """Multi-start SLSQP over launch velocity/spin and elapsed arrival time.
 
-    table=None explicitly selects mathematical free space. Otherwise contacts
+    Pure flight is the default (table=None): no collision detection or filtering.
+    Optional legacy geometry is opt-in only. With a supplied table, contacts
     before arrival invalidate a candidate; arrival at first table contact is
     allowed (pre-impact state). No bounce is ever propagated. Geometry follows
     the forward predictor's approximate net-plane/table model.

@@ -87,7 +87,7 @@ class InverseShotReplay(RandomBallLauncherDemo):
                 spin_direction=DirectionGoal(spin_direction, scales[4]),
                 arrival_time=ScalarGoal(duration, scales[5]))
         self.result = search_shot(position, self.target, config=self.search_config,
-                                  aerodynamics=self.world.aerodynamics)
+                                  aerodynamics=self.world.aerodynamics, table=None)
         self.arrival_actual = None
         self.arrival_error_m = None
         self.arrival_prediction_error_m = None
@@ -102,6 +102,8 @@ class InverseShotReplay(RandomBallLauncherDemo):
         w = self.world
         # Keep the original accuracy-first physics. The base demo's compliant
         # live settings must not silently change this independent replay.
+        # Table/net/floor remain visual context only in this pure-flight demo.
+        w.model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
         w.model.opt.timestep = TIMESTEP
         w.model.pair_solref[:] = w._initial_pair_solref
         mujoco.mj_resetData(w.model, w.data)
@@ -217,7 +219,8 @@ class InverseShotReplay(RandomBallLauncherDemo):
 
     def replay_status(self):
         candidate = self.result.candidate
-        return dict(mode="inverse", preset=self.preset, objectives=self.objectives,
+        return dict(mode="inverse", physics_scope="pure_flight", collisions_enabled=False,
+                    preset=self.preset, objectives=self.objectives,
                     metric_rows=self.metric_rows(),
                     current=self.state_values(self.current_state()),
                     error_scales_si={name: getattr(self.target, name).scale for name in GOAL_NAMES

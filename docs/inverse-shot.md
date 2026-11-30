@@ -1,3 +1,7 @@
+> Current scope: **pure flight only**. Collisions are disabled in the inverse
+> solver default, visual replay and randomized audit. Any older geometry/contact
+> discussion below concerns a legacy opt-in path, not the current task.
+
 # Generic inverse shot search
 
 This controller-side prototype asks: **from this fixed launch position, what
@@ -68,8 +72,10 @@ MuJoCo replay/render preparation time.
    not simply the last optimizer output. A stopping optimizer is not proof of
    success or global optimality.
 
-Default geometry is TableGeometry. table=None explicitly requests a mathematical
-free-space problem. With geometry enabled, net hits and contacts before arrival
+**Pure flight is the default (table=None): gravity and aerodynamics only.**
+No table/net/floor collision detection, rejection, bounce or clearance constraint
+participates in the current solver/demo/audit. Legacy geometry is opt-in via an
+explicit TableGeometry argument and is outside the current task. With geometry enabled, net hits and contacts before arrival
 are rejected; arrival at the first table contact is allowed and is pre-impact.
 The geometry replay never propagates a bounce. A minimum net clearance applies
 at detected in-span net-plane crossings. Crossing the net or landing on a chosen
@@ -170,5 +176,5 @@ limitations and unresolved bounce mismatch remain unchanged.
 
 ## Statistical validation
 
-See [the randomized audit](inverse-shot-audit.md) for paired timing/quality
+See [the pure-flight randomized audit](pure-flight-audit.md) for paired timing/quality
 measurements, reproduced defects, and the remaining short-budget search limitations.

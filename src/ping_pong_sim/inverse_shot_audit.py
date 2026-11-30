@@ -19,12 +19,11 @@ import numpy as np
 import scipy
 
 from .ball_physics import Aerodynamics
-from .forward_flight import BallState, TableGeometry, predict_states, simulate_flight
+from .forward_flight import BallState, predict_states
 from .inverse_shot import (DirectionGoal, PositionGoal, ScalarGoal, SearchConfig,
                            ShotTarget, score_state, search_shot)
 
 MODEL = Aerodynamics()
-TABLE = TableGeometry()
 NAMES = ('position', 'speed', 'velocity_direction', 'spin_rate', 'spin_direction', 'arrival_time')
 BASE_SCALES = np.array([.03, .8, math.radians(12), 25., math.radians(15), .035])
 TOLERANCES = (.02, .2, math.radians(3), 5., math.radians(3), .005)
@@ -80,30 +79,21 @@ def generate_cases(count=200, seed=20261130):
         bucket = index % 10
         scales = BASE_SCALES * 10 ** rng.uniform(-.7, .7, 6)
         if bucket < 5:
-            geometry = bucket >= 3
-            for attempt in range(1000):
-                side = -1 if rng.random() < .5 else 1
-                if geometry:
-                    position = np.array([side*rng.uniform(.8, 1.3), rng.uniform(-.4,.4), rng.uniform(1.1,1.6)])
-                    velocity = np.array([-side*rng.uniform(5,12), rng.uniform(-1,1), rng.uniform(.5,3)])
-                    duration = float(rng.uniform(.16,.4))
-                else:
-                    position = np.array([rng.uniform(-1,1),rng.uniform(-.5,.5),rng.uniform(4,6)])
-                    velocity = _unit(rng)*rng.uniform(2,14)
-                    duration = float(rng.uniform(.08,.6))
-                spin = _unit(rng)*rng.uniform(5,250)
-                witness = BallState(position, velocity, spin)
-                final = predict_states(witness, [duration], aerodynamics=MODEL, dt=.00025)[0]
-                if geometry:
-                    flight = simulate_flight(witness, aerodynamics=MODEL, table=TABLE,
-                                             bounce_model=None, max_time=duration, dt=.0005)
-                    if (flight.status == 'net_hit' or flight.final.time < duration-1e-7
-                            or final.position[0]*side >= -.15):
-                        continue
-                break
+            geometry = False  # Pure flight: geometry never participates.
+            crossing = bucket >= 3
+            side = -1 if rng.random() < .5 else 1
+            if crossing:
+                position = np.array([side*rng.uniform(.8, 1.3), rng.uniform(-.4,.4), rng.uniform(1.1,1.6)])
+                velocity = np.array([-side*rng.uniform(5,12), rng.uniform(-1,1), rng.uniform(.5,3)])
+                duration = float(rng.uniform(.16,.4))
             else:
-                raise RuntimeError('Could not construct a contact-free witness')
-            cases.append(Case(index, 'reachable_table' if geometry else 'reachable_free',
+                position = np.array([rng.uniform(-1,1),rng.uniform(-.5,.5),rng.uniform(4,6)])
+                velocity = _unit(rng)*rng.uniform(2,14)
+                duration = float(rng.uniform(.08,.6))
+            spin = _unit(rng)*rng.uniform(5,250)
+            witness = BallState(position, velocity, spin)
+            final = predict_states(witness, [duration], aerodynamics=MODEL, dt=.00025)[0]
+            cases.append(Case(index, 'reachable_crossing' if crossing else 'reachable_free',
                               position, _target(final,duration,scales,True), geometry,witness,duration))
         else:
             side = -1 if rng.random() < .5 else 1
@@ -114,7 +104,7 @@ def generate_cases(count=200, seed=20261130):
             spin = _unit(rng)*rng.uniform(5,290)
             duration = float(np.exp(rng.uniform(np.log(.08),np.log(1.0))))
             target = _target(BallState(desired_position,velocity,spin),duration,scales)
-            family = 'arbitrary_table'
+            family = 'arbitrary_flight'
             if bucket >= 8:
                 # Exercise subset and zero-magnitude objectives too, not just
                 # friendly six-objective table-crossing requests.
@@ -125,8 +115,8 @@ def generate_cases(count=200, seed=20261130):
                 if subset == ('speed','spin_rate'):
                     values = dict(speed=ScalarGoal(0.,scales[1]), spin_rate=ScalarGoal(0.,scales[3]))
                 target = ShotTarget(**values)
-                family = 'partial_table'
-            cases.append(Case(index,family,position,target,True))
+                family = 'partial_flight'
+            cases.append(Case(index,family,position,target,False))
     return cases
 
 
@@ -203,13 +193,6 @@ def check_candidate(result, case, config, replay=True):
         checks['finer_cost'] = score_state(finer,c.duration,case.target)[0]
         if checks['position_difference_m']>1e-4 or checks['velocity_difference_m_s']>1e-3:
             problems.append('finer_replay_disagreement')
-        if case.geometry:
-            flight = simulate_flight(c.launch,aerodynamics=MODEL,table=TABLE,bounce_model=None,
-                                     max_time=c.duration,dt=.00025)
-            checks['geometry_status'] = flight.status
-            checks['geometry_final_time'] = flight.final.time
-            if flight.status == 'net_hit' or flight.final.time < c.duration-1e-6:
-                problems.append('earlier_contact_under_finer_replay')
     return problems, checks
 
 
@@ -224,17 +207,19 @@ def run_audit(*, samples=200, budgets_ms=(1,5,10,20,50,200), caps=(32,512),
     hashes = {name:hashlib.sha256((source_dir/name).read_bytes()).hexdigest()
               for name in ("inverse_shot.py","forward_flight.py","inverse_shot_audit.py")}
     cases = generate_cases(samples,seed)
+    if any(case.geometry for case in cases):
+        raise ValueError("This audit supports pure-flight cases only")
     base_config = SearchConfig(time_bounds=(.05,1.2),max_spin=300.,starts=5,
                                max_evaluations=512,wall_time_s=1.)
     # Untimed warmup before randomized sequential paired-budget trials.
     for case in cases[:5]:
         search_shot(case.position,case.target,config=replace(base_config,wall_time_s=.005),
-                    table=TABLE if case.geometry else None)
+                    table=None)
     baseline = {}
     for case in cases:
         result = search_shot(case.position,case.target,
                              config=replace(base_config,max_evaluations=1,wall_time_s=2.),
-                             table=TABLE if case.geometry else None)
+                             table=None)
         baseline[case.id] = result.candidate.cost if result.candidate else None
     schedule = [(i,float(b),int(cap),rep) for i in range(samples) for b in budgets_ms
                 for cap in caps for rep in range(repeats)]
@@ -248,7 +233,7 @@ def run_audit(*, samples=200, budgets_ms=(1,5,10,20,50,200), caps=(32,512),
         stage = "solve"
         try:
             result = search_shot(case.position,case.target,config=config,
-                                 table=TABLE if case.geometry else None)
+                                 table=None)
             external_ms = (time.monotonic()-started)*1000.
             stage = "audit_replay"
             problems, checks = check_candidate(result,case,config,replay)
@@ -274,14 +259,14 @@ def run_audit(*, samples=200, budgets_ms=(1,5,10,20,50,200), caps=(32,512),
         if (order+1)%100 == 0:
             print(f'audit trials completed: {order+1}/{len(schedule)}',flush=True)
     ending_hashes = {name:hashlib.sha256((source_dir/name).read_bytes()).hexdigest() for name in hashes}
-    report = dict(seed=seed,samples=samples,budgets_ms=list(budgets_ms),evaluation_caps=list(caps),
+    report = dict(physics_scope="pure_flight",collisions_enabled=False,seed=seed,samples=samples,budgets_ms=list(budgets_ms),evaluation_caps=list(caps),
                   repeats=repeats,trials=len(rows),wall_seconds=time.monotonic()-wall_start,
                   python=platform.python_version(),platform=platform.platform(),numpy=np.__version__,
                   scipy=scipy.__version__,source_sha256=hashes,
                   ending_source_sha256=ending_hashes,source_changed_during_run=hashes!=ending_hashes,
                   git_revision=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
                   configuration=plain(base_config),cases=plain(cases),rows=plain(rows),summary=summarize(rows),
-                  scope='Paired random requests under provisional model. Wall budgets are cooperative; scales are not success tolerances. Finer replay shares the force law. Shared-host timing is not a hard real-time guarantee.')
+                  scope='Pure-flight paired random requests under provisional model; no collision detection or rejection. Wall budgets are cooperative; scales are not success tolerances. Finer replay shares the force law. Shared-host timing is not a hard real-time guarantee.')
     report = plain(report)
     if output is not None:
         path = Path(output)
