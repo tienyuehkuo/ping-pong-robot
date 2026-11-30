@@ -487,16 +487,18 @@ def _search_core(launch_position, target: ShotTarget, *,
         launch, duration = decode(x)
         try:
             coarse = predict_states(launch, [duration], aerodynamics=aerodynamics, dt=cfg.dt)[0]
-            cost, _, _ = score_state(coarse, duration, target)
+            cost, _, coarse_errors = score_state(coarse, duration, target)
             if not math.isfinite(cost):
                 raise FloatingPointError("Nonfinite objective")
-            # Preserve only genuinely feasible, finer-replayed candidates. A low
-            # coarse cost alone is never promoted to a solution.
-            if np.min(inequalities(x)) >= -1e-9:
+            # Preserve only genuinely feasible, finer-replayed candidates. Skip
+            # expensive fine replay on exploratory probes (e.g. finite-difference
+            # perturbations) that cannot beat the current best candidate.
+            if np.min(inequalities(x)) >= -1e-9 and (
+                best is None or cost < best.cost * 1.02 + 1e-6
+            ):
                 fine = predict_states(launch, [duration], aerodynamics=aerodynamics,
                                       dt=cfg.verify_dt)[0]
                 fine_cost, errors, normalized = score_state(fine, duration, target)
-                _, _, coarse_errors = score_state(coarse, duration, target)
                 replay_error = max(abs(normalized[k] - coarse_errors[k]) for k in normalized)
                 valid = direction_valid(fine) and replay_error <= cfg.replay_error_limit
                 clearance = None
@@ -549,19 +551,13 @@ def _search_core(launch_position, target: ShotTarget, *,
         cache_value = cost
         return cost
 
-    seeds = []
-    if warm_start is not None:
-        velocity = np.array(warm_start.launch.velocity, copy=True)
-        spin = np.array(warm_start.launch.spin, copy=True)
+    def _project_bounds(velocity, spin):
         for vector, limit in ((velocity, cfg.max_speed), (spin, cfg.max_spin)):
-            norm = np.linalg.norm(vector)
+            norm = float(np.linalg.norm(vector))
             if norm > limit:
                 vector *= limit / norm
-        seeds.append(np.r_[velocity, spin, np.clip(warm_start.duration, lo, hi)])
-    times = np.linspace(lo + .1 * span, hi - .1 * span, cfg.starts)
-    if target.arrival_time is not None:
-        times[0] = np.clip(target.arrival_time.value, lo, hi)
-    for index, duration in enumerate(times):
+
+    def _build_seed(index, duration):
         velocity = np.zeros(3)
         if target.position is not None:
             velocity = (target.position.value - position) / duration - .5 * GRAVITY * duration
@@ -570,22 +566,64 @@ def _search_core(launch_position, target: ShotTarget, *,
             velocity = target.velocity_direction.value * speed - GRAVITY * duration
         elif target.speed is not None:
             velocity = np.array([target.speed.value, 0., 0.]) - GRAVITY * duration
+        spin_decay = (
+            aerodynamics.spin_decay_per_second
+            if type(aerodynamics) is Aerodynamics
+            else getattr(aerodynamics, "spin_decay_per_second", 0.0)
+        )
+        decay_comp = math.exp(spin_decay * duration) if spin_decay > 0 else 1.0
         spin = np.zeros(3)
         if target.spin_direction is not None:
-            rate = target.spin_rate.value if target.spin_rate else .1 * cfg.max_spin
+            rate = (target.spin_rate.value * decay_comp) if target.spin_rate else .1 * cfg.max_spin
             spin = target.spin_direction.value * rate
         elif target.spin_rate is not None:
-            spin = np.array([0., target.spin_rate.value, 0.])
+            spin = np.array([0., target.spin_rate.value * decay_comp, 0.])
         elif index > 0:
             # Deterministic transverse variation gives Magnus searches nonzero seeds.
             spin = np.array([0., (-1)**index * .1 * cfg.max_spin, 0.])
-        for vector, limit in ((velocity, cfg.max_speed), (spin, cfg.max_spin)):
-            norm = np.linalg.norm(vector)
-            if norm > limit:
-                vector *= limit / norm
-        seeds.append(np.r_[velocity, spin, duration])
+        _project_bounds(velocity, spin)
+        # Compensate aerodynamic drag and Magnus deflection with up to two fast
+        # coarse shooting steps so position-targeted seeds do not start far short.
+        if (
+            aerodynamics is not None
+            and target.position is not None
+            and evaluations < cfg.max_evaluations
+            and time.monotonic() - started < cfg.wall_time_s
+        ):
+            dt_seed = max(cfg.dt, 0.01)
+            for _ in range(2):
+                if time.monotonic() - started >= cfg.wall_time_s:
+                    break
+                try:
+                    pred = predict_states(
+                        BallState(position, velocity, spin),
+                        [duration],
+                        aerodynamics=aerodynamics,
+                        dt=dt_seed,
+                    )[0]
+                except (UnsupportedRegime, FloatingPointError, OverflowError):
+                    break
+                pos_err = target.position.value - pred.position
+                velocity = velocity + pos_err / duration
+                _project_bounds(velocity, spin)
+                if float(np.linalg.norm(pos_err)) < 1e-3:
+                    break
+        return np.r_[velocity, spin, duration]
+
+    seed_specs = []
+    if warm_start is not None:
+        velocity = np.array(warm_start.launch.velocity, copy=True)
+        spin = np.array(warm_start.launch.spin, copy=True)
+        _project_bounds(velocity, spin)
+        seed_specs.append(("warm", np.r_[velocity, spin, np.clip(warm_start.duration, lo, hi)]))
+    times = np.linspace(lo + .1 * span, hi - .1 * span, cfg.starts)
+    if target.arrival_time is not None:
+        times[0] = np.clip(target.arrival_time.value, lo, hi)
+    for index, duration in enumerate(times):
+        seed_specs.append(("generated", (index, float(duration))))
     try:
-        for seed in seeds:
+        for kind, spec in seed_specs:
+            seed = spec if kind == "warm" else _build_seed(*spec)
             x0 = np.clip((seed - offset) / scales, [-1.] * 6 + [0.], [1.] * 7)
             objective(x0)
             result = minimize(objective, x0, method="SLSQP", bounds=bounds,

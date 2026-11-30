@@ -105,3 +105,48 @@ mixed-geometry dataset; the two runs are **not** a paired before/after benchmark
 
 Fresh full repository suite after the correction: **183 passed, 7 skipped,
 1 expected failure**. Docker execution remains unverified locally (unavailable).
+
+## Follow-up fixes and paired pure-flight comparison (2026-11-30)
+
+Two pure-flight solver fixes were implemented and evaluated on the exact same
+200 seeded cases (`seed=20261130`, 6 budgets `1–200 ms`, caps `32/512`, 1 repeat
+= 2,400 solves, 119.13 s total, 0 exceptions, 0 checked invariant failures,
+source hashes unchanged):
+
+1. **Physics-compensated seed:** Pre-compensate exponential spin decay
+   (`ω0 = ω_target * exp(+k * t)`) and run up to 2 coarse aerodynamic shooting
+   steps (`dt = max(cfg.dt, 0.01)`) on `v0` when `target.position` is present.
+   Seeds are built lazily per start so expired short budgets do not waste work.
+2. **Selective fine verification:** Skip `verify_dt` fine replay on exploratory
+   evaluations whose coarse cost cannot improve over `best.cost` (keeping a
+   2% + 1e-6 safety margin). Every returned candidate is still verified under
+   `verify_dt` and `replay_error_limit`.
+
+### Before vs. after (same 200 pure-flight cases)
+
+- `reachable_crossing` at `20 ms / cap 32`:
+  - `target_met`: `0/80 (0%)` → **`29/40 (72.5%)`**
+  - median cost: `75.4` → **`0.279`**
+  - median normalized `position` error: `8.37×` → **`0.52×`** (p95: `57.2×` → **`3.95×`**)
+  - median normalized `speed` error: `0.83×` → **`0.036×`**
+- `reachable_crossing` at `200 ms / cap 512`:
+  - `target_met`: `17/80 (21.3%)` → **`39/40 (97.5%)`**
+  - median evaluations: `61.5` → **`91.5`**
+  - median cost: `1.11` → **`0.000315`**
+  - median normalized `position` error: `0.70×` → **`0.007×`** (p95: `3.05×` → **`0.17×`**)
+- `reachable_free` at `20 ms / cap 32`:
+  - `target_met`: `6/120 (5.0%)` → **`35/60 (58.3%)`**
+  - median cost: `75.1` → **`0.153`**
+  - median normalized `position` error: `7.34×` → **`0.38×`**
+- `reachable_free` at `200 ms / cap 512`:
+  - `target_met`: `27/120 (22.5%)` → **`48/60 (80.0%)`**
+  - median evaluations: `47.0` → **`65.5`**
+  - median cost: `0.966` → **`0.00253`**
+- `arbitrary_flight` at `20 ms / cap 32`:
+  - median cost: `238` → **`60.2`**
+  - median normalized `position` error: `8.94×` → **`0.44×`**
+- Even at `1 ms` (median `3.15 ms`, max `10.31 ms` vs. prior `20.32 ms`),
+  `113/400` trials met all tolerances.
+
+Machine-readable summary:
+[after-fixes summary](audits/inverse-shot-pure-flight-after-fixes-summary.json).
