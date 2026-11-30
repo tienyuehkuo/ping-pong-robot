@@ -1,0 +1,229 @@
+"""Bounded, scale-normalized inverse contact; analytical fast path then search.
+
+Targets reuse the flight solver's four velocity/spin goals and angle semantics.
+No global optimality, arm feasibility or hard-real-time guarantee is implied.
+"""
+from dataclasses import dataclass, fields
+import math
+import time
+import numpy as np
+from scipy.optimize import minimize
+
+from .surface_contact import BallProperties, ContactLaw, SurfaceContact, ContactResult, predict_contact, _vector
+from .inverse_contact import solve_contact, impulse_frame
+from .inverse_shot import ShotTarget, score_state
+from .forward_flight import BallState
+
+
+@dataclass(frozen=True)
+class ContactSearchConfig:
+    max_surface_speed: float = 20.
+    max_evaluations: int = 512
+    wall_time_s: float = .25
+    starts: int = 5
+    min_approach_speed: float = 1e-5
+    min_direction_speed: float = 1e-6
+    min_direction_spin: float = 1e-6
+
+    def __post_init__(self):
+        for name in ('max_surface_speed','wall_time_s','min_approach_speed',
+                     'min_direction_speed','min_direction_spin'):
+            value=getattr(self,name)
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f'{name} must be finite and positive')
+        for name in ('max_evaluations','starts'):
+            value=getattr(self,name)
+            if isinstance(value,bool) or not isinstance(value,int) or value < (2 if name=='max_evaluations' else 1):
+                raise ValueError(f'Invalid {name}')
+
+
+@dataclass(frozen=True)
+class ContactCandidate:
+    surface: SurfaceContact
+    replay: ContactResult
+    cost: float
+    errors: dict
+    normalized_errors: dict
+
+
+@dataclass(frozen=True)
+class ContactSearchResult:
+    status: str
+    candidate: ContactCandidate | None
+    termination: str
+    evaluations: int
+    elapsed_s: float
+    method: str
+    initial_cost: float | None = None
+
+
+class _Budget(Exception):
+    pass
+
+
+def _validate_target(target):
+    if not isinstance(target,ShotTarget) or target.position is not None or target.arrival_time is not None:
+        raise ValueError('Contact target must contain only speed/direction and spin rate/direction goals')
+
+
+def score_contact(velocity,spin,target):
+    """Same sum of squared error/scale terms as flight; angles are radians.
+
+    At zero achieved magnitude an active direction receives exploratory pi error;
+    search never returns that undefined direction as a valid candidate.
+    """
+    _validate_target(target)
+    return score_state(BallState(np.zeros(3),velocity,spin),0.,target)
+
+
+def _target_met(candidate,target):
+    goals=[(f.name,getattr(target,f.name)) for f in fields(target) if getattr(target,f.name) is not None]
+    return all(g.tolerance is not None and abs(candidate.errors[name]) <= g.tolerance for name,g in goals)
+
+
+def search_contact(velocity,spin,target,law,ball=BallProperties(),*,
+                   config=ContactSearchConfig(),seed=7):
+    """Find the best verified impact encountered, not a certified global optimum.
+
+    Scales are preferences, tolerances are separate optional acceptance thresholds.
+    Every active goal must have a tolerance and meet it for target_met. Otherwise
+    return best_effort. Surface-speed bound is radial on the local contact-point
+    velocity, not an actuator limit. A canonical exact solution outside this bound
+    does not rule out other exact solutions; numerical search still runs.
+
+    Evaluation slots include one conservative slot per analytical attempt (even
+    if rejected before prediction), numerical predictions, and final replay.
+    Numerical-range failures reject candidates, not the entire bounded search.
+    Wall budget is cooperative: one native call/optimizer overhead may overrun it.
+    """
+    started=time.monotonic()
+    _validate_target(target)
+    if not isinstance(config,ContactSearchConfig) or not isinstance(law,ContactLaw) or not isinstance(ball,BallProperties):
+        raise ValueError('Invalid contact search configuration or law')
+    if isinstance(seed,bool) or not isinstance(seed,int) or not 0 <= seed <= 2147483647:
+        raise ValueError('seed must be an integer in [0,2147483647]')
+    v,w=_vector(velocity,'velocity'),_vector(spin,'spin')
+    if not math.isfinite(math.hypot(*v)) or not math.isfinite(math.hypot(*w)):
+        raise ValueError('Input magnitude exceeded floating-point range')
+    best=None
+    initial_cost=None
+    count=0
+    termination='finished'
+    method='numerical'
+    rng=np.random.default_rng(seed)
+    max_u=config.max_surface_speed
+
+    def candidate(surface,replay):
+        if math.hypot(*surface.point_velocity) > max_u*(1+1e-12):
+            return None
+        if replay.normal_velocity_before > -config.min_approach_speed or replay.normal_impulse <= 0:
+            return None
+        if target.velocity_direction is not None and math.hypot(*replay.velocity) < config.min_direction_speed:
+            return None
+        if target.spin_direction is not None and math.hypot(*replay.spin) < config.min_direction_spin:
+            return None
+        cost,errors,normalized=score_contact(replay.velocity,replay.spin,target)
+        if not math.isfinite(cost):
+            return None
+        return ContactCandidate(surface,replay,cost,errors,normalized)
+
+    # A complete target supplies the vectors needed for analytical inversion.
+    desired=[]
+    for magnitude,direction in ((target.speed,target.velocity_direction),(target.spin_rate,target.spin_direction)):
+        desired.append(np.zeros(3) if magnitude is not None and magnitude.value==0 else
+                       magnitude.value*direction.value if magnitude is not None and direction is not None else None)
+    exact=None
+    if all(x is not None for x in desired):
+        try:
+            exact=solve_contact(v,w,*desired,law,ball)
+        except ValueError:
+            exact=None  # finite but numerically out-of-range candidate
+        count+=1  # conservative analytical-attempt slot
+        if exact is not None and exact.surface is not None and exact.replay is not None:
+            best=candidate(exact.surface,exact.replay)
+            if best is not None:
+                initial_cost=best.cost
+                if exact.status=='solved' and best.cost <= 1e-12:
+                    method='analytical'
+
+    # Only the direction is needed: scale before subtraction to avoid overflow
+    # when finite incident and requested velocities have opposite large signs.
+    reference=desired[0] if desired[0] is not None else np.zeros(3)
+    frame_scale=max(1.,float(np.max(np.abs(v))),float(np.max(np.abs(reference))))
+    delta=reference/frame_scale-v/frame_scale
+    frame=impulse_frame(delta,v) if math.hypot(*delta)>1e-12 else np.eye(3)
+
+    def encode(n,u):
+        local=frame.T@n
+        return np.r_[math.atan2(local[1],local[0]), math.asin(float(np.clip(local[2],-1,1))),u/max_u]
+
+    def decode(x):
+        az,el=x[:2]
+        n=frame@np.array([math.cos(el)*math.cos(az),math.cos(el)*math.sin(az),math.sin(el)])
+        return SurfaceContact(normal=n,velocity=max_u*np.asarray(x[2:]))
+
+    def check_budget():
+        if count >= config.max_evaluations-1:
+            raise _Budget('evaluation_budget')
+        if time.monotonic()-started >= config.wall_time_s:
+            raise _Budget('time_budget')
+
+    def objective(x):
+        nonlocal count,best,initial_cost
+        check_budget()
+        surface=decode(x)
+        count+=1
+        try:
+            replay=predict_contact(v,w,surface,law,ball)
+            cost,_,_=score_contact(replay.velocity,replay.spin,target)
+            possible=candidate(surface,replay)
+        except (ValueError,FloatingPointError,OverflowError):
+            return 1e100
+        if not math.isfinite(cost):
+            return 1e100
+        if possible is not None:
+            if initial_cost is None:
+                initial_cost=possible.cost
+            if best is None or possible.cost < best.cost:
+                best=possible
+        # Smooth-ish infeasibility penalties guide exploratory points; never
+        # mistake them for a physically valid or low-objective returned solution.
+        speed_excess=max(0.,math.hypot(*surface.point_velocity)/max_u-1)
+        approach_excess=max(0.,(replay.normal_velocity_before+config.min_approach_speed)/max_u)
+        penalty=1e6*(speed_excess**2+approach_excess**2)
+        if replay.normal_impulse<=0:
+            penalty+=1e4
+        return min(1e100,cost+penalty)
+
+    seeds=[]
+    if exact is not None and exact.surface is not None:
+        u=exact.surface.point_velocity
+        seeds.append(encode(exact.surface.normal,u*min(1.,max_u/max(1e-300,math.hypot(*u)))))
+    n=-v/math.hypot(*v) if math.hypot(*v)>1e-10 else np.array([0.,0.,1.])
+    seeds.append(encode(n,n*min(.1,max_u*.1)))
+    for _ in range(config.starts):
+        n=rng.normal(size=3);n/=math.hypot(*n)
+        if np.dot(v,n)>0:
+            n=-n
+        seeds.append(encode(n,np.zeros(3)))
+    # Keep the analytical answer when exact and within bounds. Otherwise run a
+    # bounded multistart optimization, including when exact canonical u is too fast.
+    if method!='analytical':
+        try:
+            for x in seeds[:config.starts]:
+                objective(x)
+                minimize(objective,x,method='SLSQP',bounds=[(-math.pi,math.pi),(-math.pi/2,math.pi/2)]+[(-1.,1.)]*3,
+                         constraints=[{'type':'ineq','fun':lambda z:1.-np.dot(z[2:],z[2:])}],
+                         options={'maxiter':80,'ftol':1e-10})
+        except _Budget as exc:
+            termination=str(exc)
+    # Fresh forward replay is authoritative, even when the optimizer reports success.
+    if best is not None:
+        count+=1
+        try:
+            best=candidate(best.surface,predict_contact(v,w,best.surface,law,ball))
+        except (ValueError,FloatingPointError,OverflowError):
+            best=None
+            termination='verification_failed'
+    status='no_valid_candidate' if best is None else ('target_met' if _target_met(best,target) else 'best_effort')
+    return ContactSearchResult(status,best,termination,count,time.monotonic()-started,method,initial_cost)

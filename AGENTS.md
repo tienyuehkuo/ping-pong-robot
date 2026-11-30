@@ -15,3 +15,7 @@ Do not describe MuJoCo as experimentally validated physical ground truth.
 Verify both numerical independence and actual rendering/browser controls. Report
 skipped rendering tests and untested Docker execution honestly. Preserve the
 pure-flight solver's collision-free scope when adding contact demos.
+
+### Interaction playback acceptance
+
+For inverse-contact demos, Joseph requires an actually stepped MuJoCo sphere–moving-racket interaction, not analytical state substitution. Display incoming, simulated outgoing and requested outgoing paths plus visibly moving racket and ball. Native-frame buffering is acceptable, but browser animation must play continuously with requestAnimationFrame, not 500 ms image polling. Verify distinct displayed frame progression, pause/scrub/replay, contact occurrence, and independent simulated versus predicted outputs. HTTP200 or one rendered screenshot is not animation acceptance.

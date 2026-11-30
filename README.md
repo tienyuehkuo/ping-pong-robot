@@ -27,7 +27,7 @@ A **forward predictor** answers: “If the ball starts here with this velocity a
 
 An **inverse search** answers: “What starting velocity and spin would produce the outcome we want?” It can try candidate starting states, use the forward predictor to evaluate them, and improve the candidates until it finds a satisfactory shot or runs out of its allotted time.
 
-We use the same idea for racket contact: predict what a proposed hit would do, then search for a hit that produces the desired return. A small neural network might later suggest useful starting guesses, but it would accelerate the search rather than replace verification of the result.
+For the current rigid sphere–surface contact law, we can instead invert the impact analytically in an impulse-aligned shot frame, then verify the result with the forward contact predictor. Search remains useful for approximate targets, richer material laws, and arm constraints. A small neural network might later accelerate numerical search, but would not replace verification.
 
 ## Two systems, not one omniscient robot
 
@@ -51,6 +51,8 @@ Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not r
 - [Generic inverse shot search](docs/inverse-shot.md) — optional 3D state/time goals with error-scale priorities; prototype, no intermediate bounces.
 - [Interactive contact comparison](docs/contact-comparison.md) — native MuJoCo-rendered prediction versus independently simulated contact, with full approach/rebound trajectories.
 - [Random contact animation](docs/contact-demo.md) — fixed impact point, random incident velocity/spin, and slow-motion rebound visualization.
+- [Analytical inverse contact](docs/inverse-contact.md) — solve racket normal and contact-point velocity directly from desired outgoing velocity/spin, with explicit feasibility checks and forward replay.
+- [Inverse racket MuJoCo demo](docs/inverse-contact-demo.md) — random incoming/target states, solved racket motion, and four-scale closest-match fallback for incompatible requests.
 - [Shared contact prediction](docs/surface-contact.md) — sphere–surface impulse mechanics, separate table/racket laws, and explicit validation limits.
 - [Engineering plan](docs/engineering-plan.md) explains what must work before we build on it, how to test each step, and what evidence counts as progress.
 
