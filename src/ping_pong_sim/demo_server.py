@@ -62,6 +62,7 @@ HTML_PAGE = """<!doctype html>
     <button id="cam-left_rgb" onclick="ctl('camera', 'left_rgb')">Left Robot</button>
     <button id="cam-right_rgb" onclick="ctl('camera', 'right_rgb')">Right Robot</button>
   </div>
+  <div id="inverseMetrics" class="sub"></div>
   <div class="stats">
     <div class="card"><div class="label">Ball #</div><div class="val" id="ball">-</div></div>
     <div class="card"><div class="label">Table Bounces</div><div class="val" id="bounces">0</div></div>
@@ -78,6 +79,13 @@ async function ctl(action, value) {
 async function poll() {
   try {
     const s = await (await fetch('/status')).json();
+    if (s.mode === 'inverse') {
+      document.querySelector('h1').textContent = 'Inverse Shot Search - MuJoCo Replay';
+      document.title = 'Inverse Shot Replay';
+      document.querySelector('.sub').textContent = 'Green: airborne target | Cyan: launch | Orange: ball/trail | Pink: actual arrival';
+      const error = s.actual_position_error_m === null ? 'pending' : (1000*s.actual_position_error_m).toFixed(2) + ' mm';
+      document.getElementById('inverseMetrics').textContent = 'Solver: ' + s.solver_status + ' | Actual target error: ' + error + ' | Contacts before arrival: ' + (s.contacts_before_arrival.join(', ') || 'none');
+    }
     document.getElementById('ball').textContent = s.ball_count;
     document.getElementById('bounces').textContent = s.table_bounces;
     document.getElementById('speed').textContent = s.launch_speed_m_s.toFixed(2) + ' m/s';
@@ -262,7 +270,7 @@ class DemoStreamState:
 
     def status(self):
         with self.lock:
-            return {
+            result = {
                 "ball_count": self.demo.ball_count,
                 "table_bounces": self.demo.table_bounces,
                 "net_hit": self.demo.net_hit,
@@ -275,6 +283,9 @@ class DemoStreamState:
                 "render_fps": self.render_fps,
                 "sim_time_s": float(self.demo.world.data.time),
             }
+            if hasattr(self.demo, "replay_status"):
+                result.update(self.demo.replay_status())
+            return result
 
     def _run(self):
         frame_dt = 1.0 / self.target_fps
@@ -288,13 +299,20 @@ class DemoStreamState:
                     speed = self.playback_speed
                     do_launch = self.pending_launch
                     self.pending_launch = False
-                if do_launch:
-                    self.demo.launch_random_ball()
-                elif not paused:
-                    self.demo.advance(frame_dt * speed)
+                # Keep status snapshots coherent while a new inverse problem
+                # is solved and installed. Controls may wait for that search.
+                with self.lock:
+                    if do_launch:
+                        self.demo.launch_random_ball()
+                    elif not paused:
+                        self.demo.advance(frame_dt * speed)
 
                 renderer.update_scene(self.demo.world.data, camera=camera)
+                if hasattr(self.demo, "decorate_scene"):
+                    self.demo.decorate_scene(renderer.scene)
                 rgb = renderer.render()
+                if hasattr(self.demo, "annotate_frame"):
+                    rgb = self.demo.annotate_frame(rgb)
                 buf = io.BytesIO()
                 Image.fromarray(rgb).save(buf, format="JPEG", quality=82)
                 jpeg = buf.getvalue()
