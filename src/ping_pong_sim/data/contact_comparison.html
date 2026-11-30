@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact prediction vs MuJoCo</title>
+<style>
+:root{color-scheme:dark;--bg:#0d141c;--panel:#151f2a;--line:#334455;--text:#e7eef6;--muted:#a6b5c5;--blue:#80b9ff;--amber:#ffc46b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif;padding:18px;max-width:1400px;margin-inline:auto}h1{font-size:1.45rem;margin:0}.sub{color:var(--muted);margin:.35rem 0 1rem}.controls,.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}button,select,input{font:inherit;color:var(--text);background:#202d3a;border:1px solid var(--line);border-radius:7px;padding:8px 11px}button{cursor:pointer}button:hover{border-color:#8198ad}button:disabled{opacity:.5;cursor:wait}.active{outline:2px solid var(--blue)}label{color:var(--muted)}input{width:90px}.views{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.pane,.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.pane h2{font-size:1rem;padding:10px 13px;margin:0}.pane h2 span{font-weight:400;color:var(--muted);font-size:.8rem}.blue{color:var(--blue)}.amber{color:var(--amber)}.scene{display:block;width:100%;height:auto;aspect-ratio:560/360;background:radial-gradient(ellipse at 50% 40%,#202d39,#101820)}.legend{font-size:.78rem;color:var(--muted);padding:0 12px 10px}.timeline{width:100%;padding:12px 0}input[type=range]{width:100%;padding:0;accent-color:var(--blue)}.status{min-height:1.5em;color:var(--muted);padding:6px 0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin-top:10px}.card{padding:10px 12px}.label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.value{font-weight:650;font-variant-numeric:tabular-nums;margin-top:3px}details{margin-top:10px;color:var(--muted)}summary{cursor:pointer;padding:9px 0}.vectors{white-space:pre-wrap;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.note{margin:8px 0;color:var(--muted);font-size:.83rem}@media(max-width:700px){body{padding:12px}.views{grid-template-columns:1fr}.scene{height:auto}}
+</style></head><body>
+<h1>Contact prediction vs recorded MuJoCo dynamics</h1><p class="sub">One identical incoming shot, two contact outcomes. Both panels are rendered by MuJoCo. Left: predicted replay. Right: independently simulated dynamics. Gravity is zero to isolate sphere–plane contact.</p>
+<div class="controls" aria-label="Clip controls"><button id="toggle" disabled>Pause</button><button id="replay" disabled>Replay same clip</button><button id="previous" disabled>Previous sample</button><button id="next" disabled>Next sample</button><button id="impact" disabled>Contact onset</button><button id="separation" disabled>Separation</button><button id="new">New random ball</button><label>Friction <input id="friction" type="number" min="0" max="1" step="0.05" value="0.3"></label><label>Step <select id="dt"><option value="0.000015625">15.625 μs</option><option value="0.0000078125">7.8125 μs (half)</option></select></label><button id="apply" disabled>Apply to same shot</button><label>Playback <select id="rate"><option value="0.02">0.02×</option><option value="0.1" selected>0.1×</option><option value="0.25">0.25×</option><option value="1">1×</option></select></label><label>Camera <select id="camera"><option value="oblique">Oblique</option><option value="side">Side</option><option value="top">Top</option></select></label></div>
+<div class="timeline"><label for="scrub">Clip time: <output id="time">—</output></label><input id="scrub" type="range" min="0" max="0" step="1" value="0" disabled></div><div id="status" class="status" role="status" aria-live="polite">Loading clip…</div>
+<div class="views"><section class="pane"><h2 class="blue">Predictor <span>instantaneous contact update</span></h2><img class="scene" id="pred" alt="MuJoCo-rendered predicted trajectory"><div class="legend" id="predPhase">Preparing native MuJoCo rendering…</div><div class="legend">Full trajectory: cyan BEFORE impact · orange AFTER impact. Non-colliding predicted replay.</div></section><section class="pane"><h2 class="amber">MuJoCo <span>recorded compliant-contact dynamics</span></h2><img class="scene" id="sim" alt="MuJoCo-rendered independently simulated trajectory"><div class="legend" id="simPhase">Preparing native MuJoCo rendering…</div><div class="legend">Full trajectory: cyan BEFORE impact · orange AFTER impact. Independently simulated contact.</div></section></div>
+<div class="stats" id="stats"></div><details><summary>Exact vectors and clip parameters</summary><div id="vectors" class="vectors"></div><div id="notes"></div></details>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const images = [$('pred'), $('sim')];
+let clip = null, frame = 0, playing = false, requestNo = 0, seed = 7;
+let lastWall = null, playTime = 0;
+function render() {
+  if(!clip)return;
+  const f=clip.frames[frame];$('time').value=(f.time*1000).toFixed(4)+' ms';
+  images.forEach((image,i)=>{
+    const key=i?'simulation':'prediction',src=clip.decoded[frame][key].src;
+    if(image.src!==src)image.src=src;
+  });
+  $('predPhase').textContent=f.time>=clip.impact_time?'POST-IMPULSE':'APPROACH';
+  $('simPhase').textContent=f.touching?'IN CONTACT':(f.time>=clip.separation_time?'SEPARATED':'APPROACH');
+  $('scrub').value=frame;$('toggle').textContent=playing?'Pause':'Resume';
+}
+function pause() {playing=false;lastWall=null;render()}
+function play(restart=false) {
+  if(!clip)return;
+  if(restart||frame===clip.frames.length-1)frame=0;
+  playTime=clip.frames[frame].time;lastWall=null;playing=true;render();
+}
+function animate(now) {
+  if(playing&&clip) {
+    if(lastWall!==null)playTime+=(now-lastWall)/1000*Number($('rate').value);
+    lastWall=now;
+    while(frame+1<clip.frames.length&&clip.frames[frame+1].time<=playTime)frame++;
+    if(playTime>=clip.frames.at(-1).time){frame=clip.frames.length-1;playing=false;lastWall=null}
+    render();
+  }
+  requestAnimationFrame(animate);
+}
+const fmt=(v,n=4)=>Number.isFinite(v)?v.toFixed(n):'—';
+function showStats() {
+  const m=clip.metrics,p=clip.parameters;
+  const items=[['Contact duration',fmt(m.contact_duration_s*1000,3)+' ms'],
+    ['Max penetration',fmt(m.max_penetration_m*1000,3)+' mm'],
+    ['Reference restitution',fmt(p.restitution_reference,4)],['Measured restitution',fmt(m.measured_restitution,4)],
+    ['Velocity error',fmt(m.velocity_error_m_s,4)+' m/s'],['Spin error',fmt(m.spin_error_rad_s,3)+' rad/s'],
+    ['Predicted regime',m.regime],['Seed',clip.seed]];
+  $('stats').replaceChildren(...items.map(([a,b])=>{
+    const e=document.createElement('div');e.className='card';
+    const l=document.createElement('div');l.className='label';l.textContent=a;
+    const v=document.createElement('div');v.className='value';v.textContent=b;e.append(l,v);return e;
+  }));
+  $('vectors').textContent=JSON.stringify({incoming_velocity:m.incoming_velocity,incoming_spin:m.incoming_spin,
+    predicted_velocity:m.predicted_velocity,predicted_spin:m.predicted_spin,
+    simulated_velocity:m.simulated_velocity,simulated_spin:m.simulated_spin,parameters:p},null,2);
+  $('notes').textContent=(clip.notes||[]).join(' ');
+}
+async function load(newSeed, cameraOnly=false) {
+  const previousFrame=frame;
+  const id=++requestNo;pause();$('new').disabled=true;$('status').textContent='Preparing MuJoCo clip…';
+  const candidate=newSeed===undefined?seed:newSeed,fr=Number($('friction').value);
+  if(!Number.isFinite(fr)||fr<0||fr>1){$('status').textContent='Friction must be between 0 and 1.';$('new').disabled=false;return}
+  const ac=new AbortController();load.controller?.abort();load.controller=ac;
+  try {
+    const res=await fetch('api/render?seed='+encodeURIComponent(candidate)+'&friction='+fr+'&dt='+encodeURIComponent($('dt').value)+'&camera='+encodeURIComponent($('camera').value),{signal:ac.signal});
+    let data;try{data=await res.json()}catch{throw Error('Server returned HTTP '+res.status+' without valid JSON.')}
+    if(!res.ok)throw Error(data.error||('Request failed (HTTP '+res.status+').'));
+    if(id!==requestNo)return;
+    if(!data.frames?.length)throw Error('The server returned an empty clip.');
+    if(data.rendering?.source!=='native MuJoCo Renderer')throw Error('Native MuJoCo frames are unavailable; no canvas fallback is used.');
+    const decoded=data.frames.map(f=>{
+      const row={};for(const key of ['prediction','simulation']){
+        const image=new Image();image.src='data:image/jpeg;base64,'+f.images[key];row[key]=image;
+      }return row;
+    });
+    await Promise.all(decoded.flatMap(row=>Object.values(row).map(image=>image.decode())));
+    if(id!==requestNo)return;
+    data.decoded=decoded;clip=data;seed=clip.seed;frame=cameraOnly?Math.min(previousFrame,clip.frames.length-1):0;
+    $('scrub').max=clip.frames.length-1;$('scrub').disabled=false;
+    for(const key of ['toggle','replay','previous','next','impact','separation','apply'])$(key).disabled=false;
+    $('status').textContent='Seed '+seed+' · '+clip.frames.length+' recorded samples · contact at '+fmt(clip.impact_time*1000,3)+' ms · preparation '+fmt(clip.preparation_s,3)+' s · native MuJoCo scenes';
+    showStats();render();if(!cameraOnly)play(true);
+  } catch(e) {
+    if(e.name!=='AbortError'&&id===requestNo)$('status').textContent='Could not load clip: '+e.message;
+  } finally {if(id===requestNo)$('new').disabled=false}
+}
+$('toggle').onclick=()=>playing?pause():play();
+$('replay').onclick=()=>play(true);
+$('new').onclick=()=>load((seed+1)%2147483648);
+$('apply').onclick=()=>load(seed);
+$('previous').onclick=()=>{pause();frame=Math.max(0,frame-1);render()};
+$('next').onclick=()=>{pause();frame=Math.min(clip.frames.length-1,frame+1);render()};
+for(const name of ['impact','separation'])$(name).onclick=()=>{
+  pause();frame=clip.frames.findIndex(f=>f.time>=clip[name+'_time']);render();
+};
+$('scrub').oninput=()=>{pause();frame=Number($('scrub').value);render()};
+$('rate').onchange=()=>{if(clip)playTime=clip.frames[frame].time;lastWall=null};
+$('camera').onchange=()=>load(seed,true);
+requestAnimationFrame(animate);load(seed);
+})();
+</script></body></html>
