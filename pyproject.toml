@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ping-pong-sim"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["mujoco==3.3.7", "numpy>=2,<3", "pillow>=11,<14"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9"]
+
+[project.scripts]
+ping-pong-demo = "ping_pong_sim.demo_server:main"
+ping-pong-playground = "ping_pong_sim.playground:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"ping_pong_sim.data" = ["*.json"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
