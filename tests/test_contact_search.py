@@ -128,3 +128,53 @@ def test_opposite_extreme_finite_target_does_not_overflow_search_frame():
             config=ContactSearchConfig(max_evaluations=5,wall_time_s=1))
     assert r.status=='no_valid_candidate'
     assert r.evaluations<=5
+
+
+
+def test_optimizer_velocity_coordinates_are_local(monkeypatch):
+    import ping_pong_sim.contact_search as module
+    from ping_pong_sim.inverse_contact import impulse_frame
+    v=np.array([2.,-1.,-5.]); w=np.array([12.,-30.,8.])
+    goal_v=np.array([-3.,2.,4.])
+    target=target_for(goal_v,[80.,20.,130.])
+    frame=impulse_frame(goal_v-v,v)
+    seen=[]
+    original=module.predict_contact
+    def record(v,w,surface,*args):
+        seen.append(surface)
+        return original(v,w,surface,*args)
+    local_u=np.array([.2,-.3,.1])
+    def probe(fun,x,**kwargs):
+        fun(x)
+        np.testing.assert_allclose(seen[-1].point_velocity,frame@(x[2:]*20.),atol=1e-12)
+        fun(np.r_[.4,.2,local_u])
+        np.testing.assert_allclose(seen[-1].point_velocity,frame@(20.*local_u),atol=1e-12)
+        np.testing.assert_allclose(frame.T@seen[-1].normal,
+            [math.cos(.2)*math.cos(.4),math.cos(.2)*math.sin(.4),math.sin(.2)],atol=1e-12)
+    monkeypatch.setattr(module,'predict_contact',record)
+    monkeypatch.setattr(module,'minimize',probe)
+    search_contact(v,w,target,ContactLaw(.8,.3),
+        config=ContactSearchConfig(max_evaluations=100,wall_time_s=5,starts=3))
+    assert seen
+
+
+def test_local_search_seeds_and_objective_rotate_together(monkeypatch):
+    import ping_pong_sim.contact_search as module
+    from scipy.spatial.transform import Rotation
+    rotation=Rotation.from_rotvec([.6,-.4,.8]).as_matrix()
+    v=np.array([2.,-1.,-5.]); w=np.array([12.,-30.,8.])
+    goal_v=np.array([-3.,2.,4.]); goal_w=np.array([80.,20.,130.])
+    traces=[]
+    def probe(fun,x,**kwargs):
+        traces[-1].append((x.copy(),fun(x)))
+        y=x.copy(); y[2:]=[.13,-.21,.17]
+        traces[-1].append((y,fun(y)))
+    monkeypatch.setattr(module,'minimize',probe)
+    for q in (np.eye(3),rotation):
+        traces.append([])
+        search_contact(q@v,q@w,target_for(q@goal_v,q@goal_w),ContactLaw(.8,.3),
+            config=ContactSearchConfig(max_evaluations=100,wall_time_s=5,starts=4),seed=19)
+    assert len(traces[0])==len(traces[1])==8
+    for (x,a),(y,b) in zip(*traces):
+        np.testing.assert_allclose(x,y,atol=1e-12)
+        assert a==pytest.approx(b,rel=1e-10,abs=1e-9)
