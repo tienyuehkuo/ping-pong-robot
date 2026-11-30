@@ -192,3 +192,19 @@ def test_default_search_budget_is_short_and_reported_honestly():
 def test_search_budget_requires_positive_finite_value(budget):
     with pytest.raises(ValueError, match='search_budget_ms'):
         InverseShotReplay(search_budget_ms=budget)
+
+
+def test_inverse_replay_disables_contacts_even_inside_visual_geometry():
+    from dataclasses import replace
+    demo = InverseShotReplay(seed=7,search_config=replace(CONFIG,max_evaluations=1))
+    w = demo.world
+    assert w.model.opt.disableflags & int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
+    w.data.qpos[w.ball_q:w.ball_q+3] = [0,0,.8]  # inside the visual net
+    w.data.qvel[w.ball_v:w.ball_v+3] = [0,0,-1]
+    mujoco.mj_forward(w.model,w.data)
+    for _ in range(10):
+        demo.step_once()
+        assert w.data.ncon == 0
+    assert w.data.qvel[w.ball_v+2] < -1
+    assert demo.replay_status()['collisions_enabled'] is False
+    assert demo.replay_status()['physics_scope'] == 'pure_flight'
