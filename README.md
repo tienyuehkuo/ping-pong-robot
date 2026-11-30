@@ -49,6 +49,7 @@ Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not r
 - [Design and requirements](docs/requirements.md) explains each component, why it exists, its inputs and outputs, and the limits of the proposed approach.
 - [Visual inverse-shot replay](docs/inverse-replay.md) — all six objectives, same-target scale presets, velocity/spin arrows, and buffered actual MuJoCo playback with measured errors.
 - [Generic inverse shot search](docs/inverse-shot.md) — optional 3D state/time goals with error-scale priorities; prototype, no intermediate bounces.
+- [Shared contact prediction](docs/surface-contact.md) — sphere–surface impulse mechanics, separate table/racket laws, and explicit validation limits.
 - [Engineering plan](docs/engineering-plan.md) explains what must work before we build on it, how to test each step, and what evidence counts as progress.
 
 ## Repository status
