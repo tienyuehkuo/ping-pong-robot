@@ -153,14 +153,17 @@ def search_contact(velocity,spin,target,law,ball=BallProperties(),*,
     delta=reference/frame_scale-v/frame_scale
     frame=impulse_frame(delta,v) if math.hypot(*delta)>1e-12 else np.eye(3)
 
+    # Both orientation and velocity use the same shot-adapted basis.
+    # Public surfaces and the forward predictor retain their world-frame API.
     def encode(n,u):
         local=frame.T@n
-        return np.r_[math.atan2(local[1],local[0]), math.asin(float(np.clip(local[2],-1,1))),u/max_u]
+        return np.r_[math.atan2(local[1],local[0]), math.asin(float(np.clip(local[2],-1,1))),
+                     frame.T@(u/max_u)]
 
     def decode(x):
         az,el=x[:2]
         n=frame@np.array([math.cos(el)*math.cos(az),math.cos(el)*math.sin(az),math.sin(el)])
-        return SurfaceContact(normal=n,velocity=max_u*np.asarray(x[2:]))
+        return SurfaceContact(normal=n,velocity=max_u*(frame@np.asarray(x[2:])))
 
     def check_budget():
         if count >= config.max_evaluations-1:
@@ -202,7 +205,8 @@ def search_contact(velocity,spin,target,law,ball=BallProperties(),*,
     n=-v/math.hypot(*v) if math.hypot(*v)>1e-10 else np.array([0.,0.,1.])
     seeds.append(encode(n,n*min(.1,max_u*.1)))
     for _ in range(config.starts):
-        n=rng.normal(size=3);n/=math.hypot(*n)
+        local_n=rng.normal(size=3);local_n/=math.hypot(*local_n)
+        n=frame@local_n
         if np.dot(v,n)>0:
             n=-n
         seeds.append(encode(n,np.zeros(3)))
