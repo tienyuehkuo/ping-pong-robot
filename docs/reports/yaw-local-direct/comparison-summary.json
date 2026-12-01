@@ -1,0 +1,964 @@
+{
+  "reference": "92a475111aa89eb5e1cbfee9c0e70be5f45415c5",
+  "shots": [
+    0,
+    64,
+    128,
+    192,
+    256,
+    320
+  ],
+  "budget": 1400,
+  "traced": false,
+  "limitations": "Small diagnostic fixed-shot sample, not a rally benchmark. Same seed/budget, but coordinate changes alter random-start physical directions and SLSQP trajectories. canonical_impulse isolates whole-chain canonicalization while retaining impulse search basis. Trace times include profiler overhead; nontraced runs are required for speed claims. World and net unchanged; no world output informs any plan.",
+  "summary": {
+    "baseline": {
+      "old": {
+        "shots": 6,
+        "median_s": 1.311158290009189,
+        "median_cost": 6.227864363751351,
+        "clean_returns": 3,
+        "within10": 0
+      },
+      "canonical_impulse": {
+        "shots": 6,
+        "median_s": 1.3116564834926976,
+        "median_cost": 6.227864363749477,
+        "clean_returns": 3,
+        "within10": 0
+      },
+      "canonical_yaw": {
+        "shots": 6,
+        "median_s": 1.2564918259959086,
+        "median_cost": 6.227864363774616,
+        "clean_returns": 3,
+        "within10": 0
+      }
+    },
+    "calibrated": {
+      "old": {
+        "shots": 6,
+        "median_s": 1.6107726425034343,
+        "median_cost": 10.404586810549715,
+        "clean_returns": 4,
+        "within10": 4
+      },
+      "canonical_impulse": {
+        "shots": 6,
+        "median_s": 1.5512750694979331,
+        "median_cost": 10.406501326103731,
+        "clean_returns": 4,
+        "within10": 4
+      },
+      "canonical_yaw": {
+        "shots": 6,
+        "median_s": 1.569783771505172,
+        "median_cost": 10.358566479588394,
+        "clean_returns": 4,
+        "within10": 4
+      }
+    }
+  },
+  "rows": [
+    {
+      "shot": 0,
+      "law": "baseline",
+      "variant": "old",
+      "elapsed_s": 1.0661107369960519,
+      "evaluations": 1021,
+      "status": "best_effort",
+      "cost": 1.1165122482612484,
+      "errors": {
+        "position": 0.0023468484905025564,
+        "speed": -0.22831960522693695,
+        "velocity_direction": 0.23654301697793165,
+        "spin_rate": -0.8506598501290945,
+        "spin_direction": 0.011227769534633806,
+        "arrival_time": -0.003945902407132329
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.11717520519766263,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 0,
+      "law": "baseline",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.15071839299344,
+      "evaluations": 1080,
+      "status": "best_effort",
+      "cost": 1.116512248261017,
+      "errors": {
+        "position": 0.0023468564435189855,
+        "speed": -0.2283197379945605,
+        "velocity_direction": 0.2365430029121057,
+        "spin_rate": -0.8506906310791074,
+        "spin_direction": 0.011227975420964249,
+        "arrival_time": -0.003945897897531581
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.11717515319734632,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 0,
+      "law": "baseline",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.1782422039977973,
+      "evaluations": 1106,
+      "status": "best_effort",
+      "cost": 1.1165122482873129,
+      "errors": {
+        "position": 0.0023469064332126456,
+        "speed": -0.2283190333033911,
+        "velocity_direction": 0.23654296041283243,
+        "spin_rate": -0.8508880899334343,
+        "spin_direction": 0.011227477388218998,
+        "arrival_time": -0.003945922383600531
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.1171752697707527,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 0,
+      "law": "calibrated",
+      "variant": "old",
+      "elapsed_s": 1.439795572005096,
+      "evaluations": 1243,
+      "status": "best_effort",
+      "cost": 1.116512248261413,
+      "errors": {
+        "position": 0.0023468691571096488,
+        "speed": -0.22831997892199674,
+        "velocity_direction": 0.23654303446181102,
+        "spin_rate": -0.8506800707142688,
+        "spin_direction": 0.01122795398808261,
+        "arrival_time": -0.0039458808242538446
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.016994793667930958,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 0,
+      "law": "calibrated",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.5051065029983874,
+      "evaluations": 1213,
+      "status": "best_effort",
+      "cost": 1.1165122482612742,
+      "errors": {
+        "position": 0.002346923414480982,
+        "speed": -0.22831968335737063,
+        "velocity_direction": 0.2365430177113093,
+        "spin_rate": -0.8506466564933852,
+        "spin_direction": 0.01122786252531148,
+        "arrival_time": -0.003945888226718264
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.01699489760456017,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 0,
+      "law": "calibrated",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.504756227004691,
+      "evaluations": 1283,
+      "status": "best_effort",
+      "cost": 1.1165122487930397,
+      "errors": {
+        "position": 0.0023468469786252786,
+        "speed": -0.2283193965986099,
+        "velocity_direction": 0.23654292213038017,
+        "spin_rate": -0.8517027542562268,
+        "spin_direction": 0.011226849071582268,
+        "arrival_time": -0.003945909347285614
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.01699495283348893,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 64,
+      "law": "baseline",
+      "variant": "old",
+      "elapsed_s": 1.2423896840045927,
+      "evaluations": 1245,
+      "status": "best_effort",
+      "cost": 8.27119660306713,
+      "errors": {
+        "position": 0.0072631139387194475,
+        "speed": -0.21056421961283345,
+        "velocity_direction": 0.11016127030426195,
+        "spin_rate": -121.89267336600994,
+        "spin_direction": 0.019548940388479517,
+        "arrival_time": -0.011181488092905312
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.7133655878290802,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 64,
+      "law": "baseline",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.2758716019889107,
+      "evaluations": 1243,
+      "status": "best_effort",
+      "cost": 8.271196603063181,
+      "errors": {
+        "position": 0.007263085361382591,
+        "speed": -0.210564117156828,
+        "velocity_direction": 0.11016126928693488,
+        "spin_rate": -121.89267250486425,
+        "spin_direction": 0.01954846767047708,
+        "arrival_time": -0.011181496180799555
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.7385752499766762,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 64,
+      "law": "baseline",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.1859706649993313,
+      "evaluations": 1187,
+      "status": "best_effort",
+      "cost": 8.271196603058959,
+      "errors": {
+        "position": 0.007263120955050405,
+        "speed": -0.21056351682126806,
+        "velocity_direction": 0.11016115041526657,
+        "spin_rate": -121.89265454786566,
+        "spin_direction": 0.019547342316855863,
+        "arrival_time": -0.011181526199569691
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.7284827939421924,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 64,
+      "law": "calibrated",
+      "variant": "old",
+      "elapsed_s": 1.7983975180104608,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 38.73349127298114,
+      "errors": {
+        "position": 0.003258374251608394,
+        "speed": -0.30014957814047083,
+        "velocity_direction": 0.23598118633668647,
+        "spin_rate": -10.203450740897466,
+        "spin_direction": 2.44703202799909,
+        "arrival_time": -0.004843231716138263
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.013706204421628912,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 64,
+      "law": "calibrated",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.8055869689997053,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 38.831529995233524,
+      "errors": {
+        "position": 0.002278330279018439,
+        "speed": -0.3040857811022706,
+        "velocity_direction": 0.23536536182083462,
+        "spin_rate": -11.6848004689258,
+        "spin_direction": 2.4500503407109933,
+        "arrival_time": -0.0046949188617373405
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.015309958886148027,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 64,
+      "law": "calibrated",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.6696405190014048,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 39.0494703415429,
+      "errors": {
+        "position": 0.0018846736074712696,
+        "speed": -0.30584319480591127,
+        "velocity_direction": 0.23603687984979116,
+        "spin_rate": -10.9497660564179,
+        "spin_direction": 2.4573386187564115,
+        "arrival_time": -0.004607717440847647
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.014790845039905574,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 128,
+      "law": "baseline",
+      "variant": "old",
+      "elapsed_s": 1.3799268960137852,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 12.0923536531386,
+      "errors": {
+        "position": 0.007275103968283858,
+        "speed": -0.2710896838138579,
+        "velocity_direction": 0.14141661857599228,
+        "spin_rate": -7.660119973450378,
+        "spin_direction": 1.3523712293247376,
+        "arrival_time": -0.003346653915079295
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.3249710363749091,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 128,
+      "law": "baseline",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.3474413649964845,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 8.562860978644153,
+      "errors": {
+        "position": 0.006264907849294811,
+        "speed": -0.22358196189819424,
+        "velocity_direction": 0.13398597689080605,
+        "spin_rate": -46.65481596623238,
+        "spin_direction": 1.0478607143923877,
+        "arrival_time": -0.005918480530647613
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.3998375427066805,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 128,
+      "law": "baseline",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.3270129869924858,
+      "evaluations": 1398,
+      "status": "best_effort",
+      "cost": 7.967263212168761,
+      "errors": {
+        "position": 0.003614356029038254,
+        "speed": -0.24343010826298084,
+        "velocity_direction": 0.13192251317947512,
+        "spin_rate": -14.222223267026038,
+        "spin_direction": 1.07971483218972,
+        "arrival_time": -0.005274525856303586
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.4904565230918732,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 128,
+      "law": "calibrated",
+      "variant": "old",
+      "elapsed_s": 1.6472880270011956,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 14.461540625642806,
+      "errors": {
+        "position": 0.0021564964454424003,
+        "speed": -0.25636941925561807,
+        "velocity_direction": 0.13589878948538883,
+        "spin_rate": -46.48501837392678,
+        "spin_direction": 1.432418526502845,
+        "arrival_time": -0.0044326193074843145
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.015277269764102945,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 128,
+      "law": "calibrated",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.58493639799417,
+      "evaluations": 1358,
+      "status": "best_effort",
+      "cost": 14.283297666236292,
+      "errors": {
+        "position": 0.0023588881285406997,
+        "speed": -0.25742910390655016,
+        "velocity_direction": 0.13611206379646523,
+        "spin_rate": -57.70857014003877,
+        "spin_direction": 1.3895926858860226,
+        "arrival_time": -0.00433386624280005
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.01503928502656104,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 128,
+      "law": "calibrated",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.6302469930087682,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 14.301008168499642,
+      "errors": {
+        "position": 0.003420064841656904,
+        "speed": -0.26275521378112643,
+        "velocity_direction": 0.13699243305050934,
+        "spin_rate": -54.27024290972213,
+        "spin_direction": 1.4014678104518254,
+        "arrival_time": -0.0038481084980067914
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.015314069881554948,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 192,
+      "law": "baseline",
+      "variant": "old",
+      "elapsed_s": 1.8398863159964094,
+      "evaluations": 1035,
+      "status": "best_effort",
+      "cost": 3.0497059764878154,
+      "errors": {
+        "position": 0.0031939676544564433,
+        "speed": 0.45836381420968486,
+        "velocity_direction": 0.3727931008388435,
+        "spin_rate": 12.575276902477547,
+        "spin_direction": 0.15403988084223466,
+        "arrival_time": -0.0010368082840584991
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": null,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 192,
+      "law": "baseline",
+      "variant": "canonical_impulse",
+      "elapsed_s": 2.773674983996898,
+      "evaluations": 1051,
+      "status": "best_effort",
+      "cost": 3.0497059765258774,
+      "errors": {
+        "position": 0.0031939216400481353,
+        "speed": 0.4583636976502179,
+        "velocity_direction": 0.3727931881167392,
+        "spin_rate": 12.575235722029454,
+        "spin_direction": 0.15403995090033284,
+        "arrival_time": -0.0010368038179903727
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": null,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 192,
+      "law": "baseline",
+      "variant": "canonical_yaw",
+      "elapsed_s": 3.2735649410024052,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 3.0497059767414196,
+      "errors": {
+        "position": 0.0031939139228296136,
+        "speed": 0.45836428890253345,
+        "velocity_direction": 0.37279325459845725,
+        "spin_rate": 12.574923916533443,
+        "spin_direction": 0.15404061482494397,
+        "arrival_time": -0.001036841846854153
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": null,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 192,
+      "law": "calibrated",
+      "variant": "old",
+      "elapsed_s": 4.361891673994251,
+      "evaluations": 1388,
+      "status": "best_effort",
+      "cost": 3.0497059789510415,
+      "errors": {
+        "position": 0.0031938003974146157,
+        "speed": 0.45836480285888204,
+        "velocity_direction": 0.37279372308253195,
+        "spin_rate": 12.574248627507508,
+        "spin_direction": 0.15404175126350794,
+        "arrival_time": -0.0010368536589454025
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.03951567425249529,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 192,
+      "law": "calibrated",
+      "variant": "canonical_impulse",
+      "elapsed_s": 3.6488308230036637,
+      "evaluations": 1390,
+      "status": "best_effort",
+      "cost": 3.049705978431956,
+      "errors": {
+        "position": 0.0031938115654678973,
+        "speed": 0.4583638207623171,
+        "velocity_direction": 0.37279342566537255,
+        "spin_rate": 12.5749898195537,
+        "spin_direction": 0.15404029420968707,
+        "arrival_time": -0.0010368069517740497
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.03951535556466935,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 192,
+      "law": "calibrated",
+      "variant": "canonical_yaw",
+      "elapsed_s": 3.7573591910040705,
+      "evaluations": 1389,
+      "status": "best_effort",
+      "cost": 3.049705979062529,
+      "errors": {
+        "position": 0.003193901884614586,
+        "speed": 0.45836694430723757,
+        "velocity_direction": 0.372792907147122,
+        "spin_rate": 12.57433235983067,
+        "spin_direction": 0.154041506064629,
+        "arrival_time": -0.0010371783016231428
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": true,
+        "landing_error": 0.039517663177882925,
+        "net_before_landing": false,
+        "within10": true
+      }
+    },
+    {
+      "shot": 256,
+      "law": "baseline",
+      "variant": "old",
+      "elapsed_s": 1.5387311359954765,
+      "evaluations": 1302,
+      "status": "best_effort",
+      "cost": 6.7612380391927935,
+      "errors": {
+        "position": 0.004709416169141698,
+        "speed": 0.07751737228356426,
+        "velocity_direction": 0.2482468906468619,
+        "spin_rate": 12.193417828918427,
+        "spin_direction": 0.9509790747984626,
+        "arrival_time": -0.0013582988676900387
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.4638903240010235,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 256,
+      "law": "baseline",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.4051485519885318,
+      "evaluations": 1318,
+      "status": "best_effort",
+      "cost": 6.761238039190901,
+      "errors": {
+        "position": 0.004709412419611798,
+        "speed": 0.07751769174212697,
+        "velocity_direction": 0.24824690947517028,
+        "spin_rate": 12.1934467637264,
+        "spin_direction": 0.9509790258850611,
+        "arrival_time": -0.0013582976318434192
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.4620419004748232,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 256,
+      "law": "baseline",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.4375560139887966,
+      "evaluations": 1357,
+      "status": "best_effort",
+      "cost": 6.761238039201713,
+      "errors": {
+        "position": 0.00470941983160104,
+        "speed": 0.07751803241196775,
+        "velocity_direction": 0.24824686829765616,
+        "spin_rate": 12.193386973536576,
+        "spin_direction": 0.9509790720905025,
+        "arrival_time": -0.0013583202949925821
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.4633557245419441,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 256,
+      "law": "calibrated",
+      "variant": "old",
+      "elapsed_s": 1.574257258005673,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 8.898015897889053,
+      "errors": {
+        "position": 0.0054374267452071,
+        "speed": 0.006055347560772972,
+        "velocity_direction": 0.23483222092671374,
+        "spin_rate": 11.846411717519686,
+        "spin_direction": 1.125228281846237,
+        "arrival_time": 0.00011161812034368723
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.235751567336021,
+        "net_before_landing": true,
+        "within10": false
+      }
+    },
+    {
+      "shot": 256,
+      "law": "calibrated",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.5176137410016963,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 8.898596119213229,
+      "errors": {
+        "position": 0.005441167326221817,
+        "speed": 0.00606294174182942,
+        "velocity_direction": 0.23482530185861925,
+        "spin_rate": 11.851880958031188,
+        "spin_direction": 1.1252654931468928,
+        "arrival_time": 0.00011095195643345823
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.23576847372794094,
+        "net_before_landing": true,
+        "within10": false
+      }
+    },
+    {
+      "shot": 256,
+      "law": "calibrated",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.5093205500015756,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 8.804207588463228,
+      "errors": {
+        "position": 0.003957616315478983,
+        "speed": 0.01089403727178695,
+        "velocity_direction": 0.23695282340742954,
+        "spin_rate": 9.858275389427433,
+        "spin_direction": 1.1199759002993162,
+        "arrival_time": 0.0003262801248564151
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.23486487762537608,
+        "net_before_landing": true,
+        "within10": false
+      }
+    },
+    {
+      "shot": 320,
+      "law": "baseline",
+      "variant": "old",
+      "elapsed_s": 1.043212112999754,
+      "evaluations": 1332,
+      "status": "best_effort",
+      "cost": 5.69449068830991,
+      "errors": {
+        "position": 0.005512189729883737,
+        "speed": 0.24454249333989164,
+        "velocity_direction": 0.33381436930537245,
+        "spin_rate": 0.6483493110208656,
+        "spin_direction": 0.7662589671229054,
+        "arrival_time": 0.0030664383711521415
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": null,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 320,
+      "law": "baseline",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.1398245640011737,
+      "evaluations": 1384,
+      "status": "best_effort",
+      "cost": 5.694490688308054,
+      "errors": {
+        "position": 0.0055121786360162964,
+        "speed": 0.24454144216051077,
+        "velocity_direction": 0.3338144056483929,
+        "spin_rate": 0.6483504301709786,
+        "spin_direction": 0.7662590284008861,
+        "arrival_time": 0.0030664599476371013
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": null,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 320,
+      "law": "baseline",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.0665702580008656,
+      "evaluations": 1329,
+      "status": "best_effort",
+      "cost": 5.694490688347519,
+      "errors": {
+        "position": 0.0055121062132367235,
+        "speed": 0.24454147616593058,
+        "velocity_direction": 0.3338144625333562,
+        "spin_rate": 0.6481312105011625,
+        "spin_direction": 0.7662590507075783,
+        "arrival_time": 0.0030664658178734816
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": null,
+        "net_before_landing": false,
+        "within10": false
+      }
+    },
+    {
+      "shot": 320,
+      "law": "calibrated",
+      "variant": "old",
+      "elapsed_s": 1.2712904850050109,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 11.911157723210376,
+      "errors": {
+        "position": 0.006985293940533376,
+        "speed": 0.1766600038331898,
+        "velocity_direction": 0.3718941189086855,
+        "spin_rate": 7.165852603644396,
+        "spin_direction": 1.2289617466957208,
+        "arrival_time": 0.004558141751412448
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.37715191651437385,
+        "net_before_landing": true,
+        "within10": false
+      }
+    },
+    {
+      "shot": 320,
+      "law": "calibrated",
+      "variant": "canonical_impulse",
+      "elapsed_s": 1.3935872779984493,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 11.914406532994233,
+      "errors": {
+        "position": 0.006964653633271968,
+        "speed": 0.17604815788657913,
+        "velocity_direction": 0.37198907489146216,
+        "spin_rate": 8.234953139634172,
+        "spin_direction": 1.2286178342397611,
+        "arrival_time": 0.004562818648425837
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.37933267010910016,
+        "net_before_landing": true,
+        "within10": false
+      }
+    },
+    {
+      "shot": 320,
+      "law": "calibrated",
+      "variant": "canonical_yaw",
+      "elapsed_s": 1.3072346940025454,
+      "evaluations": 1400,
+      "status": "best_effort",
+      "cost": 11.912925370713557,
+      "errors": {
+        "position": 0.006837325055177536,
+        "speed": 0.18057695152130826,
+        "velocity_direction": 0.3719732221092156,
+        "spin_rate": 6.214666662520699,
+        "spin_direction": 1.2295385967288301,
+        "arrival_time": 0.004474276730685928
+      },
+      "contact_count": 1,
+      "world": {
+        "hit": true,
+        "clean_return": false,
+        "landing_error": 0.3797794006672642,
+        "net_before_landing": true,
+        "within10": false
+      }
+    }
+  ]
+}
