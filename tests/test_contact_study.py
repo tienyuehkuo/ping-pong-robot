@@ -1,9 +1,7 @@
 """Design coverage and independent outgoing metric checks."""
-import importlib.util
 from pathlib import Path
 import numpy as np
-spec=importlib.util.spec_from_file_location('study',Path(__file__).resolve().parents[1]/'contact_study.py')
-study=importlib.util.module_from_spec(spec);spec.loader.exec_module(study)
+from ping_pong_sim.experiments import contact_study as study
 
 def test_balanced_design_and_directions():
     rows=[study.scenario(i) for i in range(1200)]

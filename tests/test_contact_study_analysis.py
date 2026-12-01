@@ -1,12 +1,7 @@
 """Statistical definitions and full-design bootstrap regression tests."""
-import importlib.util
 from pathlib import Path
-import sys
 import numpy as np
-ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT))
-spec=importlib.util.spec_from_file_location('study_analysis',ROOT/'analyze_contact_study.py')
-module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+from ping_pong_sim.experiments import analyze_contact_study as module
 
 def test_descriptive_units_and_quantiles():
     s=module.descript([1,2,3,4])

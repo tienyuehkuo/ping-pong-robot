@@ -6,6 +6,17 @@ Imagine a virtual table with a robot on each side. Each holds a racket and has o
 
 This is **not a scripted animation**. A successful return must come from camera observations, predictions, and commands to a physically limited arm. The long-term motivation is to make the controller useful on a real robot; no physical robot is available for this project.
 
+## Calibrated contact comparison
+
+Run the baseline and calibrated controllers side by side:
+
+    docker compose -f compose.calibrated.yaml up --build
+
+Open http://localhost:8768. See the [demo guide](docs/calibrated-demo.md),
+[calibration protocol](docs/contact-calibration-protocol.md),
+[visual report](docs/reports/calibrated-contact/calibrated-contact-report.pdf),
+and [repository layout](docs/repository-layout.md).
+
 ## What the robot needs to figure out
 
 A ball’s **state** means its position, velocity, and spin. Velocity includes direction as well as speed; spin includes the axis and rate of rotation. These matter because gravity, air resistance, spin, and collisions all affect where the ball goes.

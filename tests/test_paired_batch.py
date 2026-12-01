@@ -1,15 +1,9 @@
 """Metric semantics and explicit paired-scenario regression checks."""
-import importlib.util
 from pathlib import Path
 import numpy as np
 import pytest
 
-spec=importlib.util.spec_from_file_location('paired',Path(__file__).resolve().parents[1]/'run_paired_batch.py')
-paired=importlib.util.module_from_spec(spec)
-# Root-level domain experiment modules are not installed packages.
-import sys
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-spec.loader.exec_module(paired)
+from ping_pong_sim.experiments import run_paired_batch as paired
 
 def clip(events=(),hit=True):
     return dict(contact_time=0 if hit else None, environment_contacts=list(events),

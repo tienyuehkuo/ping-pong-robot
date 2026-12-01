@@ -1,0 +1,6 @@
+{
+  "name": "ping-pong-validation-tools",
+  "private": true,
+  "description": "Optional browser acceptance and PDF export tooling",
+  "devDependencies": {"playwright": "1.64.1"}
+}

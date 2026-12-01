@@ -16,7 +16,7 @@ and portal route are alive; portals do not survive Gateway restarts.
 
 Both panes use identical known incoming state, full original target,1400-slot
 budget and same direct planner seed. Left ContactLaw(.8,.3),right frozen
-CalibratedContactLaw read from reports/calibrated-contact-2026-12-01/frozen-model.json.
+CalibratedContactLaw read from src/ping_pong_sim/data/calibrated-contact.json.
 Both plans finish before either world run; no search access to MuJoCo. Frozen
 parameters never refit per shot. Each native-rendered world is independently
 stepped with unchanged table,net,gravity,aerodynamics. Green predictions remain
@@ -37,8 +37,8 @@ buffer on demand for each camera,so first loading/camera switch can take time.
 
 Tests:
 DISPLAY=:98 TEST_NATIVE_RENDER=1 MUJOCO_GL=glfw PYTHONPATH=src:. .venv/bin/python -m pytest -q tests/test_calibrated_comparison.py tests/test_solver_comparison.py
-node verify_calibrated_demo.cjs
-.venv/bin/python export_calibrated_demo_preview.py
+node tools/validation/verify_calibrated_demo.cjs
+.venv/bin/python -m ping_pong_sim.experiments.export_calibrated_demo_preview
 
 Browser verification checks actual displayed frames advance on both halves,
 pause holds the frame, scrub changes native pixels in both halves, replay

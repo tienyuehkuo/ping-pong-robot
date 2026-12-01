@@ -1,10 +1,7 @@
 """Impulse/slip decomposition is checked against exact predictor identities."""
-import importlib.util,sys
 from pathlib import Path
 import numpy as np
-ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
-spec=importlib.util.spec_from_file_location('attribution',ROOT/'attribute_contact_mismatch.py')
-m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+from ping_pong_sim.experiments import attribute_contact_mismatch as m
 
 def test_stopping_and_angular_impulse_identity():
     v=np.array([1.,0.,-8.]);w=np.zeros(3);n=np.array([0.,0.,1.]);u=np.zeros(3)
