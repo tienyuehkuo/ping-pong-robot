@@ -1,0 +1,28 @@
+{
+  "test_contacts_checked": 1000,
+  "controller_traces_checked": 162,
+  "world_hashes_match": true,
+  "paired_statistics": {
+    "clean_return": {
+      "calibrated_only": 29,
+      "baseline_only": 1,
+      "exact_mcnemar_p": 5.774199962615967e-08
+    },
+    "within10": {
+      "calibrated_only": 61,
+      "baseline_only": 0,
+      "exact_mcnemar_p": 8.673617379884035e-19
+    },
+    "within20": {
+      "calibrated_only": 55,
+      "baseline_only": 0,
+      "exact_mcnemar_p": 5.551115123125783e-17
+    }
+  },
+  "source_hashes": {
+    "src/ping_pong_sim/calibrated_contact.py": "dfcbd1a1768e9483c51f3e802d61025a748b7717a7c81e3602f9c40ef7e073a1",
+    "src/ping_pong_sim/direct_contact.py": "081fccc82a6cf1e1867e0b1b6eefbc5958e3f1a26d92cd8f53c1882bcb392583",
+    "calibrate_contact_study.py": "870f78577bae31948d513401602428877eba8ad24f83fdfb2d37c8bdbd313cc4",
+    "run_calibrated_controller.py": "3b1f20d341a88bf80d03b3955f5be80d40097e75a8c3ec51bbb6e5a2dbfbd391"
+  }
+}

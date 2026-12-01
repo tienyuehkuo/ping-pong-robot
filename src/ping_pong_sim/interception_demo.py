@@ -34,7 +34,8 @@ def serial(value):
 
 
 def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
-              lead=.14, reaction_delay=.03):
+              lead=.14, reaction_delay=.03, scenario=None, minimum_follow=0.,
+              flight_wall_s=4., contact_wall_s=1.):
     if mode not in ('reachable','arbitrary'):raise ValueError('mode must be reachable or arbitrary')
     if len(scales)!=4 or any(not math.isfinite(float(s)) or s<=0 for s in scales):
         raise ValueError('four positive finite error scales required')
@@ -58,11 +59,14 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
     else:
         target_state=BallState([rng.uniform(-1.15,-.45),rng.uniform(-.5,.5),rng.uniform(.85,1.2)],
                               [rng.uniform(-7,-3),rng.uniform(-1,1),rng.uniform(-3,-.3)],rng.uniform(-180,180,3))
+    if scenario is not None:
+        initial, target_state, duration = scenario
+        intercept=predict_states(initial,[lead])[0]
     target=state_target(target_state,duration,scales)
     # No witness state is supplied as a seed; both inverse stages must solve.
     flight=search_shot(intercept.position,target,config=SearchConfig(
-        starts=2,max_evaluations=budget,wall_time_s=4.,max_iterations=70,
-        time_bounds=(.18,.4),dt=.004,verify_dt=.001))
+        starts=2,max_evaluations=budget,wall_time_s=flight_wall_s,max_iterations=70,
+        time_bounds=(.05,1.) if scenario is not None else (.18,.4),dt=.004,verify_dt=.001))
     desired=flight.candidate
     report=dict(seed=int(seed),mode=mode,initial=serial(dict(position=initial.position,velocity=initial.velocity,spin=initial.spin)),
         interception=serial(dict(position=intercept.position,velocity=intercept.velocity,spin=intercept.spin,
@@ -83,7 +87,7 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
         contact_target=replace(state_target(desired.launch,desired.duration,scales),position=None,arrival_time=None)
         exact=solve_contact(intercept.velocity,intercept.spin,desired.launch.velocity,desired.launch.spin,law)
         contact_result=search_contact(intercept.velocity,intercept.spin,contact_target,law,
-            config=ContactSearchConfig(max_evaluations=700,wall_time_s=1.,starts=5),seed=int(seed))
+            config=ContactSearchConfig(max_evaluations=700,wall_time_s=contact_wall_s,starts=5),seed=int(seed))
         cand=contact_result.candidate
         surface=cand.surface if cand else SurfaceContact(normal=[-1,0,0],velocity=[0,0,0])
         contact_position=intercept.position if cand else np.array([0.,0.,-5.])
@@ -92,6 +96,7 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
                 termination=contact_result.termination,method=contact_result.method,evaluations=contact_result.evaluations,
                 elapsed_s=contact_result.elapsed_s,cost=None if cand is None else cand.cost,
                 errors=None if cand is None else cand.errors)
+    follow=max(follow,minimum_follow)
     clip=execute(initial,contact_position,surface,lead,follow,reaction_delay=reaction_delay)
     simulation={key:clip[key] for key in ('contact_count','contact_time','environment_contacts','metadata',
                                           'measured_outgoing_velocity','measured_outgoing_spin')}

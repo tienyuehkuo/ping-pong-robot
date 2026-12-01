@@ -56,6 +56,24 @@ Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not r
 - [Shared contact prediction](docs/surface-contact.md) — sphere–surface impulse mechanics, separate table/racket laws, and explicit validation limits.
 - [Engineering plan](docs/engineering-plan.md) explains what must work before we build on it, how to test each step, and what evidence counts as progress.
 
+## Side-by-side return comparison
+
+Run `python -m ping_pong_sim.solver_comparison --port 8767` for the
+[native two-solver demo](docs/solver-comparison.md): two-stage solver on the
+left, direct racket-to-final-target solver on the right, identical incoming
+ball/target/scales, separate actual MuJoCo executions and synchronized cameras,
+pause/scrub/replay and all six error-scale controls.
+
+## Direct racket-to-target solver
+
+The [direct contact solver](docs/direct-contact.md) searches racket orientation
+and contact-point velocity against the original final-state target, composing
+our own forward contact and flight predictors. It does not use MuJoCo inside
+the controller, does not solve an intermediate launch-state target, and adds
+no net-clearance objective. Fixed or optimized post-hit arrival duration and
+optional position/velocity/spin goals are supported; prediction remains
+collision-free and independent world execution is separate.
+
 ## Incoming-ball integration demo
 
 The [incoming-ball interception demo](docs/interception-demo.md) connects forward prediction, inverse flight and inverse contact to an independently stepped MuJoCo racket hit and subsequent flight. It reports model mismatch and target errors; it is an ideal-racket offline experiment, not camera tracking or an arm controller.

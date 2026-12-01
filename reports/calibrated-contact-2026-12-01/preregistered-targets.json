@@ -1,0 +1,11 @@
+{
+  "placement_budget_m": 0.1,
+  "flight_horizon_s": 0.5,
+  "velocity_median_target": 0.2,
+  "velocity_p95_target": 0.4,
+  "warning": "Approximate linearized displacement budget, not landing guarantee",
+  "common_domain": "3-12m/s,0-60rev/s,0-60deg; synthetic coverage, not measured match distribution",
+  "calibration_count": 36,
+  "validation_count": 12,
+  "test_count": 1000
+}

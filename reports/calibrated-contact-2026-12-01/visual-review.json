@@ -1,0 +1,12 @@
+{
+  "pages_reviewed": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "page3_rechecked_after_coverage_clarification": true,
+  "figures_reviewed": 3,
+  "findings": "No clipped charts, tables, or text; four-page report. Limitations and controller regressions visible.",
+  "pdf_sha256": "9c67884cb929a18253062f316d0e84b92b2770efe58b0121e5d1f00229265076"
+}

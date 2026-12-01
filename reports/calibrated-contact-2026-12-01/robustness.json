@@ -1,0 +1,380 @@
+{
+  "noise_sensitivity": [
+    {
+      "velocity_noise_std_per_axis": 0.05,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 0,
+      "law": {
+        "restitution": 0.8579291411710529,
+        "friction": 0.8567740953663099,
+        "slip_removal": 0.2502177972895426
+      },
+      "rank": 2,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.05222851548076343,
+          "p95": 0.0938443719706095,
+          "maximum": 0.1063594467485913,
+          "mean": 0.05153210089722729
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.03685985094603983,
+          "p95": 0.08056031773517455,
+          "maximum": 0.10437426222907575,
+          "mean": 0.04156131178462378
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.16830414047238895,
+          "p95": 0.4278530694669458,
+          "maximum": 0.4991826872474386,
+          "mean": 0.20305702576151008
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.14980582221430117,
+          "p95": 0.3106096473292349,
+          "maximum": 0.43004044849923345,
+          "mean": 0.16260279515547396
+        }
+      }
+    },
+    {
+      "velocity_noise_std_per_axis": 0.05,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 1,
+      "law": {
+        "restitution": 0.8592984886302225,
+        "friction": 0.20901529754305853,
+        "slip_removal": 0.2658945607649158
+      },
+      "rank": 3,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.051593367998945226,
+          "p95": 0.09075520263992695,
+          "maximum": 0.0915161630059921,
+          "mean": 0.05276407511826236
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.04351907233861185,
+          "p95": 0.08459027672066304,
+          "maximum": 0.08691124376139037,
+          "mean": 0.04267995413616902
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.2443736316098857,
+          "p95": 0.5124527585959336,
+          "maximum": 0.5351508292664948,
+          "mean": 0.2680038902508987
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.2806658646764474,
+          "p95": 0.7238117277577709,
+          "maximum": 0.7526935452217783,
+          "mean": 0.3320445196251711
+        }
+      }
+    },
+    {
+      "velocity_noise_std_per_axis": 0.05,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 2,
+      "law": {
+        "restitution": 0.8570343338407195,
+        "friction": 0.43709746322226767,
+        "slip_removal": 0.2619426824315753
+      },
+      "rank": 2,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.058437719095271845,
+          "p95": 0.10291267587500227,
+          "maximum": 0.11398681059889783,
+          "mean": 0.052652395550135844
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.04265594675008444,
+          "p95": 0.09292362834430559,
+          "maximum": 0.11127354765771358,
+          "mean": 0.044480210615667426
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.21458052251504767,
+          "p95": 0.3405609872433762,
+          "maximum": 0.34662700641865823,
+          "mean": 0.21223097680987754
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.201602838380727,
+          "p95": 0.5579047406542461,
+          "maximum": 0.5747541357106368,
+          "mean": 0.23477711890999808
+        }
+      }
+    },
+    {
+      "velocity_noise_std_per_axis": 0.05,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 3,
+      "law": {
+        "restitution": 0.8559391428786451,
+        "friction": 0.21973333744353893,
+        "slip_removal": 0.2627027162450698
+      },
+      "rank": 3,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.06260758083182802,
+          "p95": 0.11222067493515922,
+          "maximum": 0.12562229277703146,
+          "mean": 0.05585624863818745
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.04701703358176523,
+          "p95": 0.10155353891066825,
+          "maximum": 0.12249774654691059,
+          "mean": 0.047645984245926476
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.2188099870870195,
+          "p95": 0.36735134037430117,
+          "maximum": 0.37052397422760913,
+          "mean": 0.2238276676380694
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.2025754817271294,
+          "p95": 0.5908160626844459,
+          "maximum": 0.5988765143933902,
+          "mean": 0.25339846912575364
+        }
+      }
+    },
+    {
+      "velocity_noise_std_per_axis": 0.1,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 0,
+      "law": {
+        "restitution": 0.8598416521089475,
+        "friction": 0.22082761158577882,
+        "slip_removal": 0.27532357278926717
+      },
+      "rank": 3,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.05555232676392399,
+          "p95": 0.10660684718100037,
+          "maximum": 0.11723774622540256,
+          "mean": 0.06588648170417272
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.04524895675740792,
+          "p95": 0.09388132746047162,
+          "maximum": 0.11176193142252089,
+          "mean": 0.04994861259800391
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.32359537291130597,
+          "p95": 0.9678883787014821,
+          "maximum": 1.0206300545241445,
+          "mean": 0.4154790648451825
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.5201423781925925,
+          "p95": 1.2406578687228613,
+          "maximum": 1.2506173118131068,
+          "mean": 0.5743401450819617
+        }
+      }
+    },
+    {
+      "velocity_noise_std_per_axis": 0.1,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 1,
+      "law": {
+        "restitution": 0.8594601469146478,
+        "friction": 0.3,
+        "slip_removal": 0.2545110976591052
+      },
+      "rank": 2,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.04643161645677961,
+          "p95": 0.07986906463755518,
+          "maximum": 0.0887969506275793,
+          "mean": 0.045578248370465056
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.04206985603985958,
+          "p95": 0.07129827766551863,
+          "maximum": 0.08758828494951487,
+          "mean": 0.038580403467964396
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.12446855173675524,
+          "p95": 0.33571004835253865,
+          "maximum": 0.3790617699428149,
+          "mean": 0.1542273837674533
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.05717775409819702,
+          "p95": 0.3425529016757841,
+          "maximum": 0.3470331963587334,
+          "mean": 0.10600490112539616
+        }
+      }
+    },
+    {
+      "velocity_noise_std_per_axis": 0.1,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 2,
+      "law": {
+        "restitution": 0.8606374847938725,
+        "friction": 0.2035033026216524,
+        "slip_removal": 0.2668474561594662
+      },
+      "rank": 3,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.04613446259200843,
+          "p95": 0.08189681294056629,
+          "maximum": 0.08634734262481858,
+          "mean": 0.051714232161233366
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.038870841901787134,
+          "p95": 0.07645499262757402,
+          "maximum": 0.08093086382622872,
+          "mean": 0.040422292440635145
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.2308714663667365,
+          "p95": 0.5796666728645739,
+          "maximum": 0.5894659837847167,
+          "mean": 0.2872614133952081
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.3048643307164038,
+          "p95": 0.7710789819604914,
+          "maximum": 0.8030018267187277,
+          "mean": 0.35556572131532405
+        }
+      }
+    },
+    {
+      "velocity_noise_std_per_axis": 0.1,
+      "spin_noise_std_rev_s": 2,
+      "normal_component_noise_std_deg": 0.25,
+      "rep": 3,
+      "law": {
+        "restitution": 0.8590674162103091,
+        "friction": 0.26638363721829394,
+        "slip_removal": 0.258757549759267
+      },
+      "rank": 2,
+      "validation": {
+        "velocity_error": {
+          "n": 12,
+          "median": 0.051014793052843815,
+          "p95": 0.08427326154860429,
+          "maximum": 0.09232294013944535,
+          "mean": 0.04656809380807311
+        },
+        "speed_error": {
+          "n": 12,
+          "median": 0.046555350227847514,
+          "p95": 0.07383868734324997,
+          "maximum": 0.0908011654251144,
+          "mean": 0.0385738164469109
+        },
+        "direction_error_deg": {
+          "n": 12,
+          "median": 0.18504656958537136,
+          "p95": 0.30667508847739006,
+          "maximum": 0.3268704519948161,
+          "mean": 0.1761588486855384
+        },
+        "spin_error_rev_s": {
+          "n": 12,
+          "median": 0.12757545142809346,
+          "p95": 0.4200449501289165,
+          "maximum": 0.4736627399927525,
+          "mean": 0.16611686074557128
+        }
+      }
+    }
+  ],
+  "friction_profile": [
+    {
+      "friction": 0.03,
+      "mean_velocity_error": 0.2392396985784187
+    },
+    {
+      "friction": 0.05,
+      "mean_velocity_error": 0.1636614793996864
+    },
+    {
+      "friction": 0.1,
+      "mean_velocity_error": 0.0941988621750825
+    },
+    {
+      "friction": 0.2,
+      "mean_velocity_error": 0.05317419059573669
+    },
+    {
+      "friction": 0.3,
+      "mean_velocity_error": 0.05553384217797187
+    },
+    {
+      "friction": 0.5,
+      "mean_velocity_error": 0.05553384217797187
+    },
+    {
+      "friction": 0.8,
+      "mean_velocity_error": 0.05553384217797187
+    },
+    {
+      "friction": 1.0,
+      "mean_velocity_error": 0.05553384217797187
+    },
+    {
+      "friction": 2.0,
+      "mean_velocity_error": 0.05553384217797187
+    }
+  ],
+  "predictor_mean_us": 328.28968899993924,
+  "warning": "Assumed independent Gaussian noise;not measured camera covariance;four replicates per level,not confidence intervals. Noise fits never deployed."
+}

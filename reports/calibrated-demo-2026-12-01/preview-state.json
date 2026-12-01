@@ -1,0 +1,234 @@
+{
+  "shared": {
+    "seed": 0,
+    "mode": "benchmark",
+    "scales": [
+      0.03,
+      0.6,
+      0.25,
+      45.0,
+      0.4,
+      0.015
+    ],
+    "requested": {
+      "position": [
+        -0.9129328543828863,
+        -0.5452231931297825,
+        0.78
+      ],
+      "velocity": [
+        -5.890889846029352,
+        -2.680095536032491,
+        -1.226956304627364
+      ],
+      "spin": [
+        0.0,
+        0.0,
+        -32.79444861159312
+      ],
+      "arrival_time": 0.2759449002656613
+    },
+    "initial": {
+      "position": [
+        0.4664058157907958,
+        0.09421029576795853,
+        1.1890055190441606
+      ],
+      "velocity": [
+        5.671883684184084,
+        0.516903267634304,
+        0.019737524454525812
+      ],
+      "spin": [
+        0.0,
+        0.0,
+        -15.45913841613627
+      ],
+      "time": 0.0
+    },
+    "incoming": {
+      "position": [
+        0.7447538362976636,
+        0.11920927152000144,
+        1.1778632968243778
+      ],
+      "velocity": [
+        5.4644985678656255,
+        0.4834741388925258,
+        -0.46246014584574674
+      ],
+      "spin": [
+        0.0,
+        0.0,
+        -15.382035641622593
+      ],
+      "time": 0.05
+    },
+    "scenario": {
+      "trial": 0,
+      "seed": 202612010000,
+      "cell": 0,
+      "incoming_speed_bin": 0,
+      "spin_bin": 0,
+      "requested_speed_bin": 0,
+      "rep": 0,
+      "incoming_speed": 5.69542299437682,
+      "requested_speed": 6.587178229999386
+    },
+    "law": {
+      "restitution": 0.8584291774817728,
+      "friction": 0.8,
+      "slip_removal": 0.25642760272748494
+    },
+    "budget_per_controller": 1400,
+    "lead_s": 0.05,
+    "horizon_s": 1.5,
+    "boundary": "Both analytic plans finish before independent MuJoCo executions. Same target, budget, optimizer and world. Only contact law differs; no net objective.",
+    "calibration": "36 fit shots; friction not uniquely identified; no per-shot fitting; arbitrary-index scenarios can expose failures too."
+  },
+  "solvers": {
+    "baseline": {
+      "label": "baseline",
+      "status": "best_effort",
+      "elapsed_s": 1.2541601179982536,
+      "evaluations": 1021,
+      "termination": "finished",
+      "predicted_final_cost": 1.1165122482612484,
+      "predicted_final_errors": {
+        "position": 0.0023468484905025564,
+        "speed": -0.22831960522693695,
+        "velocity_direction": 0.23654301697793165,
+        "spin_rate": -0.8506598501290945,
+        "spin_direction": 0.011227769534633806,
+        "arrival_time": -0.003945902407132329
+      },
+      "actual_errors_at_requested_time": {
+        "position": 0.12768252708568473,
+        "speed": -0.8740783946135569,
+        "velocity_direction": 0.24479994937965244,
+        "spin_rate": 0.766974132829418,
+        "spin_direction": 0.95468291750862,
+        "arrival_time": 0.0
+      },
+      "actual_cost_at_requested_time": 26.89200591288565,
+      "planned_duration": 0.271998997858529,
+      "contact_count": 1,
+      "contact_time": 1.562499999999828e-05,
+      "environment_contacts": [
+        {
+          "time": 0.27387500000000004,
+          "object": "table",
+          "position": [
+            -1.0300729620764053,
+            -0.5423554618548699,
+            0.779992522323918
+          ]
+        },
+        {
+          "time": 0.9175,
+          "object": "floor",
+          "position": [
+            -3.728661116517548,
+            -1.4593270296980074,
+            0.01998170918751387
+          ]
+        }
+      ],
+      "metrics": {
+        "hit": true,
+        "clean_return": true,
+        "landing": {
+          "time": 0.27387500000000004,
+          "object": "table",
+          "position": [
+            -1.0300729620764053,
+            -0.5423554618548699,
+            0.779992522323918
+          ]
+        },
+        "landing_error": 0.11717520519766263,
+        "net_before_landing": false,
+        "pre_hit_environment": [],
+        "within10": false,
+        "within20": true,
+        "within30": true
+      },
+      "law": {
+        "restitution": 0.8,
+        "friction": 0.3
+      }
+    },
+    "calibrated": {
+      "label": "calibrated",
+      "status": "best_effort",
+      "elapsed_s": 1.7174566570029128,
+      "evaluations": 1243,
+      "termination": "finished",
+      "predicted_final_cost": 1.116512248261413,
+      "predicted_final_errors": {
+        "position": 0.0023468691571096488,
+        "speed": -0.22831997892199674,
+        "velocity_direction": 0.23654303446181102,
+        "spin_rate": -0.8506800707142688,
+        "spin_direction": 0.01122795398808261,
+        "arrival_time": -0.0039458808242538446
+      },
+      "actual_errors_at_requested_time": {
+        "position": 0.03578011995320726,
+        "speed": -1.1082499848058438,
+        "velocity_direction": 0.36950158703201674,
+        "spin_rate": 13.296659361700883,
+        "spin_direction": 0.7988661925148227,
+        "arrival_time": 0.0
+      },
+      "actual_cost_at_requested_time": 11.094661996852164,
+      "planned_duration": 0.2719990194414075,
+      "contact_count": 1,
+      "contact_time": 1.562499999999828e-05,
+      "environment_contacts": [
+        {
+          "time": 0.27251562500000004,
+          "object": "table",
+          "position": [
+            -0.9288563701574251,
+            -0.551161598403386,
+            0.7799605107993917
+          ]
+        },
+        {
+          "time": 0.92496875,
+          "object": "floor",
+          "position": [
+            -3.5701079371689683,
+            -1.4622862158016456,
+            0.019944606013492083
+          ]
+        }
+      ],
+      "metrics": {
+        "hit": true,
+        "clean_return": true,
+        "landing": {
+          "time": 0.27251562500000004,
+          "object": "table",
+          "position": [
+            -0.9288563701574251,
+            -0.551161598403386,
+            0.7799605107993917
+          ]
+        },
+        "landing_error": 0.016994793667930958,
+        "net_before_landing": false,
+        "pre_hit_environment": [],
+        "within10": true,
+        "within20": true,
+        "within30": true
+      },
+      "law": {
+        "restitution": 0.8584291774817728,
+        "friction": 0.8,
+        "slip_removal": 0.25642760272748494
+      }
+    }
+  }
+}
