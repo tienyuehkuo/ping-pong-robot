@@ -13,7 +13,8 @@ from .ball_physics import Aerodynamics
 from .forward_flight import BallState, predict_states, GRAVITY
 from .inverse_shot import ShotTarget, score_state
 from .inverse_contact import impulse_frame
-from .surface_contact import BallProperties, ContactLaw, SurfaceContact, predict_contact
+from .surface_contact import BallProperties, ContactLaw, SurfaceContact
+from .calibrated_contact import CalibratedContactLaw, predict_controller_contact as predict_contact
 from .literature_models import UnsupportedRegime
 
 
@@ -89,7 +90,7 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
     """
     started=time.monotonic()
     if not isinstance(incoming,BallState) or not isinstance(target,ShotTarget):raise ValueError('Expected BallState and ShotTarget')
-    if not isinstance(config,DirectContactConfig) or not isinstance(law,ContactLaw) or not isinstance(ball,BallProperties):raise ValueError('Invalid config/contact law/ball')
+    if not isinstance(config,DirectContactConfig) or not isinstance(law,(ContactLaw,CalibratedContactLaw)) or not isinstance(ball,BallProperties):raise ValueError('Invalid config/contact law/ball')
     if isinstance(seed,bool) or not isinstance(seed,int) or not 0<=seed<=2147483647:raise ValueError('seed must be integer in [0,2147483647]')
     lo,hi=config.time_bounds
     if duration is not None and (not math.isfinite(duration) or not lo<=duration<=hi):raise ValueError('fixed duration must be within time_bounds')

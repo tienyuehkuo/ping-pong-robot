@@ -5,3 +5,8 @@ results/
 *.egg-info/
 build/
 dist/
+
+# Generated experiment runs, renders, logs and replay traces
+/reports/
+
+node_modules/

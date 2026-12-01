@@ -1,1 +1,0 @@
-{"frameCount":121,"distinctFrames":56,"displayedFrames":109,"bothHalvesChanged":true,"pausedStable":true,"cameras":["side","top"],"sameTargetReweighting":true,"arbitraryMode":true,"errors":[]}
