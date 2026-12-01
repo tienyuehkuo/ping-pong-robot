@@ -1,5 +1,17 @@
 # Project conventions
 
+## Controller / world boundary (Joseph, 2026-12-01)
+
+MuJoCo represents the external physical world, not the controller's imagination.
+Controller search must use its own contact/flight predictors, never MuJoCo
+trial rollouts, privileged world state, or per-shot refinement against world
+execution. Independent evaluation may inspect world truth explicitly as test
+instrumentation, not feed it back into the current search. Keep the world
+(including the net) unchanged. Net-aware planning is deferred while developing
+contact-to-final-target accuracy; do not add net-clearance objectives or remove
+the net to improve metrics. Distinguish pure predicted flight from actual
+world contacts in reports.
+
 ## Visual simulation comparisons
 
 Joseph expects contact-comparison demos to use actual MuJoCo-rendered environments,
