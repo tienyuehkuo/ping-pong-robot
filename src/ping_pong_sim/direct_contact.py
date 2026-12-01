@@ -4,15 +4,15 @@ No world simulator, intermediate inverse launch search, net geometry or arm mode
 The input is the controller's estimated ball state at a fixed contact instant.
 Arrival duration is an optional sixth search variable, not interception timing.
 """
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 import math
 import time
 import numpy as np
 from scipy.optimize import minimize
 from .ball_physics import Aerodynamics
 from .forward_flight import BallState, predict_states, GRAVITY
-from .inverse_shot import ShotTarget, score_state
-from .inverse_contact import impulse_frame
+from .inverse_shot import (ShotTarget, PositionGoal, FlightFrame, score_state,
+                           _rotate_target, _RotatedAerodynamics)
 from .surface_contact import BallProperties, ContactLaw, SurfaceContact
 from .calibrated_contact import CalibratedContactLaw, predict_controller_contact as predict_contact
 from .literature_models import UnsupportedRegime
@@ -80,6 +80,10 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
                           seed=7, duration=None, initial_surfaces=(), aerodynamics=Aerodynamics()):
     """Optimize racket normal/point velocity against the ORIGINAL final-state goals.
 
+    Public inputs/results are world-frame. The entire search, contact predictor,
+    flight predictor and objective use a fixed launch-origin, target-yaw frame.
+    Racket angles and velocities are parameterized directly in those local axes.
+
     duration: fixed elapsed post-contact time, or None to optimize within time_bounds.
     Optional initial_surfaces are guesses, not intermediate targets. No world data
     may be used to choose them in deployment. Final candidates are freshly replayed
@@ -88,12 +92,55 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
     Flight is deliberately collision-free; no net/table avoidance or bounce promise.
     Wall cap is cooperative; bounded fine replays still run after search stops.
     """
-    started=time.monotonic()
+    started = time.monotonic()
+    if not isinstance(incoming, BallState) or not isinstance(target, ShotTarget):
+        raise ValueError('Expected BallState and ShotTarget')
+    guesses = tuple(initial_surfaces)
+    if any(not isinstance(s, SurfaceContact) for s in guesses):
+        raise ValueError('initial_surfaces must contain SurfaceContact')
+    origin = incoming.position
+    displacement = target.position.value-origin if target.position else np.zeros(3)
+    frame = FlightFrame.from_displacement(displacement)
+    relative_target = replace(target, position=PositionGoal(
+        displacement, target.position.scale, target.position.tolerance)) if target.position else target
+    local_target = _rotate_target(relative_target, frame)
+    local_incoming = BallState(np.zeros(3), frame.to_canonical(incoming.velocity),
+                               frame.to_canonical(incoming.spin))
+    local_guesses = tuple(_rotate_surface(s, frame.to_canonical) for s in guesses)
+    # Arbitrary world-directed aerodynamic laws must retain their physical
+    # direction. The isotropic default needs no adapter; gravity is yaw invariant.
+    local_aero = (aerodynamics if aerodynamics is None or type(aerodynamics) is Aerodynamics
+                  or frame.yaw == 0. else _RotatedAerodynamics(aerodynamics, frame))
+    result = _search_local_contact(local_incoming, local_target, law, ball,
+        config=config, seed=seed, duration=duration, initial_surfaces=local_guesses,
+        aerodynamics=local_aero, _started=started)
+    candidate = result.candidate
+    if candidate is not None:
+        def world_state(state):
+            return BallState(origin+frame.from_canonical(state.position),
+                             frame.from_canonical(state.velocity),
+                             frame.from_canonical(state.spin), state.time)
+        candidate = replace(candidate,
+            surface=_rotate_surface(candidate.surface, frame.from_canonical),
+            launch=world_state(candidate.launch), arrival=world_state(candidate.arrival))
+    return replace(result, candidate=candidate, elapsed_s=time.monotonic()-started)
+
+
+def _rotate_surface(surface, rotate):
+    """Rotate vectors, including offset (a displacement, not a position)."""
+    return SurfaceContact(**{name: rotate(getattr(surface, name)) for name in
+        ('normal', 'velocity', 'angular_velocity', 'contact_offset')})
+
+
+def _search_local_contact(incoming, target, law, ball, *, config, seed, duration,
+                          initial_surfaces, aerodynamics, _started):
+    """Entire contact/flight/objective chain in the fixed launch-yaw frame."""
+    started = _started
     if not isinstance(incoming,BallState) or not isinstance(target,ShotTarget):raise ValueError('Expected BallState and ShotTarget')
     if not isinstance(config,DirectContactConfig) or not isinstance(law,(ContactLaw,CalibratedContactLaw)) or not isinstance(ball,BallProperties):raise ValueError('Invalid config/contact law/ball')
     if isinstance(seed,bool) or not isinstance(seed,int) or not 0<=seed<=2147483647:raise ValueError('seed must be integer in [0,2147483647]')
     lo,hi=config.time_bounds
-    if duration is not None and (not math.isfinite(duration) or not lo<=duration<=hi):raise ValueError('fixed duration must be within time_bounds')
+    if duration is not None and (isinstance(duration, (bool, np.bool_)) or not math.isfinite(duration) or not lo<=duration<=hi):raise ValueError('fixed duration must be within time_bounds')
     if not math.isfinite(math.hypot(*incoming.velocity)) or not math.isfinite(math.hypot(*incoming.spin)):raise ValueError('Input magnitude exceeded numerical range')
     guesses=tuple(initial_surfaces)
     if any(not isinstance(s,SurfaceContact) for s in guesses):raise ValueError('initial_surfaces must contain SurfaceContact')
@@ -102,15 +149,14 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
     # A ballistic geometric guess only: no inverse-flight or inverse-contact search.
     desired=(target.position.value-incoming.position)/t0-.5*GRAVITY*t0 if target.position else -incoming.velocity
     delta=desired-incoming.velocity
-    frame=impulse_frame(delta,incoming.velocity) if math.hypot(*delta)>1e-12 else np.eye(3)
     def encode(surface,t=t0):
-        n=frame.T@surface.normal;u=frame.T@surface.point_velocity/max_u
+        n=surface.normal;u=surface.point_velocity/max_u
         u=u/max(1.,math.hypot(*u))
         x=[math.atan2(n[1],n[0]),math.asin(float(np.clip(n[2],-1,1))),*u]
         return np.array(x+([] if duration is not None else [(t-lo)/(hi-lo)]))
     def decode(x):
-        az,el=x[:2];n=frame@np.array([math.cos(el)*math.cos(az),math.cos(el)*math.sin(az),math.sin(el)])
-        surface=SurfaceContact(normal=n,velocity=max_u*(frame@x[2:5]))
+        az,el=x[:2];n=np.array([math.cos(el)*math.cos(az),math.cos(el)*math.sin(az),math.sin(el)])
+        surface=SurfaceContact(normal=n,velocity=max_u*np.asarray(x[2:5]))
         return surface,float(duration if duration is not None else lo+(hi-lo)*x[5])
     def roll(surface,t,dt):
         contact=predict_contact(incoming.velocity,incoming.spin,surface,law,ball)
