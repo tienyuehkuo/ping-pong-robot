@@ -1,0 +1,36 @@
+{
+  "attempts": 81,
+  "exceptions": 0,
+  "models": {
+    "baseline": {
+      "hit": 81,
+      "clean_return": 38,
+      "within10": 3,
+      "within20": 11,
+      "within30": 17,
+      "net_before_landing": 9,
+      "clean_landing_median": 0.3170742484058161,
+      "planning_median_s": 2.008303372997034
+    },
+    "calibrated": {
+      "hit": 81,
+      "clean_return": 66,
+      "within10": 64,
+      "within20": 66,
+      "within30": 66,
+      "net_before_landing": 15,
+      "clean_landing_median": 0.03580372407049934,
+      "planning_median_s": 2.480465754000761
+    }
+  },
+  "paired": {
+    "clean_return": 29,
+    "within10": 61,
+    "within20": 55
+  },
+  "paired_baseline_only": {
+    "clean_return": 1,
+    "within10": 0,
+    "within20": 0
+  }
+}

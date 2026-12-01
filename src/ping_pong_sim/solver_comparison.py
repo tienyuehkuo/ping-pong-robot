@@ -38,23 +38,32 @@ def generate_scenario(seed,mode,lead=.14):
     return initial,incoming,goal,duration
 
 
-def make_comparison(seed=7,mode='reachable',scales=DEFAULT_SCALES,*,budget=700,wall_time_s=60.):
+def make_comparison(seed=7,mode='reachable',scales=DEFAULT_SCALES,*,budget=700,wall_time_s=60.,
+                    scenario=None,lead=.14,follow=.65,time_bounds=(.18,.4)):
     if len(scales)!=6 or any(not math.isfinite(float(s)) or s<=0 for s in scales):raise ValueError('six positive finite error scales required')
     if isinstance(budget,bool) or not isinstance(budget,int) or budget<3:raise ValueError('budget must be integer >=3')
-    initial,incoming,goal,duration=generate_scenario(seed,mode)
+    if not (0.03 < lead <= .3 and follow > 0 and 0 < time_bounds[0] < time_bounds[1]):
+        raise ValueError('invalid evaluation timing')
+    if scenario is None:
+        initial,incoming,goal,duration=generate_scenario(seed,mode,lead)
+    else:
+        initial,goal,duration=scenario
+        incoming=predict_states(initial,[lead])[0]
+    if follow < duration:
+        raise ValueError('observation horizon must cover requested time')
     target=state_target(goal,duration,scales[1:5])
     target=replace(target,position=PositionGoal(goal.position,scales[0],.03),arrival_time=ScalarGoal(duration,scales[5],.01))
-    law=ContactLaw(.8,.3);lead=.14;follow=.65
+    law=ContactLaw(.8,.3)
     # Plan BOTH controllers before running EITHER world execution. Neither gets
     # any execution output, generating witness, or the other solver's solution.
-    flight=search_shot(incoming.position,target,config=SearchConfig(starts=2,max_evaluations=budget,wall_time_s=wall_time_s,max_iterations=70,time_bounds=(.18,.4),dt=.004,verify_dt=.001))
+    flight=search_shot(incoming.position,target,config=SearchConfig(starts=2,max_evaluations=budget,wall_time_s=wall_time_s,max_iterations=70,time_bounds=time_bounds,dt=.004,verify_dt=.001))
     contact=None
     if flight.candidate is not None:
         contact_target=replace(state_target(flight.candidate.launch,flight.candidate.duration,scales[1:5]),position=None,arrival_time=None)
         contact=search_contact(incoming.velocity,incoming.spin,contact_target,law,config=ContactSearchConfig(max_evaluations=budget,wall_time_s=wall_time_s,starts=5),seed=seed)
-    direct=search_direct_contact(incoming,target,law,config=DirectContactConfig(max_evaluations=2*budget,wall_time_s=wall_time_s,time_bounds=(.18,.4)),seed=seed)
+    direct=search_direct_contact(incoming,target,law,config=DirectContactConfig(max_evaluations=2*budget,wall_time_s=wall_time_s,time_bounds=time_bounds),seed=seed)
     requested=serial(dict(position=goal.position,velocity=goal.velocity,spin=goal.spin,arrival_time=duration))
-    shared=dict(seed=seed,mode=mode,initial=serial(dict(position=initial.position,velocity=initial.velocity,spin=initial.spin)),incoming=serial(dict(position=incoming.position,velocity=incoming.velocity,spin=incoming.spin)),requested=requested,scales=list(scales),lead_s=lead,reaction_delay_s=.03,horizon_s=follow,witness_disclosed_to_solvers=False,time_bounds=[.18,.4],budgets=dict(two_stage_flight=budget,two_stage_contact=budget,direct=2*budget,wall_cap_per_stage_s=wall_time_s),fairness='Same scenario, target, six final scales, laws, time bounds and world; rollout slot counts are NOT equal compute time. Two-stage contact fits its intermediate state.',boundary='Both controllers finish planning before either independent world execution. No per-shot simulator feedback. World unchanged; no net-clearance objective. Known-state ideal-racket test harness, not camera/arm control.')
+    shared=dict(seed=seed,mode=mode,initial=serial(dict(position=initial.position,velocity=initial.velocity,spin=initial.spin)),incoming=serial(dict(position=incoming.position,velocity=incoming.velocity,spin=incoming.spin)),requested=requested,scales=list(scales),lead_s=lead,reaction_delay_s=.03,horizon_s=follow,witness_disclosed_to_solvers=False,time_bounds=list(time_bounds),budgets=dict(two_stage_flight=budget,two_stage_contact=budget,direct=2*budget,wall_cap_per_stage_s=wall_time_s),fairness='Same scenario, target, six final scales, laws, time bounds and world; rollout slot counts are NOT equal compute time. Two-stage contact fits its intermediate state.',boundary='Both controllers finish planning before either independent world execution. No per-shot simulator feedback. World unchanged; no net-clearance objective. Known-state ideal-racket test harness, not camera/arm control.')
     incoming_path=np.array([s.position for s in predict_states(initial,np.linspace(0,lead,35))])
     cases={};reports={}
     for name,result in [('two_stage',contact),('direct',direct)]:
@@ -104,8 +113,9 @@ class ComparisonRenderer:
 
 
 class ComparisonServer:
-    def __init__(self,host='127.0.0.1',port=8767,seed=7):
-        self.comparison=make_comparison(seed);self.renderer=None;self.cache={};outer=self
+    def __init__(self,host='127.0.0.1',port=8767,seed=7,*,comparison_factory=make_comparison,renderer_factory=ComparisonRenderer,html_resource='solver_comparison.html'):
+        self.comparison_factory=comparison_factory;self.renderer_factory=renderer_factory
+        self.comparison=comparison_factory(seed);self.renderer=None;self.cache={};outer=self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
             def send(self,data,status=200,ctype='application/json'):
@@ -115,7 +125,7 @@ class ComparisonServer:
                 except (BrokenPipeError,ConnectionResetError):pass
             def do_GET(self):
                 path=urlsplit(self.path)
-                if path.path=='/':return self.send(files('ping_pong_sim.data').joinpath('solver_comparison.html').read_bytes(),ctype='text/html')
+                if path.path=='/':return self.send(files('ping_pong_sim.data').joinpath(html_resource).read_bytes(),ctype='text/html')
                 if path.path=='/state':return self.send(outer.comparison['report'])
                 if path.path=='/clip':
                     camera=parse_qs(path.query).get('camera',['oblique'])[0]
@@ -132,13 +142,13 @@ class ComparisonServer:
                     if not isinstance(data,dict):raise ValueError('expected JSON object')
                     seed=data.get('seed',outer.comparison['seed']);mode=data.get('mode',outer.comparison['mode'])
                     scales=data.get('scales',outer.comparison['report']['shared']['scales'])
-                    updated=make_comparison(seed,mode,scales)
+                    updated=outer.comparison_factory(seed,mode,scales)
                     outer.comparison=updated;outer.cache.clear()
                     return self.send(updated['report'])
                 except (ValueError,TypeError,OverflowError) as exc:return self.send({'error':str(exc)},400)
         self.http=HTTPServer((host,port),Handler)
     def serve(self):
-        self.renderer=ComparisonRenderer()
+        self.renderer=self.renderer_factory()
         try:self.http.serve_forever()
         finally:self.renderer.close();self.http.server_close()
 
