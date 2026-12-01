@@ -1,11 +1,9 @@
 """Experiment sampling and explicit-scenario regression checks."""
-import importlib.util
 from pathlib import Path
 from collections import Counter
 import numpy as np
 from ping_pong_sim.interception_demo import make_case
-spec=importlib.util.spec_from_file_location('batch_runner',Path(__file__).resolve().parents[1]/'run_interception_batch.py')
-batch=importlib.util.module_from_spec(spec);spec.loader.exec_module(batch)
+from ping_pong_sim.experiments import run_interception_batch as batch
 
 def test_factorial_sampling_and_physical_units():
     counts=Counter()

@@ -12,12 +12,12 @@ from .interception_demo import state_target,serial
 from .interception_dynamics import execute
 from .solver_comparison import ComparisonRenderer,ComparisonServer,DEFAULT_SCALES
 
-MODEL=Path(os.environ.get('CALIBRATED_CONTACT_MODEL',str(Path(__file__).resolve().parents[2]/'reports/calibrated-contact-2026-12-01/frozen-model.json')))
+MODEL=Path(os.environ.get('CALIBRATED_CONTACT_MODEL',str(Path(__file__).with_name('data')/'calibrated-contact.json')))
 
 def make_comparison(seed=0,mode='benchmark',scales=DEFAULT_SCALES,*,budget=1400,model_path=MODEL):
     # Shared deterministic acquisition harness, no per-shot world feedback.
-    from run_interception_batch import scenario
-    from run_paired_batch import metrics
+    from ping_pong_sim.experiments.run_interception_batch import scenario
+    from ping_pong_sim.experiments.run_paired_batch import metrics
     if isinstance(seed,bool) or not isinstance(seed,int) or not 0<=seed<324:raise ValueError('Shot index must be0–323')
     if mode!='benchmark':raise ValueError('Unsupported scenario mode')
     if len(scales)!=6 or any(not np.isfinite(s) or s<=0 for s in scales):raise ValueError('Six positive finite scales required')

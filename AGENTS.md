@@ -31,3 +31,14 @@ pure-flight solver's collision-free scope when adding contact demos.
 ### Interaction playback acceptance
 
 For inverse-contact demos, Joseph requires an actually stepped MuJoCo sphere–moving-racket interaction, not analytical state substitution. Display incoming, simulated outgoing and requested outgoing paths plus visibly moving racket and ball. Native-frame buffering is acceptable, but browser animation must play continuously with requestAnimationFrame, not 500 ms image polling. Verify distinct displayed frame progression, pause/scrub/replay, contact occurrence, and independent simulated versus predicted outputs. HTTP200 or one rendered screenshot is not animation acceptance.
+
+## Repository hygiene
+
+Keep runnable Python experiment tooling in ping_pong_sim.experiments, invoked
+with python -m; do not add root-level experiment scripts or sys.path workarounds.
+Put browser/report verification in tools/validation. Runtime assets belong in
+package data, not generated reports. Keep logs, render frames, duplicate formats
+and trajectory dumps in ignored reports/ or results/; retain only explicitly
+curated reports and small reproducibility fixtures in Git. Preserve raw runs
+locally or in release artifacts; do not delete them during cleanup. Document new
+entrypoints in docs and keep the Docker demo runnable from an installed wheel.

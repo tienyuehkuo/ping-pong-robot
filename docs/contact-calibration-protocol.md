@@ -95,8 +95,8 @@ balanced over all original factors. It is regression/development evidence, not
 an untouched match benchmark or camera/arm hardware demonstration.
 
 ## Reproduction
-PYTHONPATH=src OPENBLAS_NUM_THREADS=1 .venv/bin/python calibrate_contact_study.py
-PYTHONPATH=src OPENBLAS_NUM_THREADS=1 .venv/bin/python run_calibrated_controller.py
+PYTHONPATH=src OPENBLAS_NUM_THREADS=1 .venv/bin/python -m ping_pong_sim.experiments.calibrate_contact_study
+PYTHONPATH=src OPENBLAS_NUM_THREADS=1 .venv/bin/python -m ping_pong_sim.experiments.run_calibrated_controller
 PYTHONPATH=src OPENBLAS_NUM_THREADS=1 .venv/bin/python -m pytest -q
 Raw calibration/validation/test pairs and frozen model are under
 reports/calibrated-contact-2026-12-01/. Controller results retain full trajectories
