@@ -1,0 +1,751 @@
+{
+  "start": {
+    "ready": true,
+    "displayedFrames": 3,
+    "distinctFrames": 2,
+    "leftDistinctFrames": 2,
+    "rightDistinctFrames": 2,
+    "loops": 0,
+    "frameCount": 121,
+    "seed": 7,
+    "mode": "reachable",
+    "contactTimes": [
+      0.00001562499999999134,
+      0.00001562499999999134
+    ],
+    "paired": true,
+    "camera": "oblique",
+    "scales": [
+      0.03,
+      0.6,
+      0.25,
+      45,
+      0.4,
+      0.015
+    ],
+    "currentFrame": 1,
+    "time": -0.1300200000000012,
+    "leftTime": -0.1300200000000012,
+    "rightTime": -0.1300200000000012,
+    "paused": false
+  },
+  "end": {
+    "ready": true,
+    "displayedFrames": 112,
+    "distinctFrames": 58,
+    "leftDistinctFrames": 58,
+    "rightDistinctFrames": 58,
+    "loops": 0,
+    "frameCount": 121,
+    "seed": 7,
+    "mode": "reachable",
+    "contactTimes": [
+      0.00001562499999999134,
+      0.00001562499999999134
+    ],
+    "paired": true,
+    "camera": "oblique",
+    "scales": [
+      0.03,
+      0.6,
+      0.25,
+      45,
+      0.4,
+      0.015
+    ],
+    "currentFrame": 57,
+    "time": 0.23997999999999883,
+    "leftTime": 0.23997999999999883,
+    "rightTime": 0.23997999999999883,
+    "paused": false
+  },
+  "halfImageHashes": {
+    "before": [
+      2269907162,
+      2041759628
+    ],
+    "after": [
+      3503401097,
+      923093485
+    ]
+  },
+  "errors": [],
+  "original": {
+    "shared": {
+      "seed": 7,
+      "mode": "reachable",
+      "initial": {
+        "position": [
+          0.3,
+          0.032524821317213404,
+          1.240749242087262
+        ],
+        "velocity": [
+          4.275685690245194,
+          -0.10991712400376326,
+          0.2500831424556127
+        ],
+        "spin": [
+          22.413206723775716,
+          -29.684081726065518,
+          19.273705102965977
+        ]
+      },
+      "incoming": {
+        "position": [
+          0.8759531284511873,
+          0.02047274058265125,
+          1.184680277550072
+        ],
+        "velocity": [
+          3.9616499899075976,
+          -0.061233397635516905,
+          -1.0353435624439047
+        ],
+        "spin": [
+          22.101608109371092,
+          -29.271400093771298,
+          19.00575327088135
+        ]
+      },
+      "requested": {
+        "position": [
+          -0.5179525792626181,
+          -0.043841762053978425,
+          0.9534277524370448
+        ],
+        "velocity": [
+          -4.513966146442531,
+          -0.2142713058700167,
+          -2.123722974532109
+        ],
+        "spin": [
+          19.460823369259945,
+          -17.907713461324562,
+          7.60558211976848
+        ],
+        "arrival_time": 0.2798534714376023
+      },
+      "scales": [
+        0.03,
+        0.6,
+        0.25,
+        45,
+        0.4,
+        0.015
+      ],
+      "lead_s": 0.14,
+      "reaction_delay_s": 0.03,
+      "horizon_s": 0.65,
+      "witness_disclosed_to_solvers": false,
+      "time_bounds": [
+        0.18,
+        0.4
+      ],
+      "budgets": {
+        "two_stage_flight": 700,
+        "two_stage_contact": 700,
+        "direct": 1400,
+        "wall_cap_per_stage_s": 60
+      },
+      "fairness": "Same scenario, target, six final scales, laws, time bounds and world; rollout slot counts are NOT equal compute time. Two-stage contact fits its intermediate state.",
+      "boundary": "Both controllers finish planning before either independent world execution. No per-shot simulator feedback. World unchanged; no net-clearance objective. Known-state ideal-racket test harness, not camera/arm control."
+    },
+    "solvers": {
+      "two_stage": {
+        "label": "Two-stage: launch search → contact search",
+        "status": "target_met",
+        "predicted_final_cost": 0.0000037122760913996676,
+        "predicted_final_errors": {
+          "position": 0.000050926177758421996,
+          "speed": -0.00009570461579677669,
+          "velocity_direction": 0.00003118258255638464,
+          "spin_rate": -0.010768622956351948,
+          "spin_direction": 0.00032374518609948387,
+          "arrival_time": 0.000004170485319643369
+        },
+        "planned_duration": 0.27985764192292195,
+        "requested": {
+          "position": [
+            -0.5179525792626181,
+            -0.043841762053978425,
+            0.9534277524370448
+          ],
+          "velocity": [
+            -4.513966146442531,
+            -0.2142713058700167,
+            -2.123722974532109
+          ],
+          "spin": [
+            19.460823369259945,
+            -17.907713461324562,
+            7.60558211976848
+          ],
+          "arrival_time": 0.2798534714376023
+        },
+        "actual_errors_at_requested_time": {
+          "position": 0.08797569000372472,
+          "speed": 0.16309746017748417,
+          "velocity_direction": 0.039334807161016415,
+          "spin_rate": 9.226566788090356,
+          "spin_direction": 0.20985607332895576,
+          "arrival_time": 0
+        },
+        "actual_cost_at_requested_time": 9.015624437244316,
+        "contact_count": 1,
+        "contact_time": 0.00001562499999999134,
+        "environment_contacts": [
+          {
+            "time": 0.36784375,
+            "object": "table",
+            "position": [
+              -0.9983891611049776,
+              -0.03563718512825566,
+              0.7799752376248115
+            ]
+          }
+        ],
+        "metadata": {
+          "timestep": 0.000015625,
+          "gravity": [
+            0,
+            0,
+            -9.81
+          ],
+          "aerodynamics": "shared provisional Aerodynamics; world-frame applied wrench",
+          "execution": "Only initial ball state assigned; MuJoCo generates impact and subsequent flight",
+          "racket": "ideal prescribed translating disk; parked until reaction delay; no arm feasibility"
+        },
+        "evaluations": 700,
+        "elapsed_s": 0.385152928000025,
+        "termination": "evaluation_budget",
+        "flight": {
+          "status": "target_met",
+          "evaluations": 281,
+          "elapsed_s": 0.36059091000061017,
+          "termination": "finished"
+        }
+      },
+      "direct": {
+        "label": "Direct: racket → final-target search",
+        "status": "target_met",
+        "predicted_final_cost": 1.0926073556312175e-11,
+        "predicted_final_errors": {
+          "position": 5.991574707046545e-8,
+          "speed": -4.356077178968576e-7,
+          "velocity_direction": 4.145926743227215e-8,
+          "spin_rate": -5.793692459121758e-7,
+          "spin_direction": 1.7813679535664187e-7,
+          "arrival_time": 3.730210040853166e-8
+        },
+        "planned_duration": 0.2798535087397027,
+        "requested": {
+          "position": [
+            -0.5179525792626181,
+            -0.043841762053978425,
+            0.9534277524370448
+          ],
+          "velocity": [
+            -4.513966146442531,
+            -0.2142713058700167,
+            -2.123722974532109
+          ],
+          "spin": [
+            19.460823369259945,
+            -17.907713461324562,
+            7.60558211976848
+          ],
+          "arrival_time": 0.2798534714376023
+        },
+        "actual_errors_at_requested_time": {
+          "position": 0.08802070833863093,
+          "speed": 0.16324849934108876,
+          "velocity_direction": 0.03934208917416903,
+          "spin_rate": 9.229697268225085,
+          "spin_direction": 0.20989181696046946,
+          "arrival_time": 0
+        },
+        "actual_cost_at_requested_time": 9.024696231450113,
+        "contact_count": 1,
+        "contact_time": 0.00001562499999999134,
+        "environment_contacts": [
+          {
+            "time": 0.36784375,
+            "object": "table",
+            "position": [
+              -0.9984520447662494,
+              -0.03560520114787709,
+              0.7799581231983485
+            ]
+          }
+        ],
+        "metadata": {
+          "timestep": 0.000015625,
+          "gravity": [
+            0,
+            0,
+            -9.81
+          ],
+          "aerodynamics": "shared provisional Aerodynamics; world-frame applied wrench",
+          "execution": "Only initial ball state assigned; MuJoCo generates impact and subsequent flight",
+          "racket": "ideal prescribed translating disk; parked until reaction delay; no arm feasibility"
+        },
+        "evaluations": 828,
+        "elapsed_s": 0.9150287730008131,
+        "termination": "finished"
+      }
+    }
+  },
+  "tuned": {
+    "shared": {
+      "seed": 7,
+      "mode": "reachable",
+      "initial": {
+        "position": [
+          0.3,
+          0.032524821317213404,
+          1.240749242087262
+        ],
+        "velocity": [
+          4.275685690245194,
+          -0.10991712400376326,
+          0.2500831424556127
+        ],
+        "spin": [
+          22.413206723775716,
+          -29.684081726065518,
+          19.273705102965977
+        ]
+      },
+      "incoming": {
+        "position": [
+          0.8759531284511873,
+          0.02047274058265125,
+          1.184680277550072
+        ],
+        "velocity": [
+          3.9616499899075976,
+          -0.061233397635516905,
+          -1.0353435624439047
+        ],
+        "spin": [
+          22.101608109371092,
+          -29.271400093771298,
+          19.00575327088135
+        ]
+      },
+      "requested": {
+        "position": [
+          -0.5179525792626181,
+          -0.043841762053978425,
+          0.9534277524370448
+        ],
+        "velocity": [
+          -4.513966146442531,
+          -0.2142713058700167,
+          -2.123722974532109
+        ],
+        "spin": [
+          19.460823369259945,
+          -17.907713461324562,
+          7.60558211976848
+        ],
+        "arrival_time": 0.2798534714376023
+      },
+      "scales": [
+        0.06,
+        1.2,
+        0.25,
+        45,
+        0.4,
+        0.03
+      ],
+      "lead_s": 0.14,
+      "reaction_delay_s": 0.03,
+      "horizon_s": 0.65,
+      "witness_disclosed_to_solvers": false,
+      "time_bounds": [
+        0.18,
+        0.4
+      ],
+      "budgets": {
+        "two_stage_flight": 700,
+        "two_stage_contact": 700,
+        "direct": 1400,
+        "wall_cap_per_stage_s": 60
+      },
+      "fairness": "Same scenario, target, six final scales, laws, time bounds and world; rollout slot counts are NOT equal compute time. Two-stage contact fits its intermediate state.",
+      "boundary": "Both controllers finish planning before either independent world execution. No per-shot simulator feedback. World unchanged; no net-clearance objective. Known-state ideal-racket test harness, not camera/arm control."
+    },
+    "solvers": {
+      "two_stage": {
+        "label": "Two-stage: launch search → contact search",
+        "status": "target_met",
+        "predicted_final_cost": 4.6611036017762807e-7,
+        "predicted_final_errors": {
+          "position": 0.00003124966320781115,
+          "speed": -0.00009293215178018954,
+          "velocity_direction": 0.000022361242938500888,
+          "spin_rate": -0.0021517880901669173,
+          "spin_direction": 0.00015903460020996242,
+          "arrival_time": 0.000004294237109070398
+        },
+        "planned_duration": 0.2798577656747114,
+        "requested": {
+          "position": [
+            -0.5179525792626181,
+            -0.043841762053978425,
+            0.9534277524370448
+          ],
+          "velocity": [
+            -4.513966146442531,
+            -0.2142713058700167,
+            -2.123722974532109
+          ],
+          "spin": [
+            19.460823369259945,
+            -17.907713461324562,
+            7.60558211976848
+          ],
+          "arrival_time": 0.2798534714376023
+        },
+        "actual_errors_at_requested_time": {
+          "position": 0.08799406459515023,
+          "speed": 0.16313357281324858,
+          "velocity_direction": 0.03934090385751334,
+          "spin_rate": 9.229145121119632,
+          "spin_direction": 0.2098938049189875,
+          "arrival_time": 0
+        },
+        "actual_cost_at_requested_time": 2.5114742827853536,
+        "contact_count": 1,
+        "contact_time": 0.00001562499999999134,
+        "environment_contacts": [
+          {
+            "time": 0.36784375,
+            "object": "table",
+            "position": [
+              -0.9984031830565542,
+              -0.03557927038735947,
+              0.7799655972947683
+            ]
+          }
+        ],
+        "metadata": {
+          "timestep": 0.000015625,
+          "gravity": [
+            0,
+            0,
+            -9.81
+          ],
+          "aerodynamics": "shared provisional Aerodynamics; world-frame applied wrench",
+          "execution": "Only initial ball state assigned; MuJoCo generates impact and subsequent flight",
+          "racket": "ideal prescribed translating disk; parked until reaction delay; no arm feasibility"
+        },
+        "evaluations": 700,
+        "elapsed_s": 0.4234510609967401,
+        "termination": "evaluation_budget",
+        "flight": {
+          "status": "target_met",
+          "evaluations": 269,
+          "elapsed_s": 0.41355020199989667,
+          "termination": "finished"
+        }
+      },
+      "direct": {
+        "label": "Direct: racket → final-target search",
+        "status": "target_met",
+        "predicted_final_cost": 5.345826152095858e-12,
+        "predicted_final_errors": {
+          "position": 6.260504227752982e-8,
+          "speed": -6.84415297769192e-7,
+          "velocity_direction": 7.565068117918091e-8,
+          "spin_rate": -0.0000015910415598341388,
+          "spin_direction": 1.50243594992357e-7,
+          "arrival_time": 5.768986027776535e-8
+        },
+        "planned_duration": 0.2798535291274626,
+        "requested": {
+          "position": [
+            -0.5179525792626181,
+            -0.043841762053978425,
+            0.9534277524370448
+          ],
+          "velocity": [
+            -4.513966146442531,
+            -0.2142713058700167,
+            -2.123722974532109
+          ],
+          "spin": [
+            19.460823369259945,
+            -17.907713461324562,
+            7.60558211976848
+          ],
+          "arrival_time": 0.2798534714376023
+        },
+        "actual_errors_at_requested_time": {
+          "position": 0.08802065126616221,
+          "speed": 0.16324822448874166,
+          "velocity_direction": 0.039342092254671286,
+          "spin_rate": 9.229696985242636,
+          "spin_direction": 0.2098918132027317,
+          "arrival_time": 0
+        },
+        "actual_cost_at_requested_time": 2.512801471558518,
+        "contact_count": 1,
+        "contact_time": 0.00001562499999999134,
+        "environment_contacts": [
+          {
+            "time": 0.36784375,
+            "object": "table",
+            "position": [
+              -0.9984519393169997,
+              -0.035605200556723886,
+              0.7799581729790797
+            ]
+          }
+        ],
+        "metadata": {
+          "timestep": 0.000015625,
+          "gravity": [
+            0,
+            0,
+            -9.81
+          ],
+          "aerodynamics": "shared provisional Aerodynamics; world-frame applied wrench",
+          "execution": "Only initial ball state assigned; MuJoCo generates impact and subsequent flight",
+          "racket": "ideal prescribed translating disk; parked until reaction delay; no arm feasibility"
+        },
+        "evaluations": 716,
+        "elapsed_s": 0.8863698550048866,
+        "termination": "finished"
+      }
+    }
+  },
+  "arbitrary": {
+    "shared": {
+      "seed": 8,
+      "mode": "arbitrary",
+      "initial": {
+        "position": [
+          0.3,
+          -0.044987208082554214,
+          1.2488549159004132
+        ],
+        "velocity": [
+          3.818710838485517,
+          0.11541957432801159,
+          0.534948255848108
+        ],
+        "spin": [
+          -6.534911607648361,
+          -3.7270876126320722,
+          -7.635065814638818
+        ]
+      },
+      "incoming": {
+        "position": [
+          0.8162822958906222,
+          -0.030296310721074735,
+          1.227657160050644
+        ],
+        "velocity": [
+          3.5624178369510267,
+          0.09424677583310387,
+          -0.8221186934570556
+        ],
+        "spin": [
+          -6.444060288276919,
+          -3.6752719420690187,
+          -7.5289196501006685
+        ]
+      },
+      "requested": {
+        "position": [
+          -0.814724182086098,
+          -0.2586478549153177,
+          0.9400008369928954
+        ],
+        "velocity": [
+          -6.261073772662341,
+          -0.6122709021913786,
+          -0.8026652905814431
+        ],
+        "spin": [
+          -27.725692268078518,
+          -87.86861814303862,
+          32.725026635548176
+        ],
+        "arrival_time": 0.2453476798236387
+      },
+      "scales": [
+        0.06,
+        1.2,
+        0.25,
+        45,
+        0.4,
+        0.03
+      ],
+      "lead_s": 0.14,
+      "reaction_delay_s": 0.03,
+      "horizon_s": 0.65,
+      "witness_disclosed_to_solvers": false,
+      "time_bounds": [
+        0.18,
+        0.4
+      ],
+      "budgets": {
+        "two_stage_flight": 700,
+        "two_stage_contact": 700,
+        "direct": 1400,
+        "wall_cap_per_stage_s": 60
+      },
+      "fairness": "Same scenario, target, six final scales, laws, time bounds and world; rollout slot counts are NOT equal compute time. Two-stage contact fits its intermediate state.",
+      "boundary": "Both controllers finish planning before either independent world execution. No per-shot simulator feedback. World unchanged; no net-clearance objective. Known-state ideal-racket test harness, not camera/arm control."
+    },
+    "solvers": {
+      "two_stage": {
+        "label": "Two-stage: launch search → contact search",
+        "status": "best_effort",
+        "predicted_final_cost": 6.751719676996196,
+        "predicted_final_errors": {
+          "position": 0.13252423829983592,
+          "speed": 0.21871326755015996,
+          "velocity_direction": 0.2846579608276146,
+          "spin_rate": -5.744862573334686,
+          "spin_direction": 0.28720796648717406,
+          "arrival_time": -0.003237642081565073
+        },
+        "planned_duration": 0.24211003774207362,
+        "requested": {
+          "position": [
+            -0.814724182086098,
+            -0.2586478549153177,
+            0.9400008369928954
+          ],
+          "velocity": [
+            -6.261073772662341,
+            -0.6122709021913786,
+            -0.8026652905814431
+          ],
+          "spin": [
+            -27.725692268078518,
+            -87.86861814303862,
+            32.725026635548176
+          ],
+          "arrival_time": 0.2453476798236387
+        },
+        "actual_errors_at_requested_time": {
+          "position": 0.16507837247098234,
+          "speed": -0.19736752114549372,
+          "velocity_direction": 0.510153143873308,
+          "spin_rate": -28.34012659043357,
+          "spin_direction": 0.43735130177660025,
+          "arrival_time": 0
+        },
+        "actual_cost_at_requested_time": 13.352936478684763,
+        "contact_count": 1,
+        "contact_time": 0.00001562499999999134,
+        "environment_contacts": [
+          {
+            "time": 0.23131249999999998,
+            "object": "table",
+            "position": [
+              -0.827677584501827,
+              -0.20130245003781233,
+              0.7799836209044287
+            ]
+          }
+        ],
+        "metadata": {
+          "timestep": 0.000015625,
+          "gravity": [
+            0,
+            0,
+            -9.81
+          ],
+          "aerodynamics": "shared provisional Aerodynamics; world-frame applied wrench",
+          "execution": "Only initial ball state assigned; MuJoCo generates impact and subsequent flight",
+          "racket": "ideal prescribed translating disk; parked until reaction delay; no arm feasibility"
+        },
+        "evaluations": 700,
+        "elapsed_s": 0.41433346000121674,
+        "termination": "evaluation_budget",
+        "flight": {
+          "status": "best_effort",
+          "evaluations": 304,
+          "elapsed_s": 0.7435233189971768,
+          "termination": "finished"
+        }
+      },
+      "direct": {
+        "label": "Direct: racket → final-target search",
+        "status": "best_effort",
+        "predicted_final_cost": 1.8597992851205098,
+        "predicted_final_errors": {
+          "position": 0.008414667529385345,
+          "speed": 0.16702007592859758,
+          "velocity_direction": 0.2571021703699552,
+          "spin_rate": -6.6704900546090755,
+          "spin_direction": 0.34059485012152363,
+          "arrival_time": -0.0038102318088727993
+        },
+        "planned_duration": 0.2415374480147659,
+        "requested": {
+          "position": [
+            -0.814724182086098,
+            -0.2586478549153177,
+            0.9400008369928954
+          ],
+          "velocity": [
+            -6.261073772662341,
+            -0.6122709021913786,
+            -0.8026652905814431
+          ],
+          "spin": [
+            -27.725692268078518,
+            -87.86861814303862,
+            32.725026635548176
+          ],
+          "arrival_time": 0.2453476798236387
+        },
+        "actual_errors_at_requested_time": {
+          "position": 0.18579163540254665,
+          "speed": 0.5542308702103478,
+          "velocity_direction": 0.29706017397486156,
+          "spin_rate": -72.59333422702784,
+          "spin_direction": 0.2879734375340311,
+          "arrival_time": 0
+        },
+        "actual_cost_at_requested_time": 14.334381678169096,
+        "contact_count": 1,
+        "contact_time": 0.00001562499999999134,
+        "environment_contacts": [
+          {
+            "time": 0.251921875,
+            "object": "table",
+            "position": [
+              -0.9494237900632192,
+              -0.3409261291510495,
+              0.7799634053594381
+            ]
+          }
+        ],
+        "metadata": {
+          "timestep": 0.000015625,
+          "gravity": [
+            0,
+            0,
+            -9.81
+          ],
+          "aerodynamics": "shared provisional Aerodynamics; world-frame applied wrench",
+          "execution": "Only initial ball state assigned; MuJoCo generates impact and subsequent flight",
+          "racket": "ideal prescribed translating disk; parked until reaction delay; no arm feasibility"
+        },
+        "evaluations": 802,
+        "elapsed_s": 1.1124160320032388,
+        "termination": "finished"
+      }
+    }
+  }
+}
