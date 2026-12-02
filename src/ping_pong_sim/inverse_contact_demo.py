@@ -197,11 +197,20 @@ class Server:
             def do_GET(self):
                 path=urlsplit(self.path)
                 if path.path=='/clip':
-                    camera=parse_qs(path.query).get('camera',['oblique'])[0]
+                    query=parse_qs(path.query)
+                    camera=query.get('camera',['oblique'])[0]
                     if camera not in ('oblique','side','top'):return self.send({'error':'invalid camera'},status=400)
-                    outer.case['camera']=camera
-                    if camera not in outer.cache:outer.cache[camera]=outer.renderer.bundle(outer.case)
-                    return self.send(outer.cache[camera])
+                    solver=query.get('solver',[None])[0]
+                    with outer.lock:
+                        case=outer.case
+                        if solver is not None:
+                            if case_selector is None:return self.send({'error':'solver comparison is not enabled'},status=400)
+                            try:case=case_selector(case,solver)
+                            except ValueError as exc:return self.send({'error':str(exc)},status=400)
+                        case['camera']=camera
+                        key=(camera,solver or case['report'].get('flight',{}).get('gradient_mode'))
+                        if key not in outer.cache:outer.cache[key]=outer.renderer.bundle(case)
+                        return self.send(outer.cache[key])
                 if self.path=='/':return self.send(html.encode(),'text/html')
                 with outer.lock:
                     if self.path.startswith('/frame'):
@@ -249,7 +258,7 @@ class Server:
                                 factor=float(v)
                                 if factor not in (1.,1.5,2.): raise ValueError('invalid scale')
                                 outer.case['scale']=factor
-                        if self.path=='/new' or d.get('action') in ('rescale','solver'):outer.cache.clear()
+                        if self.path=='/new' or d.get('action')=='rescale':outer.cache.clear()
                         return self.send(outer.public())
                 except (ValueError,TypeError,OverflowError) as exc:
                     return self.send({'error':str(exc)},status=400)

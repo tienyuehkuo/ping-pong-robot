@@ -14,11 +14,13 @@ PYTHONPATH=src python -m ping_pong_sim.interception_demo --compare-solvers --por
 ```
 
 The familiar incoming-ball demo scene, camera presets, full paths, pause,
-scrub, replay, slow motion and error-scale controls are retained. Select
-**Finite difference** or **Backpropagation** to view the two solutions. Switching
-keeps the current playback time and camera; when paused, this compares the same
-instant. Both independently executed cases are retained, not re-solved on toggle.
-New shot and Re-solve same shot compute both methods and preserve the selection.
+scrub, replay, slow motion and error-scale controls are retained. **Both full
+interactions are visible simultaneously, side by side:** finite difference on
+the left and backpropagation on the right. One clock, scrubber, pause/replay,
+playback rate and camera control operate both views together. Full trajectories
+remain visible while paused. The report-focus selector only chooses the detailed
+report; it never hides or replaces a video. Each view uses its own independently
+executed native MuJoCo clip. New shot and Re-solve same shot compute both methods.
 
 ## What is compared
 
@@ -51,7 +53,7 @@ PYTHONPATH=src python -m pytest -q tests/test_interception_comparison.py tests/t
 NODE_PATH=/app/node_modules CHROMIUM_PATH=/path/to/chrome node tools/validation/verify_interception_comparison.cjs http://127.0.0.1:8770
 ```
 
-Verified on 2026-12-02: focused numerical/integration suites **47 passed, 2 native-only tests skipped**. Separate native Chromium acceptance passed with 121 buffered frames, 46 distinct frame advances in 1.8 seconds, actual racket contact for both methods, same-time paused switching, camera changes, reweighting, replay and new random targets, with no page errors. Both selected-solver screenshots were visually inspected.
+Verified on 2026-12-02: focused and adjacent numerical/integration suites **46 passed, 2 native-only tests skipped**. Separate native Chromium acceptance verified two simultaneously visible native views, 121 frames per clip, 46 distinct frame advances in 1.8 seconds, matching frame indices/times, independent clips and actual racket contact for both methods. Shared scrubbing, replay and camera changes passed; changing report focus preserved both paused videos. No page errors occurred. The full-page side-by-side screenshot was visually inspected. These checks cover the default paired case, not every possible generated shot.
 
 Native rendering needs a working graphics backend. Local verification uses
 GLFW under Xvfb; Docker selects CPU OSMesa. Docker image build/run requires a
