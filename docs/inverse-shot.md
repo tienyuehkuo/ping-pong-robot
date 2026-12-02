@@ -81,7 +81,9 @@ MuJoCo replay/render preparation time.
    supplies a gravity-only analytical velocity guess. Spin goals/alternating
    transverse spin provide initial spin guesses. A prior candidate may be added
    as a warm start; it is recomputed at the new launch position.
-3. Refine each guess with SciPy SLSQP and finite-difference derivatives. Decision
+3. Refine each guess with SciPy SLSQP and finite-difference derivatives by default.
+   Optional `SearchConfig(gradient_mode="backprop")` supplies discrete reverse-mode
+   gradients; see [algorithm, limitations and benchmark](backprop-solver.md). Decision
    variables are normalized separately from objective errors. Launch speed and
    spin magnitude limits are explicit optimizer inequalities; component boxes
    alone would not bound their Euclidean magnitudes.
