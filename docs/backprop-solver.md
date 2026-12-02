@@ -173,3 +173,95 @@ with line-search failures, not successful target convergence.
 
 Focused verification after adding passive traces: 56 tests passed. The earlier
 428-test full-suite result predates this tracing-only change.
+
+## Expanded convergence-study protocol
+
+The twelve-case comparison is preliminary. The expanded study entry point is
+`python -m ping_pong_sim.experiments.convergence_study --per-seed 200 --output reports/convergence-1000`.
+It generates **1000 distinct targets**: 400 placement, 400 full-state, 100
+conflicting and 100 edge cases, split evenly across seeds 20261203 through
+20261207. Each case gets exactly one paired run; repetitions are not counted
+as new cases. Case generation uses an independent SeedSequence([seed,index]).
+
+The source velocity magnitude is 2–15 m/s normally, spin magnitude 5–400 rad/s,
+flight duration 0.08–0.75 s, arbitrary yaw and varied elevations and launch
+positions. Five edge regimes contribute 20 targets each: zero spin, axial
+spin, 800 rad/s transverse spin (capped lift), 19 m/s launch speed and
+0.08 m/s initial speed. Source states respect the solver bounds and generate
+feasible targets under the predictor. Conflicting targets instead request
+30 m/s arrival speed. This is stratified synthetic coverage, not a measured
+physical deployment distribution or external validation dataset.
+
+Both solvers use identical initial guesses (asserted), one start, 80 major
+iterations, 2000 objective evaluations and a cooperative 2 s ceiling. Order
+alternates. A 50-case pilot and explicit runs of all five edge regimes precede
+the expanded run. Solver exceptions are retained as failures and cause a
+nonzero study exit rather than silently disappearing. Time, evaluation and
+iteration limits and line-search failures are counted separately. No old
+benchmark timing statistics should be pooled with this new protocol.
+
+Before running, relative-loss thresholds were fixed at 1e-2, 1e-4 and 1e-6
+of the initial retained loss. The protocol is saved to protocol.json before
+measurements begin. Reference targets and final independent numerical replay
+use dt=0.25 ms. Normalization uses initial retained fine-replay loss, or the
+first coarse loss if no initial candidate passes verification. Loss is still
+the sum of squared scaled goal errors, not a physical accuracy measure.
+
+Raw event traces are checkpointed in traces.jsonl.gz and compact per-case
+metrics in metrics.jsonl. progress.json counts completed pairs. summary.json
+contains category-specific 10th/50th/90th-percentile convergence arrays versus
+iterations, objective calls and time. Stopped solutions are held constant in
+these arrays; unsuccessful cases are not dropped. Bands show case variation,
+not confidence intervals, and do not imply that stopped solvers keep computing.
+
+After collection, run `python -m ping_pong_sim.experiments.convergence_study_report --input reports/convergence-1000`
+for cumulative threshold-attainment plots. Unreached thresholds and exceptions
+stay in each denominator. Conflicting targets remain a separate stratum.
+Timing includes trace overhead; this single-host experiment is not a timing
+confidence study. Aggregate image output is ensemble-convergence.png, and
+threshold-attainment.png shows fractions reaching each reduction by budget.
+
+## Expanded study results (1000 distinct targets / 2000 solves)
+
+The expanded run completed all pairs with zero solver exceptions.
+[Curated results and source/raw-trace hashes](reports/backprop-convergence-1000.json)
+retain category-specific counts, thresholds and termination details.
+
+Among 900 feasible targets, independent finer numerical replay accepted
+889 old-solver solutions and 900 backprop solutions. Neither solver met any
+of the 100 conflicting targets. Relative loss reduction of 1e-2 was reached
+by 796/900 old vs 894/900 new; 1e-4 by 532/900 vs 871/900; 1e-6 by
+76/900 vs 841/900. Relative-loss convergence and target acceptance are
+different criteria: an already-accurate seed can meet target tolerances
+without achieving a large relative reduction.
+
+| Category | n | Old median iterations | New median iterations | Old median evaluations | New median evaluations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Placement | 400 | 51.5 | 7 | 825 | 16 |
+| Full state | 400 | 10.5 | 11 | 113 | 33 |
+| Edge | 100 | 11 | 10 | 118.5 | 32 |
+| Conflicting | 100 | 31 | 31 | 308.5 | 81 |
+
+The old solver hit time budgets in 107 feasible cases and iteration limits
+in 112 feasible cases; backprop had neither type of limit on feasible cases.
+Those stop conditions do not automatically mean target tolerances were missed.
+On conflicting cases, 61 line-search failures occurred with each solver,
+and iteration limits occurred in 5 old vs 1 new. Final losses on conflicting
+cases were not uniformly better with backprop: 5 new wins, 18 old wins and
+77 within 1%, using a descriptive 1% final-loss difference criterion.
+On feasible cases the new loss was over 1% lower in 899/900; the old loss was
+lower in one full-state case. This is not a claim of universal dominance.
+
+The ensemble plot shows median and 10th–90th percentile bands over cases,
+with stopped results held constant. The attainment plot keeps unreached
+thresholds in the denominator. Iteration threshold crossings are derived
+from actual SLSQP callbacks, not the previous iteration counter recorded
+during objective evaluations. The derived metrics were recomputed from
+unchanged raw traces to enforce this convention; original raw run records
+are preserved, and time/evaluation threshold crossings are unchanged.
+
+Verification after this reporting change: **61 focused tests passed**, covering
+generator/accounting, gradients and inverse-solver behavior. The earlier full-suite
+result predates the experiment-only additions. All results remain limited
+to the provisional aerodynamic predictor, one start and this synthetic
+sampling protocol, not physical validation or other aerodynamic backends.
