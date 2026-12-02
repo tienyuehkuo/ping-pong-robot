@@ -117,8 +117,11 @@ class SearchConfig:
     min_net_clearance: float = 0.0
     # Max normalized objective change permitted under finer replay.
     replay_error_limit: float = 0.05
+    gradient_mode: str = "finite_difference"  # opt-in discrete reverse-mode: backprop
 
     def __post_init__(self):
+        if self.gradient_mode not in ("finite_difference", "backprop"):
+            raise ValueError("gradient_mode must be finite_difference or backprop")
         lo, hi = self.time_bounds
         if not (math.isfinite(lo) and math.isfinite(hi) and 0 < lo < hi):
             raise ValueError("time_bounds require 0 < lower < upper, finite")
@@ -158,6 +161,7 @@ class SearchResult:
     rejected_replays: int
     message: str
     optimizer_reports: tuple[str, ...] = ()
+    gradient_evaluations: int = 0
 
 
 def _angle(vector, target):
@@ -354,6 +358,7 @@ def search_relative_flight(
     config: SearchConfig = SearchConfig(),
     aerodynamics: Any | None = Aerodynamics(),
     warm_start: ShotCandidate | None = None,
+    trace: list[dict] | None = None,
 ) -> SearchResult:
     """Pure-flight inverse search parameterized by relative displacement Δp.
 
@@ -381,6 +386,7 @@ def search_relative_flight(
         aerodynamics=canon_aero,
         table=None,
         warm_start=canon_warm,
+        trace=trace,
     )
     return _map_result(result, frame=frame, origin=np.zeros(3), target=target)
 
@@ -389,7 +395,8 @@ def search_shot(launch_position, target: ShotTarget, *,
                 config: SearchConfig = SearchConfig(),
                 aerodynamics: Any | None = Aerodynamics(),
                 table: TableGeometry | None = None,
-                warm_start: ShotCandidate | None = None) -> SearchResult:
+                warm_start: ShotCandidate | None = None,
+                trace: list[dict] | None = None) -> SearchResult:
     """World-frame wrapper around pure-flight search (or opt-in legacy geometry).
 
     Pure flight is the default (table=None): shifts target.position by
@@ -416,6 +423,7 @@ def search_shot(launch_position, target: ShotTarget, *,
             config=config,
             aerodynamics=aerodynamics,
             warm_start=warm_start,
+            trace=trace,
         )
         return _map_result(result, frame=FlightFrame(0.0), origin=position, target=target)
     return _search_core(
@@ -425,6 +433,7 @@ def search_shot(launch_position, target: ShotTarget, *,
         aerodynamics=aerodynamics,
         table=table,
         warm_start=warm_start,
+        trace=trace,
     )
 
 
@@ -432,7 +441,8 @@ def _search_core(launch_position, target: ShotTarget, *,
                  config: SearchConfig = SearchConfig(),
                  aerodynamics: Any | None = Aerodynamics(),
                  table: TableGeometry | None = None,
-                 warm_start: ShotCandidate | None = None) -> SearchResult:
+                 warm_start: ShotCandidate | None = None,
+                 trace: list[dict] | None = None) -> SearchResult:
     """Multi-start SLSQP over launch velocity/spin and elapsed arrival time.
 
     Pure flight is the default (table=None): no collision detection or filtering.
@@ -445,6 +455,9 @@ def _search_core(launch_position, target: ShotTarget, *,
     real-time deadline. Finer replay and geometry checks happen within each
     evaluation and can overrun the wall budget by one evaluation.
     """
+    if config.gradient_mode == "backprop":
+        from .flight_gradients import flight_loss_gradient, validate_backend
+        validate_backend(aerodynamics)
     position = _vector(launch_position)
     started = time.monotonic()
     cfg = config
@@ -455,10 +468,28 @@ def _search_core(launch_position, target: ShotTarget, *,
     bounds = [(-1., 1.)] * 6 + [(0., 1.)]
     best = None
     evaluations = completed = rejected = unsupported = 0
+    gradient_evaluations = 0
     termination = "finished"
     optimizer_reports = []
     cache_x = None
     cache_value = None
+    trace_costs = {} if trace is not None else None
+    iteration = 0
+
+    def record_trace(event, x, cost):
+        if trace is not None:
+            trace.append(dict(event=event, elapsed_ms=1000*(time.monotonic()-started),
+                evaluations=evaluations, gradient_evaluations=gradient_evaluations,
+                iteration=iteration, start=completed, cost=cost,
+                best_cost=best.cost if best is not None else None,
+                best_errors=dict(best.errors) if best is not None else None,
+                x=np.asarray(x).tolist()))
+
+    def iteration_callback(x):
+        nonlocal iteration
+        iteration += 1
+        # Never run a new rollout from instrumentation: SLSQP already evaluated x.
+        record_trace("iteration", x, trace_costs.get(tuple(x)))
 
     def decode(x):
         values = np.asarray(x) * scales + offset
@@ -468,6 +499,24 @@ def _search_core(launch_position, target: ShotTarget, *,
         launch, duration = decode(x)
         return np.array([1 - np.dot(launch.velocity, launch.velocity) / cfg.max_speed**2,
                          1 - np.dot(launch.spin, launch.spin) / cfg.max_spin**2])
+
+    def inequality_jacobian(x):
+        jac = np.zeros((2, 7))
+        jac[0, :3] = -2 * np.asarray(x)[:3]
+        jac[1, 3:6] = -2 * np.asarray(x)[3:6]
+        return jac
+
+    def objective_jacobian(x):
+        nonlocal gradient_evaluations
+        if time.monotonic() - started >= cfg.wall_time_s:
+            raise _BudgetExpired("time_budget")
+        launch, duration = decode(x)
+        _, gradient = flight_loss_gradient(launch, duration, target,
+                                           aerodynamics=aerodynamics, dt=cfg.dt)
+        gradient_evaluations += 1
+        if not np.isfinite(gradient).all():
+            raise FloatingPointError("Nonfinite backprop gradient")
+        return gradient * scales
 
     def direction_valid(state):
         return ((target.velocity_direction is None or
@@ -549,6 +598,9 @@ def _search_core(launch_position, target: ShotTarget, *,
             cost = 1e30
         cache_x = np.array(x, copy=True)
         cache_value = cost
+        if trace is not None:
+            trace_costs[tuple(x)] = cost
+            record_trace("evaluation", x, cost)
         return cost
 
     def _project_bounds(velocity, spin):
@@ -626,8 +678,15 @@ def _search_core(launch_position, target: ShotTarget, *,
             seed = spec if kind == "warm" else _build_seed(*spec)
             x0 = np.clip((seed - offset) / scales, [-1.] * 6 + [0.], [1.] * 7)
             objective(x0)
+            constraints = {"type": "ineq", "fun": inequalities}
+            gradient_options = {}
+            if trace is not None:
+                gradient_options["callback"] = iteration_callback
+            if cfg.gradient_mode == "backprop":
+                constraints["jac"] = inequality_jacobian
+                gradient_options["jac"] = objective_jacobian
             result = minimize(objective, x0, method="SLSQP", bounds=bounds,
-                              constraints=[{"type": "ineq", "fun": inequalities}],
+                              **gradient_options, constraints=[constraints],
                               options={"maxiter": cfg.max_iterations, "ftol": 1e-9,
                                        "eps": 1e-5})
             optimizer_reports.append(
@@ -647,4 +706,4 @@ def _search_core(launch_position, target: ShotTarget, *,
         status = "target_met" if met else "best_effort"
         message = "Verified under the configured free-flight model, not physical or arm feasibility."
     return SearchResult(status, best, termination, evaluations, elapsed, completed,
-                        rejected, message, tuple(optimizer_reports))
+                        rejected, message, tuple(optimizer_reports), gradient_evaluations)

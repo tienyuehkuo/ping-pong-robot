@@ -6,6 +6,26 @@ Imagine a virtual table with a robot on each side. Each holds a racket and has o
 
 This is **not a scripted animation**. A successful return must come from camera observations, predictions, and commands to a physically limited arm. The long-term motivation is to make the controller useful on a real robot; no physical robot is available for this project.
 
+## Incoming-ball solver comparison (full interaction)
+
+    docker compose -f compose.interception-comparison.yaml up --build
+
+Open http://localhost:8770. Uses the existing interception scene and controls:
+**incoming ball → moving racket collision → outgoing flight**, independently
+stepped in MuJoCo for each solver. Both full interactions play **side by side**
+on the same incoming shot and target, with a shared clock, camera and controls.
+Both finite-difference and backpropagation branches use the **same frozen calibrated
+contact model**; only the inverse-flight gradient method differs.
+See [comparison instructions and verification limits](docs/interception-comparison.md).
+
+## Saved pure-flight benchmark playback
+
+    docker compose -f compose.solver-flight.yaml up --build
+
+Open http://localhost:8770. Includes all 1,000 saved case pairs, synchronized
+playback, and separate predicted-flight and independent MuJoCo modes.
+See [local Docker demo instructions and verification limits](docs/solver-flight-demo.md).
+
 ## Calibrated contact comparison
 
 Run the baseline and calibrated controllers side by side:

@@ -1,0 +1,244 @@
+{
+  "seeds": [
+    20261203,
+    20261204,
+    20261205,
+    20261206,
+    20261207
+  ],
+  "per_seed": 200,
+  "planned_pairs": 1000,
+  "config": {
+    "time_bounds": [
+      0.05,
+      0.85
+    ],
+    "max_speed": 20.0,
+    "max_spin": 1000.0,
+    "starts": 1,
+    "max_iterations": 80,
+    "max_evaluations": 2000,
+    "wall_time_s": 2.0,
+    "dt": 0.004,
+    "verify_dt": 0.001,
+    "min_direction_speed": 0.01,
+    "min_direction_spin": 0.01,
+    "min_net_clearance": 0.0,
+    "replay_error_limit": 0.05,
+    "gradient_mode": "finite_difference"
+  },
+  "python": "3.13.5",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "thresholds": [
+    "0.01",
+    "0.0001",
+    "1e-06"
+  ],
+  "interpretation": "Relative loss thresholds fixed before the expanded study. Timing includes passive tracing; percentile bands are across targets, not confidence intervals.",
+  "completed_pairs": 1000,
+  "errors": 0,
+  "groups": {
+    "placement/finite_difference": {
+      "n": 400,
+      "errors": 0,
+      "target_met": 400,
+      "time_budget": 92,
+      "evaluation_budget": 0,
+      "iteration_limit": 110,
+      "linesearch_failure": 0,
+      "median_ms": 1178.973230504198,
+      "median_iterations": 51.5,
+      "median_evaluations": 825.0,
+      "median_relative_final_loss": 9.651282280337552e-05,
+      "threshold_hits": {
+        "0.01": 349,
+        "0.0001": 204,
+        "1e-06": 26
+      }
+    },
+    "placement/backprop": {
+      "n": 400,
+      "errors": 0,
+      "target_met": 400,
+      "time_budget": 0,
+      "evaluation_budget": 0,
+      "iteration_limit": 0,
+      "linesearch_failure": 0,
+      "median_ms": 87.19402749557048,
+      "median_iterations": 7.0,
+      "median_evaluations": 16.0,
+      "median_relative_final_loss": 4.339544001471943e-11,
+      "threshold_hits": {
+        "0.01": 400,
+        "0.0001": 395,
+        "1e-06": 384
+      }
+    },
+    "full_state/finite_difference": {
+      "n": 400,
+      "errors": 0,
+      "target_met": 389,
+      "time_budget": 14,
+      "evaluation_budget": 0,
+      "iteration_limit": 2,
+      "linesearch_failure": 0,
+      "median_ms": 334.9141075013904,
+      "median_iterations": 10.5,
+      "median_evaluations": 113.0,
+      "median_relative_final_loss": 2.2574183994974568e-05,
+      "threshold_hits": {
+        "0.01": 360,
+        "0.0001": 267,
+        "1e-06": 19
+      }
+    },
+    "full_state/backprop": {
+      "n": 400,
+      "errors": 0,
+      "target_met": 400,
+      "time_budget": 0,
+      "evaluation_budget": 0,
+      "iteration_limit": 0,
+      "linesearch_failure": 0,
+      "median_ms": 166.7177295021247,
+      "median_iterations": 11.0,
+      "median_evaluations": 33.0,
+      "median_relative_final_loss": 2.6106079638999233e-11,
+      "threshold_hits": {
+        "0.01": 394,
+        "0.0001": 383,
+        "1e-06": 368
+      }
+    },
+    "conflicting/finite_difference": {
+      "n": 100,
+      "errors": 0,
+      "target_met": 0,
+      "time_budget": 0,
+      "evaluation_budget": 0,
+      "iteration_limit": 5,
+      "linesearch_failure": 61,
+      "median_ms": 311.498416995164,
+      "median_iterations": 31.0,
+      "median_evaluations": 308.5,
+      "median_relative_final_loss": 0.5493572582605242,
+      "threshold_hits": {
+        "0.01": 0,
+        "0.0001": 0,
+        "1e-06": 0
+      }
+    },
+    "conflicting/backprop": {
+      "n": 100,
+      "errors": 0,
+      "target_met": 0,
+      "time_budget": 0,
+      "evaluation_budget": 0,
+      "iteration_limit": 1,
+      "linesearch_failure": 61,
+      "median_ms": 178.2101909921039,
+      "median_iterations": 31.0,
+      "median_evaluations": 81.0,
+      "median_relative_final_loss": 0.6152220930529284,
+      "threshold_hits": {
+        "0.01": 0,
+        "0.0001": 0,
+        "1e-06": 0
+      }
+    },
+    "edge/finite_difference": {
+      "n": 100,
+      "errors": 0,
+      "target_met": 100,
+      "time_budget": 1,
+      "evaluation_budget": 0,
+      "iteration_limit": 0,
+      "linesearch_failure": 0,
+      "median_ms": 391.23487450706307,
+      "median_iterations": 11.0,
+      "median_evaluations": 118.5,
+      "median_relative_final_loss": 6.886952581308258e-06,
+      "threshold_hits": {
+        "0.01": 87,
+        "0.0001": 61,
+        "1e-06": 31
+      }
+    },
+    "edge/backprop": {
+      "n": 100,
+      "errors": 0,
+      "target_met": 100,
+      "time_budget": 0,
+      "evaluation_budget": 0,
+      "iteration_limit": 0,
+      "linesearch_failure": 0,
+      "median_ms": 194.6588065038668,
+      "median_iterations": 10.0,
+      "median_evaluations": 32.0,
+      "median_relative_final_loss": 1.4046798211904424e-11,
+      "threshold_hits": {
+        "0.01": 100,
+        "0.0001": 93,
+        "1e-06": 89
+      }
+    }
+  },
+  "attainment": {
+    "finite_difference": {
+      "n": 900,
+      "target_met": 889,
+      "threshold_hits": {
+        "0.01": 796,
+        "0.0001": 532,
+        "1e-06": 76
+      }
+    },
+    "backprop": {
+      "n": 900,
+      "target_met": 900,
+      "threshold_hits": {
+        "0.01": 894,
+        "0.0001": 871,
+        "1e-06": 841
+      }
+    }
+  },
+  "paired_final_loss": {
+    "placement": {
+      "n": 400,
+      "new_lower_loss_by_over_1percent": 400,
+      "old_lower_loss_by_over_1percent": 0,
+      "within_1percent": 0
+    },
+    "full_state": {
+      "n": 400,
+      "new_lower_loss_by_over_1percent": 399,
+      "old_lower_loss_by_over_1percent": 1,
+      "within_1percent": 0
+    },
+    "edge": {
+      "n": 100,
+      "new_lower_loss_by_over_1percent": 100,
+      "old_lower_loss_by_over_1percent": 0,
+      "within_1percent": 0
+    },
+    "conflicting": {
+      "n": 100,
+      "new_lower_loss_by_over_1percent": 5,
+      "old_lower_loss_by_over_1percent": 18,
+      "within_1percent": 77
+    }
+  },
+  "raw_trace_sha256": "0a710fffd570b8507c598397499dad2beb08825a6a3c5a285dff06c9d71dca2e",
+  "measurement_source_sha256": {
+    "src/ping_pong_sim/inverse_shot.py": "1902c52116f7be742507f06325bf1bd496716eb57dbf04a310032ef38c574d2c",
+    "src/ping_pong_sim/flight_gradients.py": "35add84686dad2deb893c8b3a7dcaba1448f086829359790ba11c12400757891",
+    "src/ping_pong_sim/experiments/convergence_study.py": "4cdb2715439fb1b4ab2c8a321d1c802eeece780427012c1543c493b167a83174"
+  },
+  "analysis_source_sha256": {
+    "src/ping_pong_sim/experiments/convergence_study.py": "f6c91a1af67e9bcef663b145d83e50f35ae1bda633f1314de2a05d70f5000594",
+    "src/ping_pong_sim/experiments/convergence_study_report.py": "d92d8edcbf84f3ea56363d3a00da6f3622c885a974497833349a35fa17eb2a26"
+  },
+  "iteration_crossing_convention": "First observed SLSQP callback meeting threshold; null when hit during evaluations but no completed callback. Recomputed derived metrics from preserved raw traces; time/evaluation crossings unchanged."
+}

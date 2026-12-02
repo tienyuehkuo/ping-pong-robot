@@ -183,7 +183,7 @@ class Renderer:
     def close(self): self.render.close()
 
 class Server:
-    def __init__(self,host='127.0.0.1',port=8765,seed=7, *, case_factory=make_case, renderer_factory=Renderer, html=HTML):
+    def __init__(self,host='127.0.0.1',port=8765,seed=7, *, case_factory=make_case, renderer_factory=Renderer, html=HTML, case_selector=None):
         self.renderer_factory=renderer_factory
         self.lock=threading.RLock();self.case=case_factory(seed);self.renderer=None;self.cache={}
         outer=self
@@ -197,11 +197,20 @@ class Server:
             def do_GET(self):
                 path=urlsplit(self.path)
                 if path.path=='/clip':
-                    camera=parse_qs(path.query).get('camera',['oblique'])[0]
+                    query=parse_qs(path.query)
+                    camera=query.get('camera',['oblique'])[0]
                     if camera not in ('oblique','side','top'):return self.send({'error':'invalid camera'},status=400)
-                    outer.case['camera']=camera
-                    if camera not in outer.cache:outer.cache[camera]=outer.renderer.bundle(outer.case)
-                    return self.send(outer.cache[camera])
+                    solver=query.get('solver',[None])[0]
+                    with outer.lock:
+                        case=outer.case
+                        if solver is not None:
+                            if case_selector is None:return self.send({'error':'solver comparison is not enabled'},status=400)
+                            try:case=case_selector(case,solver)
+                            except ValueError as exc:return self.send({'error':str(exc)},status=400)
+                        case['camera']=camera
+                        key=(camera,solver or case['report'].get('flight',{}).get('gradient_mode'))
+                        if key not in outer.cache:outer.cache[key]=outer.renderer.bundle(case)
+                        return self.send(outer.cache[key])
                 if self.path=='/':return self.send(html.encode(),'text/html')
                 with outer.lock:
                     if self.path.startswith('/frame'):
@@ -220,7 +229,10 @@ class Server:
                 try:
                     with outer.lock:
                         if self.path=='/new':
+                            selected=outer.case['report'].get('flight',{}).get('gradient_mode')
                             outer.case=case_factory(int(outer.case['seed'])+1,d.get('mode','reachable'),d.get('scales',(.6,.25,45,.4)))
+                            if case_selector is not None and selected:
+                                outer.case=case_selector(outer.case,selected)
                         elif self.path=='/control':
                             a=d.get('action');v=d.get('value')
                             if a=='toggle':outer.case['paused']=not outer.case['paused']
@@ -228,7 +240,12 @@ class Server:
                                 old=outer.case
                                 updated=case_factory(old['seed'],old['mode'],scales=v)
                                 updated.update(t=old['t'],paused=old['paused'],camera=old['camera'],scale=old['scale'])
+                                if case_selector is not None:
+                                    updated=case_selector(updated,old['report']['flight']['gradient_mode'])
                                 outer.case=updated
+                            elif a=='solver':
+                                if case_selector is None:raise ValueError('solver comparison is not enabled')
+                                outer.case=case_selector(outer.case,v)
                             elif a=='restart':outer.case['t']=float(outer.case['interaction']['times'][0])
                             elif a=='scrub':
                                 value=float(v)

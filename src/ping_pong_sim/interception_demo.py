@@ -11,6 +11,7 @@ from .inverse_shot import (ShotTarget, PositionGoal, ScalarGoal, DirectionGoal,
 from .surface_contact import ContactLaw, SurfaceContact, predict_contact
 from .contact_search import ContactSearchConfig, search_contact
 from .inverse_contact import solve_contact
+from .calibrated_contact import CalibratedContactLaw
 from .interception_dynamics import execute, TABLE_XML
 from .inverse_contact_demo import Renderer as ContactRenderer, Server
 
@@ -35,7 +36,9 @@ def serial(value):
 
 def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
               lead=.14, reaction_delay=.03, scenario=None, minimum_follow=0.,
-              flight_wall_s=4., contact_wall_s=1.):
+              flight_wall_s=4., contact_wall_s=1., gradient_mode="finite_difference", contact_law=None):
+    if gradient_mode not in ('finite_difference', 'backprop'):
+        raise ValueError('invalid gradient mode')
     if mode not in ('reachable','arbitrary'):raise ValueError('mode must be reachable or arbitrary')
     if len(scales)!=4 or any(not math.isfinite(float(s)) or s<=0 for s in scales):
         raise ValueError('four positive finite error scales required')
@@ -47,12 +50,12 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
     initial=BallState([.3,rng.uniform(-.13,.13),rng.uniform(1.16,1.25)],
                       [rng.uniform(3.5,4.5),rng.uniform(-.2,.2),rng.uniform(.1,.6)],rng.uniform(-30,30,3))
     intercept=predict_states(initial,[lead])[0]
-    law=ContactLaw(.8,.3)
+    law=ContactLaw(.8,.3) if contact_law is None else contact_law
     duration=float(rng.uniform(.24,.29))
     if mode=='reachable':
         n=np.array([-1.,rng.uniform(-.04,.04),rng.uniform(.16,.24)]);n/=np.linalg.norm(n)
         witness=predict_contact(intercept.velocity,intercept.spin,
-                 SurfaceContact(normal=n,velocity=[rng.uniform(-1.4,-.8),0,.15]),law)
+                 SurfaceContact(normal=n,velocity=[rng.uniform(-1.4,-.8),0,.15]),ContactLaw(.8,.3))
         target_state=predict_states(BallState(intercept.position,witness.velocity,witness.spin),[duration])[0]
         if target_state.position[0]>=0:
             raise RuntimeError('reachable generator did not cross to opposite side')
@@ -65,7 +68,7 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
     target=state_target(target_state,duration,scales)
     # No witness state is supplied as a seed; both inverse stages must solve.
     flight=search_shot(intercept.position,target,config=SearchConfig(
-        starts=2,max_evaluations=budget,wall_time_s=flight_wall_s,max_iterations=70,
+        starts=2,max_evaluations=budget,wall_time_s=flight_wall_s,max_iterations=70,gradient_mode=gradient_mode,
         time_bounds=(.05,1.) if scenario is not None else (.18,.4),dt=.004,verify_dt=.001))
     desired=flight.candidate
     report=dict(seed=int(seed),mode=mode,initial=serial(dict(position=initial.position,velocity=initial.velocity,spin=initial.spin)),
@@ -73,8 +76,9 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
             lead_s=lead,reaction_delay_s=reaction_delay,available_motion_s=lead-reaction_delay)),
         requested=serial(dict(position=target_state.position,velocity=target_state.velocity,spin=target_state.spin,
             arrival_time=duration,speed=np.linalg.norm(target_state.velocity),velocity_direction=target_state.velocity/np.linalg.norm(target_state.velocity))),
-        flight=dict(status=flight.status,termination=flight.termination,evaluations=flight.evaluations,elapsed_s=flight.elapsed_s),
+        flight=dict(status=flight.status,termination=flight.termination,evaluations=flight.evaluations,elapsed_s=flight.elapsed_s,gradient_mode=gradient_mode,gradient_evaluations=flight.gradient_evaluations),
         witness_disclosed_to_solver=False,
+        contact_model=dict(type='calibrated' if isinstance(law,CalibratedContactLaw) else 'baseline',law=vars(law)),
         model='omniscient initial state; ideal scheduled racket; shared provisional aerodynamics; independent MuJoCo dynamics')
     if desired is None:
         # Still show unhit incoming flight. No fake replacement collision solution.
@@ -85,14 +89,15 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
         report['flight'].update(cost=desired.cost,errors=desired.errors,launch_velocity=desired.launch.velocity.tolist(),
                                 launch_spin=desired.launch.spin.tolist(),duration=desired.duration)
         contact_target=replace(state_target(desired.launch,desired.duration,scales),position=None,arrival_time=None)
-        exact=solve_contact(intercept.velocity,intercept.spin,desired.launch.velocity,desired.launch.spin,law)
+        exact=(solve_contact(intercept.velocity,intercept.spin,desired.launch.velocity,desired.launch.spin,law)
+               if isinstance(law,ContactLaw) else None)
         contact_result=search_contact(intercept.velocity,intercept.spin,contact_target,law,
             config=ContactSearchConfig(max_evaluations=700,wall_time_s=contact_wall_s,starts=5),seed=int(seed))
         cand=contact_result.candidate
         surface=cand.surface if cand else SurfaceContact(normal=[-1,0,0],velocity=[0,0,0])
         contact_position=intercept.position if cand else np.array([0.,0.,-5.])
         follow=max(duration,desired.duration)+.18
-        report['contact_solver']=dict(status=contact_result.status,exact_status=exact.status,exact_reason=exact.reason,
+        report['contact_solver']=dict(status=contact_result.status,exact_status=exact.status if exact else 'not_applicable',exact_reason=exact.reason if exact else 'baseline analytical inverse is not valid for calibrated partial slip',
                 termination=contact_result.termination,method=contact_result.method,evaluations=contact_result.evaluations,
                 elapsed_s=contact_result.elapsed_s,cost=None if cand is None else cand.cost,
                 errors=None if cand is None else cand.errors)
@@ -143,6 +148,34 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
                 t=-lead,paused=False,camera='oblique',scale=1.)
 
 
+def select_solver(case, mode):
+    """Switch buffered, independently executed cases; never re-solve on toggle."""
+    if mode not in ('finite_difference', 'backprop'):
+        raise ValueError('invalid solver')
+    pair = case['_solver_cases']
+    selected = pair[mode]
+    for key in ('t', 'paused', 'camera', 'scale'):
+        selected[key] = case[key]
+    return selected
+
+
+def make_pair(seed=7, mode='reachable', scales=(.6,.25,45.,.4), **kwargs):
+    """Identical incoming state, requested target, budgets, physics and horizon."""
+    if kwargs.get('contact_law') is None:
+        frozen=json.loads(files('ping_pong_sim').joinpath('data/calibrated-contact.json').read_text())
+        kwargs['contact_law']=CalibratedContactLaw(**frozen['law'])
+    kwargs['minimum_follow'] = max(.8, kwargs.get('minimum_follow', 0.))
+    pair = {solver: make_case(seed, mode, scales, gradient_mode=solver, **kwargs)
+            for solver in ('finite_difference', 'backprop')}
+    assert pair['finite_difference']['report']['initial'] == pair['backprop']['report']['initial']
+    assert pair['finite_difference']['report']['requested'] == pair['backprop']['report']['requested']
+    reports = {solver: dict(case['report']) for solver, case in pair.items()}
+    for case in pair.values():
+        case['_solver_cases'] = pair
+        case['report']['comparison'] = reports
+    return pair['finite_difference']
+
+
 class Renderer(ContactRenderer):
     frame_count=121
     def __init__(self):
@@ -169,12 +202,15 @@ def main():
     parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--port',type=int,default=8766)
     parser.add_argument('--seed',type=int,default=7);parser.add_argument('--headless',action='store_true')
     parser.add_argument('--mode',choices=['reachable','arbitrary'],default='reachable')
+    parser.add_argument('--compare-solvers',action='store_true',help='Solve and execute both gradient methods on the same incoming shot')
     args=parser.parse_args()
     if args.headless:
-        print(json.dumps(make_case(args.seed,args.mode)['report'],indent=2,allow_nan=False));return
+        factory = make_pair if args.compare_solvers else make_case
+        print(json.dumps(factory(args.seed,args.mode)['report'],indent=2,allow_nan=False));return
     html=files('ping_pong_sim.data').joinpath('interception.html').read_text()
     def factory(seed,mode=args.mode,scales=(.6,.25,45.,.4)):
-        return make_case(seed,mode,scales)
-    Server(args.host,args.port,args.seed,case_factory=factory,renderer_factory=Renderer,html=html).serve()
+        return (make_pair if args.compare_solvers else make_case)(seed,mode,scales)
+    Server(args.host,args.port,args.seed,case_factory=factory,renderer_factory=Renderer,html=html,
+           case_selector=select_solver if args.compare_solvers else None).serve()
 
 if __name__=='__main__':main()

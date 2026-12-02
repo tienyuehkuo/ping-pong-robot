@@ -1,0 +1,25 @@
+FROM python:3.13-slim
+
+# Native MuJoCo rendering on CPU; no GPU or host display required.
+RUN apt-get update && apt-get install -y --no-install-recommends libosmesa6 libgl1 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY pyproject.toml ./
+COPY src ./src
+RUN pip wheel --no-deps --wheel-dir /wheels . \
+    && pip install --no-cache-dir /wheels/*.whl 'pytest>=8,<9'
+COPY tests/test_solver_flight_replay.py tests/test_solver_flight_demo.py tests/test_interception.py tests/test_interception_comparison.py ./tests/
+COPY tests/fixtures/saved-flight-candidates.json ./tests/fixtures/
+ENV MUJOCO_GL=osmesa \
+    LIBGL_ALWAYS_SOFTWARE=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8080
+# Run outside the source tree: exercise the installed wheel and bundled data.
+RUN cd /tmp && TEST_NATIVE_RENDER=1 python -m pytest -q --override-ini=pythonpath= /app/tests/test_solver_flight_replay.py /app/tests/test_solver_flight_demo.py /app/tests/test_interception.py /app/tests/test_interception_comparison.py
+RUN useradd --create-home --uid 10001 demo
+USER demo
+WORKDIR /home/demo
+EXPOSE 8080
+ENTRYPOINT ["python", "-m", "ping_pong_sim.solver_flight_demo"]
+CMD ["--host", "0.0.0.0", "--port", "8080", "--index", "1"]

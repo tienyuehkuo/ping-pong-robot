@@ -22,7 +22,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-"ping_pong_sim.data" = ["*.json", "*.html"]
+"ping_pong_sim.data" = ["*.json", "*.html", "*.jsonl.gz"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

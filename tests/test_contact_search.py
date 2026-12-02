@@ -26,6 +26,26 @@ def test_analytical_fast_path():
     assert r.candidate.cost < 1e-15
 
 
+def test_calibrated_search_replays_partial_slip_and_bypasses_baseline_inverse(monkeypatch):
+    import ping_pong_sim.contact_search as module
+    from ping_pong_sim.calibrated_contact import CalibratedContactLaw, predict_calibrated_contact
+    def forbidden(*args, **kwargs):
+        raise AssertionError("baseline inverse must not certify calibrated candidates")
+    monkeypatch.setattr(module, "solve_contact", forbidden)
+    law=CalibratedContactLaw(.8584,.8,.2564)
+    v=np.array([2.,1.,-5.]);w=np.array([20.,-100.,30.])
+    out=predict_calibrated_contact(v,w,SurfaceContact(velocity=[1,0,2]),law)
+    result=search_contact(v,w,target_for(out.velocity,out.spin),law,
+        config=ContactSearchConfig(max_evaluations=400,wall_time_s=3))
+    assert result.method == "numerical"
+    assert result.candidate is not None
+    c=result.candidate
+    checked=predict_calibrated_contact(v,w,c.surface,law)
+    np.testing.assert_allclose(c.replay.velocity,checked.velocity)
+    np.testing.assert_allclose(c.replay.spin,checked.spin)
+    assert c.cost == pytest.approx(score_contact(checked.velocity,checked.spin,target_for(out.velocity,out.spin))[0])
+
+
 def test_scales_are_not_success_thresholds():
     law=ContactLaw(.8,.3)
     r=search_contact([0,0,-5],[0]*3,target_for([0,0,4],[0]*3,tol=False),law)
@@ -139,7 +159,7 @@ def test_optimizer_velocity_coordinates_are_local(monkeypatch):
     target=target_for(goal_v,[80.,20.,130.])
     frame=impulse_frame(goal_v-v,v)
     seen=[]
-    original=module.predict_contact
+    original=module.predict_controller_contact
     def record(v,w,surface,*args):
         seen.append(surface)
         return original(v,w,surface,*args)
@@ -151,7 +171,7 @@ def test_optimizer_velocity_coordinates_are_local(monkeypatch):
         np.testing.assert_allclose(seen[-1].point_velocity,frame@(20.*local_u),atol=1e-12)
         np.testing.assert_allclose(frame.T@seen[-1].normal,
             [math.cos(.2)*math.cos(.4),math.cos(.2)*math.sin(.4),math.sin(.2)],atol=1e-12)
-    monkeypatch.setattr(module,'predict_contact',record)
+    monkeypatch.setattr(module,'predict_controller_contact',record)
     monkeypatch.setattr(module,'minimize',probe)
     search_contact(v,w,target,ContactLaw(.8,.3),
         config=ContactSearchConfig(max_evaluations=100,wall_time_s=5,starts=3))
