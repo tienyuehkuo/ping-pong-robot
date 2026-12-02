@@ -25,7 +25,7 @@ function showReport(r){
  if(r.flight?.gradient_mode)$('solver').value=r.flight.gradient_mode;
  $('report').textContent=JSON.stringify(r,null,2);renderComparison(r);
  const sim=r.simulation;
- $('summary').textContent=(r.comparison?'Both solvers shown simultaneously · same incoming ball, target, camera and clock. ':'')+'Report focus: '+r.flight.gradient_mode+' · Actual target position error: '+(100*sim.target_errors_at_requested_time.position).toFixed(1)+' cm';
+ $('summary').textContent=(r.comparison?'Both solvers shown simultaneously · same incoming ball, target, camera and clock. ':'')+'Contact model: '+(r.contact_model?.type||'baseline')+' (shared) · Report focus: '+r.flight.gradient_mode+' · Actual target position error: '+(100*sim.target_errors_at_requested_time.position).toFixed(1)+' cm';
 }
 async function decodedClip(mode,paired){
  const clip=await api('/clip?camera='+encodeURIComponent($('camera').value)+(paired?'&solver='+mode:''));

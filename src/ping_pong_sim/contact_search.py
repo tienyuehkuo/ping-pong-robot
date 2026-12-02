@@ -9,8 +9,9 @@ import time
 import numpy as np
 from scipy.optimize import minimize
 
-from .surface_contact import BallProperties, ContactLaw, SurfaceContact, ContactResult, predict_contact, _vector
+from .surface_contact import BallProperties, ContactLaw, SurfaceContact, ContactResult, _vector
 from .inverse_contact import solve_contact, impulse_frame
+from .calibrated_contact import CalibratedContactLaw, predict_controller_contact
 from .inverse_shot import ShotTarget, score_state
 from .forward_flight import BallState
 
@@ -98,7 +99,7 @@ def search_contact(velocity,spin,target,law,ball=BallProperties(),*,
     """
     started=time.monotonic()
     _validate_target(target)
-    if not isinstance(config,ContactSearchConfig) or not isinstance(law,ContactLaw) or not isinstance(ball,BallProperties):
+    if not isinstance(config,ContactSearchConfig) or not isinstance(law,(ContactLaw,CalibratedContactLaw)) or not isinstance(ball,BallProperties):
         raise ValueError('Invalid contact search configuration or law')
     if isinstance(seed,bool) or not isinstance(seed,int) or not 0 <= seed <= 2147483647:
         raise ValueError('seed must be an integer in [0,2147483647]')
@@ -133,7 +134,7 @@ def search_contact(velocity,spin,target,law,ball=BallProperties(),*,
         desired.append(np.zeros(3) if magnitude is not None and magnitude.value==0 else
                        magnitude.value*direction.value if magnitude is not None and direction is not None else None)
     exact=None
-    if all(x is not None for x in desired):
+    if isinstance(law,ContactLaw) and all(x is not None for x in desired):
         try:
             exact=solve_contact(v,w,*desired,law,ball)
         except ValueError:
@@ -177,7 +178,7 @@ def search_contact(velocity,spin,target,law,ball=BallProperties(),*,
         surface=decode(x)
         count+=1
         try:
-            replay=predict_contact(v,w,surface,law,ball)
+            replay=predict_controller_contact(v,w,surface,law,ball)
             cost,_,_=score_contact(replay.velocity,replay.spin,target)
             possible=candidate(surface,replay)
         except (ValueError,FloatingPointError,OverflowError):
@@ -225,7 +226,7 @@ def search_contact(velocity,spin,target,law,ball=BallProperties(),*,
     if best is not None:
         count+=1
         try:
-            best=candidate(best.surface,predict_contact(v,w,best.surface,law,ball))
+            best=candidate(best.surface,predict_controller_contact(v,w,best.surface,law,ball))
         except (ValueError,FloatingPointError,OverflowError):
             best=None
             termination='verification_failed'
