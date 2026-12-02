@@ -4,9 +4,20 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from ping_pong_sim.experiments.solver_flight_replay import load_pair
+from ping_pong_sim.experiments.solver_flight_replay import load_pair, DEFAULT_TRACE
 
 FIXTURE = Path(__file__).parent/'fixtures'/'saved-flight-candidates.json'
+
+
+def test_bundled_dataset_has_all_original_case_pairs():
+    with gzip.open(DEFAULT_TRACE,'rt') as stream:
+        rows=[json.loads(line) for line in stream]
+    assert len(rows)==2000
+    keys={(r['seed'],r['index'],r['mode']) for r in rows}
+    assert keys=={(s,i,m) for s in range(20261203,20261208)
+                 for i in range(200) for m in ('finite_difference','backprop')}
+    for index in (0,199):
+        assert len(load_pair(DEFAULT_TRACE,20261207,index))==2
 
 
 def saved_trace(tmp_path, rows=None):

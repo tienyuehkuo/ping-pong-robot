@@ -1,5 +1,26 @@
 # Saved flight-solver comparison
 
+## Docker on your computer
+
+Extract the supplied source archive, open a terminal in its ping-pong-robot folder, and run:
+
+    docker compose -f compose.solver-flight.yaml up --build
+
+Open http://localhost:8770. Startup and new-case preparation can take tens of seconds. Docker Desktop must be running on macOS/Windows; Linux needs Docker Engine with the Compose plugin. No Python, X server or GPU setup is required on the host. Stop with Ctrl-C; remove the container with:
+
+    docker compose -f compose.solver-flight.yaml down
+
+Without Compose:
+
+    docker build -f Dockerfile.solver-flight -t ping-pong-solver-flight .
+    docker run --rm --init -p 127.0.0.1:8770:8080 ping-pong-solver-flight
+
+The image builds and installs a wheel, bundles all 2,000 saved candidates, runs reconstruction and native-render smoke tests against the installed wheel, and serves as a non-root user with CPU-only OSMesa rendering. No benchmark rerun or external data mount is needed. The container starts at case 1 (an airborne placement example). All 1,000 case pairs remain selectable.
+
+**Verification limit:** Docker is not installed in the authoring environment, so the image build and container runtime have not been executed here. Reconstruction, dataset coverage and native GLFW/Xvfb rendering are tested locally; this is not a claim of Docker/OSMesa verification.
+
+## Direct Python launch
+
 Run from the existing checkout:
 
     DISPLAY=:99 MUJOCO_GL=glfw PYTHONPATH=src PORT=8770 .venv/bin/python -m ping_pong_sim.solver_flight_demo --host 127.0.0.1
@@ -8,7 +29,11 @@ A working native graphics backend is required. On this host, GLFW on a local Xvf
 
     Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp
 
-The default trace is the locally preserved, ignored reports/convergence-1000/traces.jsonl.gz. Use --trace to select its location; the installed package does not embed the 34 MB raw benchmark. Runtime HTML is packaged in ping_pong_sim.data. Docker execution remains untested.
+The default dataset is the bundled ping_pong_sim.data/solver-flight-candidates.jsonl.gz (about 355 KiB). It contains the exact retained incumbent and original metrics for each solver/case, not the full convergence histories. The 34 MB raw benchmark remains preserved locally under reports/convergence-1000/traces.jsonl.gz and can be supplied with --trace. Runtime HTML and compact data are included in the installed wheel.
+
+To regenerate the compact dataset without rerunning search:
+
+    PYTHONPATH=src .venv/bin/python -m ping_pong_sim.experiments.solver_flight_replay --trace reports/convergence-1000/traces.jsonl.gz --export src/ping_pong_sim/data/solver-flight-candidates.jsonl.gz
 
 ## Controls and scope
 

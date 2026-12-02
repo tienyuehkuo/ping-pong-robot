@@ -5,12 +5,29 @@ Run with ``python -m ping_pong_sim.experiments.solver_flight_replay``.
 from __future__ import annotations
 import argparse, gzip, json
 from pathlib import Path
+from importlib.resources import files
 import numpy as np
 from ..forward_flight import BallState, predict_states
 from ..inverse_shot import FlightFrame, score_state
 from ..experiments.convergence_study import CONFIG, make_case
 
-DEFAULT_TRACE = Path('reports/convergence-1000/traces.jsonl.gz')
+DEFAULT_TRACE = Path(str(files('ping_pong_sim.data').joinpath('solver-flight-candidates.jsonl.gz')))
+
+
+def export_candidates(source, destination):
+    """Keep only exact incumbents and recorded metrics, never rerun search."""
+    count = 0
+    with gzip.open(source, 'rt') as stream, gzip.open(destination, 'wt') as output:
+        for line in stream:
+            row = json.loads(line)
+            events = [e for e in row['trace'] if e['event']=='evaluation' and e['best_cost'] is not None]
+            best = min(events, key=lambda e:e['best_cost'])
+            compact = {k:row[k] for k in ('seed','index','mode','status','termination',
+                       'elapsed_ms','evaluations','final_cost')}
+            compact['trace'] = [best]
+            output.write(json.dumps(compact, separators=(',',':'))+'\n')
+            count += 1
+    return count
 
 
 def load_pair(path: Path, seed: int, index: int):
@@ -57,9 +74,13 @@ def load_pair(path: Path, seed: int, index: int):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--trace', type=Path, default=DEFAULT_TRACE)
+    p.add_argument('--export', type=Path, help='Export compact incumbents from --trace')
     p.add_argument('--seed', type=int, default=20261203)
     p.add_argument('--index', type=int, default=0)
     args = p.parse_args()
+    if args.export is not None:
+        print(json.dumps(dict(records=export_candidates(args.trace, args.export))))
+        return
     pair = load_pair(args.trace, args.seed, args.index)
     print(json.dumps(pair, indent=2))
 
