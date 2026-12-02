@@ -6,7 +6,17 @@ Imagine a virtual table with a robot on each side. Each holds a racket and has o
 
 This is **not a scripted animation**. A successful return must come from camera observations, predictions, and commands to a physically limited arm. The long-term motivation is to make the controller useful on a real robot; no physical robot is available for this project.
 
-## Finite differences vs backpropagation playback
+## Incoming-ball solver comparison (full interaction)
+
+    docker compose -f compose.interception-comparison.yaml up --build
+
+Open http://localhost:8770. Uses the existing interception scene and controls:
+**incoming ball → moving racket collision → outgoing flight**, independently
+stepped in MuJoCo for each solver. Toggle finite difference/backprop on the same
+incoming shot and target; paused playback keeps the same clock and camera.
+See [comparison instructions and verification limits](docs/interception-comparison.md).
+
+## Saved pure-flight benchmark playback
 
     docker compose -f compose.solver-flight.yaml up --build
 
