@@ -14,7 +14,7 @@ world contacts in reports.
 
 ## Visual simulation comparisons
 
-For solver comparisons, preserve the existing incoming-ball interception demo: incoming ball → moving-racket collision → outgoing flight. A saved outgoing-flight viewer is a separate benchmark tool, not a substitute. Compare both methods on the same incoming state and target, retaining camera and paused replay time when switching.
+For solver comparisons, preserve the existing incoming-ball interception demo: incoming ball → moving-racket collision → outgoing flight. A saved outgoing-flight viewer is a separate benchmark tool, not a substitute. Compare both methods on the same incoming state and target in two simultaneously visible native views with shared clock, camera, pause/scrub/replay and playback speed. A solver toggle or side-by-side numeric cards alone is not a side-by-side playback comparison; adding the full interaction must preserve simultaneous playback.
 
 Joseph expects contact-comparison demos to use actual MuJoCo-rendered environments,
 not a schematic browser canvas presented as an equivalent experience. Show full

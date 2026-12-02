@@ -12,8 +12,8 @@ This is **not a scripted animation**. A successful return must come from camera 
 
 Open http://localhost:8770. Uses the existing interception scene and controls:
 **incoming ball → moving racket collision → outgoing flight**, independently
-stepped in MuJoCo for each solver. Toggle finite difference/backprop on the same
-incoming shot and target; paused playback keeps the same clock and camera.
+stepped in MuJoCo for each solver. Both full interactions play **side by side**
+on the same incoming shot and target, with a shared clock, camera and controls.
 See [comparison instructions and verification limits](docs/interception-comparison.md).
 
 ## Saved pure-flight benchmark playback

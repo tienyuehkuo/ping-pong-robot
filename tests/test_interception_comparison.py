@@ -55,3 +55,42 @@ def test_toggle_retains_cached_solution_and_playback_settings(pair, monkeypatch)
 def test_invalid_gradient_rejected():
     with pytest.raises(ValueError):
         make_case(gradient_mode='invalid')
+
+
+def test_clip_query_routes_and_caches_both_solvers_without_switching_focus():
+    import threading
+    from urllib.request import urlopen
+    from urllib.error import HTTPError
+    from ping_pong_sim.inverse_contact_demo import Server
+    calls=[]
+    def factory(seed):
+        pair={}
+        for mode in ('finite_difference','backprop'):
+            pair[mode]=dict(t=0.,paused=True,camera='oblique',scale=1.,
+                           report={'flight':{'gradient_mode':mode}})
+        for case in pair.values():case['_solver_cases']=pair
+        return pair['finite_difference']
+    class FakeRenderer:
+        def bundle(self,case):
+            mode=case['report']['flight']['gradient_mode']
+            calls.append((mode,case['camera']))
+            return {'times':[0.,1.], 'frames':[mode,case['camera']]}
+    server=Server('127.0.0.1',0,case_factory=factory,case_selector=select_solver)
+    server.renderer=FakeRenderer()
+    thread=threading.Thread(target=server.http.serve_forever)
+    thread.start()
+    base='http://127.0.0.1:'+str(server.http.server_address[1])
+    def get(path):
+        with urlopen(base+path) as response:return json.load(response)
+    try:
+        for mode in ('finite_difference','backprop'):
+            clip=get('/clip?solver='+mode+'&camera=side')
+            assert clip['frames']==[mode,'side']
+            assert get('/clip?solver='+mode+'&camera=side')==clip
+        assert len(calls)==2
+        assert get('/state')['report']['flight']['gradient_mode']=='finite_difference'
+        with pytest.raises(HTTPError) as error:get('/clip?solver=invalid')
+        assert error.value.code==400
+        assert get('/state')['report']['flight']['gradient_mode']=='finite_difference'
+    finally:
+        server.http.shutdown();thread.join();server.http.server_close()
