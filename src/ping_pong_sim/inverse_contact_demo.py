@@ -183,7 +183,7 @@ class Renderer:
     def close(self): self.render.close()
 
 class Server:
-    def __init__(self,host='127.0.0.1',port=8765,seed=7, *, case_factory=make_case, renderer_factory=Renderer, html=HTML):
+    def __init__(self,host='127.0.0.1',port=8765,seed=7, *, case_factory=make_case, renderer_factory=Renderer, html=HTML, case_selector=None):
         self.renderer_factory=renderer_factory
         self.lock=threading.RLock();self.case=case_factory(seed);self.renderer=None;self.cache={}
         outer=self
@@ -220,7 +220,10 @@ class Server:
                 try:
                     with outer.lock:
                         if self.path=='/new':
+                            selected=outer.case['report'].get('flight',{}).get('gradient_mode')
                             outer.case=case_factory(int(outer.case['seed'])+1,d.get('mode','reachable'),d.get('scales',(.6,.25,45,.4)))
+                            if case_selector is not None and selected:
+                                outer.case=case_selector(outer.case,selected)
                         elif self.path=='/control':
                             a=d.get('action');v=d.get('value')
                             if a=='toggle':outer.case['paused']=not outer.case['paused']
@@ -228,7 +231,12 @@ class Server:
                                 old=outer.case
                                 updated=case_factory(old['seed'],old['mode'],scales=v)
                                 updated.update(t=old['t'],paused=old['paused'],camera=old['camera'],scale=old['scale'])
+                                if case_selector is not None:
+                                    updated=case_selector(updated,old['report']['flight']['gradient_mode'])
                                 outer.case=updated
+                            elif a=='solver':
+                                if case_selector is None:raise ValueError('solver comparison is not enabled')
+                                outer.case=case_selector(outer.case,v)
                             elif a=='restart':outer.case['t']=float(outer.case['interaction']['times'][0])
                             elif a=='scrub':
                                 value=float(v)
@@ -241,7 +249,7 @@ class Server:
                                 factor=float(v)
                                 if factor not in (1.,1.5,2.): raise ValueError('invalid scale')
                                 outer.case['scale']=factor
-                        if self.path=='/new' or d.get('action')=='rescale':outer.cache.clear()
+                        if self.path=='/new' or d.get('action') in ('rescale','solver'):outer.cache.clear()
                         return self.send(outer.public())
                 except (ValueError,TypeError,OverflowError) as exc:
                     return self.send({'error':str(exc)},status=400)
