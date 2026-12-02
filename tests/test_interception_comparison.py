@@ -16,6 +16,11 @@ def test_identical_inputs_and_shared_clock(pair):
     assert a['report']['initial'] == b['report']['initial']
     assert a['report']['requested'] == b['report']['requested']
     assert a['report']['interception'] == b['report']['interception']
+    assert a['report']['contact_model'] == b['report']['contact_model']
+    assert a['report']['contact_model']['type'] == 'calibrated'
+    from importlib.resources import files
+    frozen=json.loads(files('ping_pong_sim').joinpath('data/calibrated-contact.json').read_text())
+    assert a['report']['contact_model']['law'] == frozen['law']
     np.testing.assert_allclose(a['interaction']['times'], b['interaction']['times'])
     assert set(pair['report']['comparison']) == {'finite_difference', 'backprop'}
     json.dumps(pair['report'], allow_nan=False)

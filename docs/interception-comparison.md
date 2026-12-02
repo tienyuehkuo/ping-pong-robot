@@ -27,7 +27,15 @@ executed native MuJoCo clip. New shot and Re-solve same shot compute both method
 Both use exactly the same incoming position/velocity/spin, requested target,
 interception time, reaction-delay assumption, flight-search limits, contact-solver
 configuration and world physics. Only inverse-flight SearchConfig.gradient_mode
-changes. This is the existing interception scenario family, **not playback of
+changes. Both branches now load the same frozen `data/calibrated-contact.json`
+partial-slip contact law (restitution, friction, slip removal). The contact search
+uses that law for every objective and final replay; the baseline-only analytical
+inverse shortcut is disabled for it. The world collision model is unchanged and
+there is no per-shot refitting. The existing target generator is unchanged: its
+analytical witness uses the original baseline law, so 'reachable' is not a
+guarantee of reachability under the calibrated law. Single-solver legacy mode
+retains its baseline default; `--compare-solvers` uses calibration for both.
+This is the existing interception scenario family, **not playback of
 the 1,000 saved pure-flight benchmark cases**. Flight search remains offline;
 reported planning time is not real-time controller latency.
 
@@ -49,11 +57,11 @@ alignment that conceals timing errors. Camera is identical across methods.
 ## Verification
 
 ```sh
-PYTHONPATH=src python -m pytest -q tests/test_interception_comparison.py tests/test_interception.py
+PYTHONPATH=src python -m pytest -q tests/test_interception_comparison.py tests/test_interception.py tests/test_contact_search.py tests/test_calibrated_contact.py
 NODE_PATH=/app/node_modules CHROMIUM_PATH=/path/to/chrome node tools/validation/verify_interception_comparison.cjs http://127.0.0.1:8770
 ```
 
-Verified on 2026-12-02: focused and adjacent numerical/integration suites **46 passed, 2 native-only tests skipped**. Separate native Chromium acceptance verified two simultaneously visible native views, 121 frames per clip, 46 distinct frame advances in 1.8 seconds, matching frame indices/times, independent clips and actual racket contact for both methods. Shared scrubbing, replay and camera changes passed; changing report focus preserved both paused videos. No page errors occurred. The full-page side-by-side screenshot was visually inspected. These checks cover the default paired case, not every possible generated shot.
+Verified on 2026-12-02: calibrated contact/search and interception numerical/integration suites **49 passed, 1 native-only test skipped**. Separate native Chromium acceptance verified that both reports identify the same calibrated law, the UI labels it calibrated, and two simultaneously visible native views run with 121 frames per clip, 46 distinct frame advances in 1.8 seconds, matching frame indices/times, independent clips and actual racket contact for both methods. Shared scrubbing, replay and camera changes passed; changing report focus preserved both paused videos. No page errors occurred. The full-page side-by-side screenshot was visually inspected. These checks cover the default paired case, not every possible generated shot.
 
 Native rendering needs a working graphics backend. Local verification uses
 GLFW under Xvfb; Docker selects CPU OSMesa. Docker image build/run requires a

@@ -14,6 +14,8 @@ Open http://localhost:8770. Uses the existing interception scene and controls:
 **incoming ball → moving racket collision → outgoing flight**, independently
 stepped in MuJoCo for each solver. Both full interactions play **side by side**
 on the same incoming shot and target, with a shared clock, camera and controls.
+Both finite-difference and backpropagation branches use the **same frozen calibrated
+contact model**; only the inverse-flight gradient method differs.
 See [comparison instructions and verification limits](docs/interception-comparison.md).
 
 ## Saved pure-flight benchmark playback

@@ -11,6 +11,7 @@ from .inverse_shot import (ShotTarget, PositionGoal, ScalarGoal, DirectionGoal,
 from .surface_contact import ContactLaw, SurfaceContact, predict_contact
 from .contact_search import ContactSearchConfig, search_contact
 from .inverse_contact import solve_contact
+from .calibrated_contact import CalibratedContactLaw
 from .interception_dynamics import execute, TABLE_XML
 from .inverse_contact_demo import Renderer as ContactRenderer, Server
 
@@ -35,7 +36,7 @@ def serial(value):
 
 def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
               lead=.14, reaction_delay=.03, scenario=None, minimum_follow=0.,
-              flight_wall_s=4., contact_wall_s=1., gradient_mode="finite_difference"):
+              flight_wall_s=4., contact_wall_s=1., gradient_mode="finite_difference", contact_law=None):
     if gradient_mode not in ('finite_difference', 'backprop'):
         raise ValueError('invalid gradient mode')
     if mode not in ('reachable','arbitrary'):raise ValueError('mode must be reachable or arbitrary')
@@ -49,12 +50,12 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
     initial=BallState([.3,rng.uniform(-.13,.13),rng.uniform(1.16,1.25)],
                       [rng.uniform(3.5,4.5),rng.uniform(-.2,.2),rng.uniform(.1,.6)],rng.uniform(-30,30,3))
     intercept=predict_states(initial,[lead])[0]
-    law=ContactLaw(.8,.3)
+    law=ContactLaw(.8,.3) if contact_law is None else contact_law
     duration=float(rng.uniform(.24,.29))
     if mode=='reachable':
         n=np.array([-1.,rng.uniform(-.04,.04),rng.uniform(.16,.24)]);n/=np.linalg.norm(n)
         witness=predict_contact(intercept.velocity,intercept.spin,
-                 SurfaceContact(normal=n,velocity=[rng.uniform(-1.4,-.8),0,.15]),law)
+                 SurfaceContact(normal=n,velocity=[rng.uniform(-1.4,-.8),0,.15]),ContactLaw(.8,.3))
         target_state=predict_states(BallState(intercept.position,witness.velocity,witness.spin),[duration])[0]
         if target_state.position[0]>=0:
             raise RuntimeError('reachable generator did not cross to opposite side')
@@ -77,6 +78,7 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
             arrival_time=duration,speed=np.linalg.norm(target_state.velocity),velocity_direction=target_state.velocity/np.linalg.norm(target_state.velocity))),
         flight=dict(status=flight.status,termination=flight.termination,evaluations=flight.evaluations,elapsed_s=flight.elapsed_s,gradient_mode=gradient_mode,gradient_evaluations=flight.gradient_evaluations),
         witness_disclosed_to_solver=False,
+        contact_model=dict(type='calibrated' if isinstance(law,CalibratedContactLaw) else 'baseline',law=vars(law)),
         model='omniscient initial state; ideal scheduled racket; shared provisional aerodynamics; independent MuJoCo dynamics')
     if desired is None:
         # Still show unhit incoming flight. No fake replacement collision solution.
@@ -87,14 +89,15 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
         report['flight'].update(cost=desired.cost,errors=desired.errors,launch_velocity=desired.launch.velocity.tolist(),
                                 launch_spin=desired.launch.spin.tolist(),duration=desired.duration)
         contact_target=replace(state_target(desired.launch,desired.duration,scales),position=None,arrival_time=None)
-        exact=solve_contact(intercept.velocity,intercept.spin,desired.launch.velocity,desired.launch.spin,law)
+        exact=(solve_contact(intercept.velocity,intercept.spin,desired.launch.velocity,desired.launch.spin,law)
+               if isinstance(law,ContactLaw) else None)
         contact_result=search_contact(intercept.velocity,intercept.spin,contact_target,law,
             config=ContactSearchConfig(max_evaluations=700,wall_time_s=contact_wall_s,starts=5),seed=int(seed))
         cand=contact_result.candidate
         surface=cand.surface if cand else SurfaceContact(normal=[-1,0,0],velocity=[0,0,0])
         contact_position=intercept.position if cand else np.array([0.,0.,-5.])
         follow=max(duration,desired.duration)+.18
-        report['contact_solver']=dict(status=contact_result.status,exact_status=exact.status,exact_reason=exact.reason,
+        report['contact_solver']=dict(status=contact_result.status,exact_status=exact.status if exact else 'not_applicable',exact_reason=exact.reason if exact else 'baseline analytical inverse is not valid for calibrated partial slip',
                 termination=contact_result.termination,method=contact_result.method,evaluations=contact_result.evaluations,
                 elapsed_s=contact_result.elapsed_s,cost=None if cand is None else cand.cost,
                 errors=None if cand is None else cand.errors)
@@ -158,6 +161,9 @@ def select_solver(case, mode):
 
 def make_pair(seed=7, mode='reachable', scales=(.6,.25,45.,.4), **kwargs):
     """Identical incoming state, requested target, budgets, physics and horizon."""
+    if kwargs.get('contact_law') is None:
+        frozen=json.loads(files('ping_pong_sim').joinpath('data/calibrated-contact.json').read_text())
+        kwargs['contact_law']=CalibratedContactLaw(**frozen['law'])
     kwargs['minimum_follow'] = max(.8, kwargs.get('minimum_follow', 0.))
     pair = {solver: make_case(seed, mode, scales, gradient_mode=solver, **kwargs)
             for solver in ('finite_difference', 'backprop')}
