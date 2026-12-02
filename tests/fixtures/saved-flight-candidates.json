@@ -1,0 +1,150 @@
+[
+  {
+    "seed": 20261203,
+    "index": 0,
+    "mode": "finite_difference",
+    "status": "target_met",
+    "termination": "time_budget",
+    "elapsed_ms": 2001.023693010211,
+    "evaluations": 1048,
+    "final_cost": 0.00045213031091974115,
+    "trace": [
+      {
+        "event": "evaluation",
+        "elapsed_ms": 1980.6034160137642,
+        "evaluations": 1033,
+        "gradient_evaluations": 0,
+        "iteration": 61,
+        "start": 0,
+        "cost": 0.00045213031446786974,
+        "best_cost": 0.00045213031091996477,
+        "best_errors": {
+          "position": 0.0010524766581642114,
+          "arrival_time": -0.00030079003520333547
+        },
+        "x": [
+          0.2127508817966175,
+          -0.012542816584660318,
+          0.03449141028939963,
+          0.035534128766572026,
+          -0.0540279177887162,
+          0.04077308692100038,
+          0.812259641075935
+        ]
+      }
+    ]
+  },
+  {
+    "seed": 20261203,
+    "index": 0,
+    "mode": "backprop",
+    "status": "target_met",
+    "termination": "finished",
+    "elapsed_ms": 128.29063498065807,
+    "evaluations": 14,
+    "final_cost": 2.3072882285642046e-10,
+    "trace": [
+      {
+        "event": "evaluation",
+        "elapsed_ms": 113.61977399792522,
+        "evaluations": 14,
+        "gradient_evaluations": 5,
+        "iteration": 4,
+        "start": 0,
+        "cost": 2.3073613635102869e-10,
+        "best_cost": 2.30728822870276e-10,
+        "best_errors": {
+          "position": 6.461073766013839e-07,
+          "arrival_time": 7.984167209595938e-07
+        },
+        "x": [
+          0.21791602740250188,
+          0.0,
+          0.04707710905085031,
+          0.0,
+          0.0,
+          0.0,
+          0.8126366266408402
+        ]
+      }
+    ]
+  },
+  {
+    "seed": 20261203,
+    "index": 4,
+    "mode": "finite_difference",
+    "status": "target_met",
+    "termination": "finished",
+    "elapsed_ms": 159.69766298076138,
+    "evaluations": 109,
+    "final_cost": 2.2722657240336755e-06,
+    "trace": [
+      {
+        "event": "evaluation",
+        "elapsed_ms": 111.74059798941016,
+        "evaluations": 91,
+        "gradient_evaluations": 0,
+        "iteration": 8,
+        "start": 0,
+        "cost": 2.2722658424515416e-06,
+        "best_cost": 2.272265724033906e-06,
+        "best_errors": {
+          "position": 4.4063750231779764e-05,
+          "speed": 0.0004195350454558877,
+          "velocity_direction": 4.911182099059512e-05,
+          "spin_rate": -0.04310725450579156,
+          "spin_direction": 9.998607635361767e-05,
+          "arrival_time": -3.385711903824973e-05
+        },
+        "x": [
+          0.25337827383913414,
+          -0.0003732602122251777,
+          -0.023425440666143715,
+          -0.0020778079744743177,
+          0.05134483436849487,
+          0.00401116402663507,
+          0.2617148296912064
+        ]
+      }
+    ]
+  },
+  {
+    "seed": 20261203,
+    "index": 4,
+    "mode": "backprop",
+    "status": "target_met",
+    "termination": "finished",
+    "elapsed_ms": 98.4431830001995,
+    "evaluations": 37,
+    "final_cost": 5.894759768904349e-12,
+    "trace": [
+      {
+        "event": "evaluation",
+        "elapsed_ms": 92.3504310194403,
+        "evaluations": 37,
+        "gradient_evaluations": 8,
+        "iteration": 7,
+        "start": 0,
+        "cost": 5.895133773310008e-12,
+        "best_cost": 5.894759758916083e-12,
+        "best_errors": {
+          "position": 9.646891636524086e-08,
+          "speed": -4.187306226199894e-07,
+          "velocity_direction": 8.618262660188809e-08,
+          "spin_rate": -2.4945404540233085e-05,
+          "spin_direction": 1.3489757660037403e-07,
+          "arrival_time": 4.593603747382602e-08
+        },
+        "x": [
+          0.25335429443792995,
+          -0.00037084439910393653,
+          -0.02339521628611118,
+          -0.002075658884802083,
+          0.05138895125311051,
+          0.004017955364586918,
+          0.2617572085100511
+        ]
+      }
+    ]
+  }
+]

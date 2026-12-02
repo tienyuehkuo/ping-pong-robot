@@ -1,0 +1,410 @@
+{
+  "config": {
+    "time_bounds": [
+      0.1,
+      0.5
+    ],
+    "max_speed": 20.0,
+    "max_spin": 1000.0,
+    "starts": 1,
+    "max_iterations": 60,
+    "max_evaluations": 4000,
+    "wall_time_s": 5.0,
+    "dt": 0.004,
+    "verify_dt": 0.001,
+    "min_direction_speed": 0.01,
+    "min_direction_spin": 0.01,
+    "min_net_clearance": 0.0,
+    "replay_error_limit": 0.05,
+    "gradient_mode": "finite_difference"
+  },
+  "seed": 20261202,
+  "scope": "Pure-flight convergence. One traced run per case/backend. No timing confidence intervals.",
+  "loss": "Best retained feasible finer-replay sum of squared normalized target errors.",
+  "rows": [
+    {
+      "case": 0,
+      "kind": "placement",
+      "mode": "finite_difference",
+      "elapsed_ms": 96.76879600738175,
+      "evaluations": 67,
+      "gradients": 0,
+      "final_cost": 1.54066337421502e-07,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 5,
+      "initial_cost": 0.0003521899313762255,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 0,
+      "kind": "placement",
+      "mode": "backprop",
+      "elapsed_ms": 28.2884789921809,
+      "evaluations": 14,
+      "gradients": 4,
+      "final_cost": 4.841483372197115e-10,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 4,
+      "initial_cost": 0.0003521899313762255,
+      "loss_1e8_first_ms": 24.834293988533318,
+      "loss_1e8_first_evaluations": 14
+    },
+    {
+      "case": 1,
+      "kind": "full_state",
+      "mode": "backprop",
+      "elapsed_ms": 112.81857997528277,
+      "evaluations": 34,
+      "gradients": 11,
+      "final_cost": 1.3629849915827114e-11,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 11,
+      "initial_cost": 0.01885014702401458,
+      "loss_1e8_first_ms": 106.30779998609796,
+      "loss_1e8_first_evaluations": 34
+    },
+    {
+      "case": 1,
+      "kind": "full_state",
+      "mode": "finite_difference",
+      "elapsed_ms": 195.76965799205936,
+      "evaluations": 112,
+      "gradients": 0,
+      "final_cost": 1.1068425532790262e-06,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 11,
+      "initial_cost": 0.01885014702401458,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 2,
+      "kind": "conflicting",
+      "mode": "finite_difference",
+      "elapsed_ms": 245.171955000842,
+      "evaluations": 420,
+      "gradients": 0,
+      "final_cost": 901.6674911702295,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 40,
+      "initial_cost": 2273.5508924550377,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 2,
+      "kind": "conflicting",
+      "mode": "backprop",
+      "elapsed_ms": 166.78583199973218,
+      "evaluations": 126,
+      "gradients": 39,
+      "final_cost": 901.4889814387815,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 39,
+      "initial_cost": 2273.5508924550377,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 3,
+      "kind": "placement",
+      "mode": "backprop",
+      "elapsed_ms": 64.28356599644758,
+      "evaluations": 14,
+      "gradients": 6,
+      "final_cost": 1.7092223145987177e-11,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 6,
+      "initial_cost": 0.16288609333668463,
+      "loss_1e8_first_ms": 57.24050401477143,
+      "loss_1e8_first_evaluations": 14
+    },
+    {
+      "case": 3,
+      "kind": "placement",
+      "mode": "finite_difference",
+      "elapsed_ms": 144.861534005031,
+      "evaluations": 98,
+      "gradients": 0,
+      "final_cost": 2.1499519706766906e-06,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 7,
+      "initial_cost": 0.16288609333668463,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 4,
+      "kind": "full_state",
+      "mode": "finite_difference",
+      "elapsed_ms": 155.1201610127464,
+      "evaluations": 89,
+      "gradients": 0,
+      "final_cost": 2.8735123552070717e-06,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 7,
+      "initial_cost": 0.004094995670165828,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 4,
+      "kind": "full_state",
+      "mode": "backprop",
+      "elapsed_ms": 103.09224401134998,
+      "evaluations": 34,
+      "gradients": 10,
+      "final_cost": 4.668605231908237e-16,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 10,
+      "initial_cost": 0.004094995670165828,
+      "loss_1e8_first_ms": 98.22705801343545,
+      "loss_1e8_first_evaluations": 34
+    },
+    {
+      "case": 5,
+      "kind": "conflicting",
+      "mode": "backprop",
+      "elapsed_ms": 119.7847540024668,
+      "evaluations": 83,
+      "gradients": 29,
+      "final_cost": 901.1137336238996,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 29,
+      "initial_cost": 2542.30645064978,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 5,
+      "kind": "conflicting",
+      "mode": "finite_difference",
+      "elapsed_ms": 200.7373470114544,
+      "evaluations": 266,
+      "gradients": 0,
+      "final_cost": 901.000700610068,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 27,
+      "initial_cost": 2542.30645064978,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 6,
+      "kind": "placement",
+      "mode": "finite_difference",
+      "elapsed_ms": 749.4684870180208,
+      "evaluations": 1050,
+      "gradients": 0,
+      "final_cost": 4.1408252669051284e-05,
+      "reports": [
+        "success=False; status=9; Iteration limit reached"
+      ],
+      "iterations": 60,
+      "initial_cost": 0.08774259065463955,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 6,
+      "kind": "placement",
+      "mode": "backprop",
+      "elapsed_ms": 54.28174597909674,
+      "evaluations": 14,
+      "gradients": 6,
+      "final_cost": 3.6656436725120784e-12,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 6,
+      "initial_cost": 0.08774259065463955,
+      "loss_1e8_first_ms": 40.15705699566752,
+      "loss_1e8_first_evaluations": 13
+    },
+    {
+      "case": 7,
+      "kind": "full_state",
+      "mode": "backprop",
+      "elapsed_ms": 91.98042401112616,
+      "evaluations": 35,
+      "gradients": 10,
+      "final_cost": 9.000396369875634e-13,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 10,
+      "initial_cost": 0.000350351358964109,
+      "loss_1e8_first_ms": 86.9964300072752,
+      "loss_1e8_first_evaluations": 35
+    },
+    {
+      "case": 7,
+      "kind": "full_state",
+      "mode": "finite_difference",
+      "elapsed_ms": 114.77863698382862,
+      "evaluations": 111,
+      "gradients": 0,
+      "final_cost": 5.963144733362163e-07,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 9,
+      "initial_cost": 0.000350351358964109,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 8,
+      "kind": "conflicting",
+      "mode": "finite_difference",
+      "elapsed_ms": 204.7988840204198,
+      "evaluations": 321,
+      "gradients": 0,
+      "final_cost": 2499.2930358632057,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 30,
+      "initial_cost": 2618.08449927552,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 8,
+      "kind": "conflicting",
+      "mode": "backprop",
+      "elapsed_ms": 144.2074100195896,
+      "evaluations": 93,
+      "gradients": 32,
+      "final_cost": 841.0545738180422,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 32,
+      "initial_cost": 2618.08449927552,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 9,
+      "kind": "placement",
+      "mode": "backprop",
+      "elapsed_ms": 66.2362829898484,
+      "evaluations": 14,
+      "gradients": 6,
+      "final_cost": 9.40655336275082e-12,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 6,
+      "initial_cost": 0.12422286099813142,
+      "loss_1e8_first_ms": 48.681184998713434,
+      "loss_1e8_first_evaluations": 13
+    },
+    {
+      "case": 9,
+      "kind": "placement",
+      "mode": "finite_difference",
+      "elapsed_ms": 289.0429840190336,
+      "evaluations": 275,
+      "gradients": 0,
+      "final_cost": 5.217856995179017e-07,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 17,
+      "initial_cost": 0.12422286099813142,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 10,
+      "kind": "full_state",
+      "mode": "finite_difference",
+      "elapsed_ms": 162.44861000450328,
+      "evaluations": 108,
+      "gradients": 0,
+      "final_cost": 6.721571250651427e-07,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 9,
+      "initial_cost": 0.002333947257811211,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 10,
+      "kind": "full_state",
+      "mode": "backprop",
+      "elapsed_ms": 95.12717698817141,
+      "evaluations": 36,
+      "gradients": 10,
+      "final_cost": 3.0574315580075477e-14,
+      "reports": [
+        "success=True; status=0; Optimization terminated successfully"
+      ],
+      "iterations": 10,
+      "initial_cost": 0.002333947257811211,
+      "loss_1e8_first_ms": 89.93158297380432,
+      "loss_1e8_first_evaluations": 36
+    },
+    {
+      "case": 11,
+      "kind": "conflicting",
+      "mode": "backprop",
+      "elapsed_ms": 140.43815198238008,
+      "evaluations": 120,
+      "gradients": 30,
+      "final_cost": 1897.3444565465727,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 30,
+      "initial_cost": 2150.3356392692576,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    },
+    {
+      "case": 11,
+      "kind": "conflicting",
+      "mode": "finite_difference",
+      "elapsed_ms": 152.26487698964775,
+      "evaluations": 202,
+      "gradients": 0,
+      "final_cost": 1897.2928803021307,
+      "reports": [
+        "success=False; status=8; Positive directional derivative for linesearch"
+      ],
+      "iterations": 22,
+      "initial_cost": 2150.3356392692576,
+      "loss_1e8_first_ms": null,
+      "loss_1e8_first_evaluations": null
+    }
+  ]
+}

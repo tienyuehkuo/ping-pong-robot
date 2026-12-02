@@ -6,6 +6,14 @@ Imagine a virtual table with a robot on each side. Each holds a racket and has o
 
 This is **not a scripted animation**. A successful return must come from camera observations, predictions, and commands to a physically limited arm. The long-term motivation is to make the controller useful on a real robot; no physical robot is available for this project.
 
+## Finite differences vs backpropagation playback
+
+    docker compose -f compose.solver-flight.yaml up --build
+
+Open http://localhost:8770. Includes all 1,000 saved case pairs, synchronized
+playback, and separate predicted-flight and independent MuJoCo modes.
+See [local Docker demo instructions and verification limits](docs/solver-flight-demo.md).
+
 ## Calibrated contact comparison
 
 Run the baseline and calibrated controllers side by side:

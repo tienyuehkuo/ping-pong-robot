@@ -1,0 +1,307 @@
+{
+  "schema_version": 1,
+  "seed": 20261202,
+  "cases": 12,
+  "timed_repeats": 3,
+  "python": "3.13.5",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.41",
+  "config": {
+    "time_bounds": [
+      0.1,
+      0.5
+    ],
+    "max_speed": 20.0,
+    "max_spin": 1000.0,
+    "starts": 1,
+    "max_iterations": 60,
+    "max_evaluations": 4000,
+    "wall_time_s": 0.02,
+    "dt": 0.004,
+    "verify_dt": 0.001,
+    "min_direction_speed": 0.01,
+    "min_direction_spin": 0.01,
+    "min_net_clearance": 0.0,
+    "replay_error_limit": 0.05,
+    "gradient_mode": "finite_difference"
+  },
+  "scope": "Pure controller flight only; no racket, robot, collisions or MuJoCo validation.",
+  "fairness": "Same targets, seeds, SLSQP settings, physics and fine replay. Alternating order. Equal wall budgets; evaluations alone exclude gradient work and are not comparable cost.",
+  "microbenchmark": {
+    "median_gradient_ms": {
+      "finite_difference": 4.761350006447174,
+      "backprop": 5.51004649605602
+    },
+    "max_scaled_central_difference_error": 5.959900422914759e-08,
+    "samples_per_mode": 36
+  },
+  "summary": {
+    "200ms/finite_difference/all": {
+      "runs": 36,
+      "verified_candidates": 36,
+      "target_met": 24,
+      "median_ms": 179.7513650089968,
+      "median_cost": 2.511732160232493e-06,
+      "median_position_mm": 0.06438189780532884,
+      "median_evaluations": 132.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 11
+    },
+    "200ms/finite_difference/placement": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 12,
+      "median_ms": 179.14499250764493,
+      "median_cost": 1.4186787121129581e-06,
+      "median_position_mm": 0.05000563227827501,
+      "median_evaluations": 125.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 6
+    },
+    "200ms/finite_difference/full_state": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 12,
+      "median_ms": 159.49648148671258,
+      "median_cost": 8.894998376194037e-07,
+      "median_position_mm": 0.03393558442542509,
+      "median_evaluations": 109.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 0
+    },
+    "200ms/finite_difference/conflicting": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 0,
+      "median_ms": 197.56523250543978,
+      "median_cost": 1399.4801857356417,
+      "median_position_mm": 523.982358657992,
+      "median_evaluations": 270.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 5
+    },
+    "200ms/backprop/all": {
+      "runs": 36,
+      "verified_candidates": 36,
+      "target_met": 24,
+      "median_ms": 99.53713350114413,
+      "median_cost": 1.5361045188490326e-11,
+      "median_position_mm": 0.00017982101867711046,
+      "median_evaluations": 34.5,
+      "median_gradient_evaluations": 10.0,
+      "budget_overruns": 0
+    },
+    "200ms/backprop/placement": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 12,
+      "median_ms": 57.401141501031816,
+      "median_cost": 1.324938623553511e-11,
+      "median_position_mm": 0.00017982101867711046,
+      "median_evaluations": 14.0,
+      "median_gradient_evaluations": 6.0,
+      "budget_overruns": 0
+    },
+    "200ms/backprop/full_state": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 12,
+      "median_ms": 99.53713350114413,
+      "median_cost": 4.653069654979493e-13,
+      "median_position_mm": 6.596001445437037e-06,
+      "median_evaluations": 34.5,
+      "median_gradient_evaluations": 10.0,
+      "budget_overruns": 0
+    },
+    "200ms/backprop/conflicting": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 0,
+      "median_ms": 141.70335499511566,
+      "median_cost": 901.301357532014,
+      "median_position_mm": 395.20244132184456,
+      "median_evaluations": 106.5,
+      "median_gradient_evaluations": 31.0,
+      "budget_overruns": 0
+    },
+    "20ms/finite_difference/all": {
+      "runs": 36,
+      "verified_candidates": 36,
+      "target_met": 12,
+      "median_ms": 21.60968049429357,
+      "median_cost": 0.10542671966245362,
+      "median_position_mm": 5.933971571820537,
+      "median_evaluations": 7.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 36
+    },
+    "20ms/finite_difference/placement": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 3,
+      "median_ms": 21.25085049192421,
+      "median_cost": 0.10542671966245362,
+      "median_position_mm": 16.17394141323584,
+      "median_evaluations": 7.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 12
+    },
+    "20ms/finite_difference/full_state": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 9,
+      "median_ms": 21.879541498492472,
+      "median_cost": 0.0022467927690826843,
+      "median_position_mm": 1.9572622561955666,
+      "median_evaluations": 11.0,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 12
+    },
+    "20ms/finite_difference/conflicting": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 0,
+      "median_ms": 21.816952488734387,
+      "median_cost": 2407.9039463962563,
+      "median_position_mm": 8.004229305756374,
+      "median_evaluations": 7.0,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 12
+    },
+    "20ms/backprop/all": {
+      "runs": 36,
+      "verified_candidates": 36,
+      "target_met": 16,
+      "median_ms": 22.11377401545178,
+      "median_cost": 0.03855714190061438,
+      "median_position_mm": 9.74339490013394,
+      "median_evaluations": 6.5,
+      "median_gradient_evaluations": 2.0,
+      "budget_overruns": 36
+    },
+    "20ms/backprop/placement": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 4,
+      "median_ms": 22.277780997683294,
+      "median_cost": 0.03855714190061438,
+      "median_position_mm": 9.74339490013394,
+      "median_evaluations": 7.0,
+      "median_gradient_evaluations": 2.0,
+      "budget_overruns": 12
+    },
+    "20ms/backprop/full_state": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 12,
+      "median_ms": 20.943378505762666,
+      "median_cost": 0.000762984553791461,
+      "median_position_mm": 1.2208219538317275,
+      "median_evaluations": 8.0,
+      "median_gradient_evaluations": 2.0,
+      "budget_overruns": 12
+    },
+    "20ms/backprop/conflicting": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 0,
+      "median_ms": 22.787360998336226,
+      "median_cost": 2312.9216479716642,
+      "median_position_mm": 447.5423608029848,
+      "median_evaluations": 5.0,
+      "median_gradient_evaluations": 2.0,
+      "budget_overruns": 12
+    },
+    "relaxed_2s/finite_difference/all": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 8,
+      "median_ms": 178.25030801759567,
+      "median_cost": 2.511732160232493e-06,
+      "median_position_mm": 0.06438189780532884,
+      "median_evaluations": 157.0,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 0
+    },
+    "relaxed_2s/finite_difference/placement": {
+      "runs": 4,
+      "verified_candidates": 4,
+      "target_met": 4,
+      "median_ms": 229.8394194949651,
+      "median_cost": 1.3358688284658455e-06,
+      "median_position_mm": 0.04732292841056488,
+      "median_evaluations": 186.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 0
+    },
+    "relaxed_2s/finite_difference/full_state": {
+      "runs": 4,
+      "verified_candidates": 4,
+      "target_met": 4,
+      "median_ms": 158.27274649927858,
+      "median_cost": 8.894998376194037e-07,
+      "median_position_mm": 0.03393558442542509,
+      "median_evaluations": 109.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 0
+    },
+    "relaxed_2s/finite_difference/conflicting": {
+      "runs": 4,
+      "verified_candidates": 4,
+      "target_met": 0,
+      "median_ms": 195.90629752201494,
+      "median_cost": 1399.4801857356417,
+      "median_position_mm": 523.982358657992,
+      "median_evaluations": 293.5,
+      "median_gradient_evaluations": 0.0,
+      "budget_overruns": 0
+    },
+    "relaxed_2s/backprop/all": {
+      "runs": 12,
+      "verified_candidates": 12,
+      "target_met": 8,
+      "median_ms": 97.99303651379887,
+      "median_cost": 1.5361045188490326e-11,
+      "median_position_mm": 0.00017982101867711046,
+      "median_evaluations": 34.5,
+      "median_gradient_evaluations": 10.0,
+      "budget_overruns": 0
+    },
+    "relaxed_2s/backprop/placement": {
+      "runs": 4,
+      "verified_candidates": 4,
+      "target_met": 4,
+      "median_ms": 50.835403497330844,
+      "median_cost": 1.324938623553511e-11,
+      "median_position_mm": 0.00017982101867711046,
+      "median_evaluations": 14.0,
+      "median_gradient_evaluations": 6.0,
+      "budget_overruns": 0
+    },
+    "relaxed_2s/backprop/full_state": {
+      "runs": 4,
+      "verified_candidates": 4,
+      "target_met": 4,
+      "median_ms": 97.99303651379887,
+      "median_cost": 4.653069654979493e-13,
+      "median_position_mm": 6.596001445437037e-06,
+      "median_evaluations": 34.5,
+      "median_gradient_evaluations": 10.0,
+      "budget_overruns": 0
+    },
+    "relaxed_2s/backprop/conflicting": {
+      "runs": 4,
+      "verified_candidates": 4,
+      "target_met": 0,
+      "median_ms": 158.16743249888532,
+      "median_cost": 901.301357532014,
+      "median_position_mm": 395.20244132184456,
+      "median_evaluations": 106.5,
+      "median_gradient_evaluations": 31.0,
+      "budget_overruns": 0
+    }
+  },
+  "source_revision": "221f17c + backprop implementation in this change",
+  "total_solver_runs": 168
+}
