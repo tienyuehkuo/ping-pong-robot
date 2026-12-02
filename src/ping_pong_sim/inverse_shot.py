@@ -358,6 +358,7 @@ def search_relative_flight(
     config: SearchConfig = SearchConfig(),
     aerodynamics: Any | None = Aerodynamics(),
     warm_start: ShotCandidate | None = None,
+    trace: list[dict] | None = None,
 ) -> SearchResult:
     """Pure-flight inverse search parameterized by relative displacement Δp.
 
@@ -385,6 +386,7 @@ def search_relative_flight(
         aerodynamics=canon_aero,
         table=None,
         warm_start=canon_warm,
+        trace=trace,
     )
     return _map_result(result, frame=frame, origin=np.zeros(3), target=target)
 
@@ -393,7 +395,8 @@ def search_shot(launch_position, target: ShotTarget, *,
                 config: SearchConfig = SearchConfig(),
                 aerodynamics: Any | None = Aerodynamics(),
                 table: TableGeometry | None = None,
-                warm_start: ShotCandidate | None = None) -> SearchResult:
+                warm_start: ShotCandidate | None = None,
+                trace: list[dict] | None = None) -> SearchResult:
     """World-frame wrapper around pure-flight search (or opt-in legacy geometry).
 
     Pure flight is the default (table=None): shifts target.position by
@@ -420,6 +423,7 @@ def search_shot(launch_position, target: ShotTarget, *,
             config=config,
             aerodynamics=aerodynamics,
             warm_start=warm_start,
+            trace=trace,
         )
         return _map_result(result, frame=FlightFrame(0.0), origin=position, target=target)
     return _search_core(
@@ -429,6 +433,7 @@ def search_shot(launch_position, target: ShotTarget, *,
         aerodynamics=aerodynamics,
         table=table,
         warm_start=warm_start,
+        trace=trace,
     )
 
 
@@ -436,7 +441,8 @@ def _search_core(launch_position, target: ShotTarget, *,
                  config: SearchConfig = SearchConfig(),
                  aerodynamics: Any | None = Aerodynamics(),
                  table: TableGeometry | None = None,
-                 warm_start: ShotCandidate | None = None) -> SearchResult:
+                 warm_start: ShotCandidate | None = None,
+                 trace: list[dict] | None = None) -> SearchResult:
     """Multi-start SLSQP over launch velocity/spin and elapsed arrival time.
 
     Pure flight is the default (table=None): no collision detection or filtering.
@@ -467,6 +473,23 @@ def _search_core(launch_position, target: ShotTarget, *,
     optimizer_reports = []
     cache_x = None
     cache_value = None
+    trace_costs = {} if trace is not None else None
+    iteration = 0
+
+    def record_trace(event, x, cost):
+        if trace is not None:
+            trace.append(dict(event=event, elapsed_ms=1000*(time.monotonic()-started),
+                evaluations=evaluations, gradient_evaluations=gradient_evaluations,
+                iteration=iteration, start=completed, cost=cost,
+                best_cost=best.cost if best is not None else None,
+                best_errors=dict(best.errors) if best is not None else None,
+                x=np.asarray(x).tolist()))
+
+    def iteration_callback(x):
+        nonlocal iteration
+        iteration += 1
+        # Never run a new rollout from instrumentation: SLSQP already evaluated x.
+        record_trace("iteration", x, trace_costs.get(tuple(x)))
 
     def decode(x):
         values = np.asarray(x) * scales + offset
@@ -575,6 +598,9 @@ def _search_core(launch_position, target: ShotTarget, *,
             cost = 1e30
         cache_x = np.array(x, copy=True)
         cache_value = cost
+        if trace is not None:
+            trace_costs[tuple(x)] = cost
+            record_trace("evaluation", x, cost)
         return cost
 
     def _project_bounds(velocity, spin):
@@ -654,6 +680,8 @@ def _search_core(launch_position, target: ShotTarget, *,
             objective(x0)
             constraints = {"type": "ineq", "fun": inequalities}
             gradient_options = {}
+            if trace is not None:
+                gradient_options["callback"] = iteration_callback
             if cfg.gradient_mode == "backprop":
                 constraints["jac"] = inequality_jacobian
                 gradient_options["jac"] = objective_jacobian

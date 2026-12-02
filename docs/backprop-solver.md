@@ -131,3 +131,45 @@ Full source-checkout regression command: `PYTHONPATH=src .venv/bin/python -m pyt
 Result: **428 passed, 13 skipped, 1 expected failure** (194.80 s).
 Skipped tests are not claimed as verified. Wheel/Docker execution was not tested;
 the local virtual environment lacks pip/setuptools for a wheel build.
+
+## Convergence trajectories (not endpoint summaries)
+
+Run `PYTHONPATH=src .venv/bin/python -m ping_pong_sim.experiments.convergence_backprop --output reports/convergence`.
+This records all objective evaluations and SLSQP major-iteration callbacks on
+all twelve benchmark cases, one run per backend, with a relaxed 5 s ceiling,
+60 iterations and 4000 objective evaluations. Identical first guesses and
+initial losses are asserted. No historical curves are inferred from endpoint
+statistics. This new tracing experiment is separate from the repeated timing
+benchmark above.
+
+The optional `trace=[]` keyword on `search_shot` and `search_relative_flight`
+records elapsed milliseconds, objective/gradient counts, major iteration,
+current coarse loss, best retained fine-replay loss/errors and normalized
+parameters. Iteration callbacks only look up already evaluated losses; they
+never run new predictions. Tests confirm traced/untraced searches have identical
+objective counts, gradient counts and outputs under generous budgets.
+
+Outputs: `traces.json`, `convergence-overview.png` (loss vs iteration, evaluation
+and time for cases 0/1/2), and `convergence-all-cases.png` (every case vs time).
+Pillow is already a project dependency. Plotted curves are stepwise best-so-far
+retained fine-replay loss, not the nonmonotone current SLSQP iterate loss. The
+latter is also retained in raw traces. Dots are final recorded points; no
+continuation beyond optimizer termination is invented. Log axes adapt per row
+in the overview and per case in the appendix; loss below 1e-14 is clipped to
+the display floor. Tracing overhead is included in elapsed time.
+
+[Convergence summary](reports/backprop-convergence.json) records actual solver
+termination messages and first crossing of loss <= 1e-8, an illustrative
+convergence threshold, not physical accuracy or a target acceptance criterion.
+All eight feasible backprop cases crossed it; none of the finite-difference
+cases did within these settings. This threshold is descriptive, chosen after
+observing the traces, not a preregistered success metric. In case 6, old SLSQP
+hit its 60-iteration limit at 4.14e-5 loss, while backprop finished in 6
+iterations at 3.67e-12. In case 1 both used 11 iterations, but old used 112
+objective evaluations vs 34 new and plateaued near 1.11e-6 vs 1.36e-11.
+Backprop does not always use fewer major iterations: case 4 used 10 vs 7,
+while achieving a much smaller residual. Conflicting cases generally stalled
+with line-search failures, not successful target convergence.
+
+Focused verification after adding passive traces: 56 tests passed. The earlier
+428-test full-suite result predates this tracing-only change.

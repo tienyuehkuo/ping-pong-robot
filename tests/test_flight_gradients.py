@@ -177,3 +177,24 @@ def test_slsqp_receives_correct_scaled_objective_and_constraint_jacobians(monkey
                               wall_time_s=10, dt=.01, verify_dt=.002)
         module.search_shot([0, 0, 1], TARGET, config=config)
     assert checked == [False, True]
+
+
+@pytest.mark.parametrize('mode', ['finite_difference', 'backprop'])
+def test_passive_convergence_trace_does_not_change_search(mode):
+    config = SearchConfig(gradient_mode=mode, starts=1, max_iterations=12,
+                          max_evaluations=400, wall_time_s=10, dt=.01, verify_dt=.002)
+    plain = search_shot([0, 0, 1], TARGET, config=config)
+    trace = []
+    traced = search_shot([0, 0, 1], TARGET, config=config, trace=trace)
+    assert traced.evaluations == plain.evaluations
+    assert traced.gradient_evaluations == plain.gradient_evaluations
+    assert traced.candidate.cost == pytest.approx(plain.candidate.cost, rel=1e-12)
+    np.testing.assert_array_equal(traced.candidate.launch.velocity, plain.candidate.launch.velocity)
+    evaluations = [t for t in trace if t['event']=='evaluation']
+    iterations = [t for t in trace if t['event']=='iteration']
+    assert len(evaluations) == traced.evaluations
+    assert iterations
+    assert all(t['cost'] is not None for t in iterations)
+    best = [t['best_cost'] for t in trace if t['best_cost'] is not None]
+    assert all(b <= a for a,b in zip(best, best[1:]))
+    assert all(b['elapsed_ms'] >= a['elapsed_ms'] for a,b in zip(trace, trace[1:]))
