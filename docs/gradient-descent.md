@@ -44,9 +44,15 @@ backprop backend and inherits its supported dynamics and nonsmooth-point limits.
 A small projected gradient mapping (norm of the proposed displacement divided
 by learning_rate, at most gradient_tolerance) ends a start as stationary. This
 is not a target-success criterion: only verified errors within the requested
-tolerances produce target_met. The iteration limit counts proposed updates;
-wall and evaluation limits may interrupt a start. There is no early exit just
-because a verified shot meets the target. Fixed steps can increase loss or
+tolerances produce target_met. Both optimizers now stop the entire search at
+the first valid, finer-replayed candidate meeting every active goal tolerance,
+including a successful initial or warm-start seed. The termination reason is
+`target_met`; remaining iterations and starts are skipped. Every active goal
+must have an explicit tolerance; a missing tolerance retains best-effort
+optimization. Success takes priority over a lower-loss candidate that misses
+an individual tolerance. Verification uses only the internal flight predictor,
+never MuJoCo. The iteration limit counts proposed updates; wall and evaluation
+limits may interrupt a start. Fixed steps can increase loss or
 oscillate; the returned shot is still the best verified candidate, not blindly
 the final iterate. Unmet targets remain best_effort, not proof of infeasibility.
 
@@ -68,7 +74,10 @@ Single-run timing is not a confidence interval. Time-to-first-verified-hit
 summaries exclude failures; always read them alongside success counts. The
 0.25 ms final check and configured verification are separate reported outcomes.
 
-### Pilot results (2026-12-03)
+### Historical pilot results (2026-12-03, before target early stopping)
+
+These measurements used the previous continue-after-success policy, not the
+current early-stop policy. They must not be presented as current solve timings.
 
 Final implementation, seed 20261203, 20 targets (18 feasible, 2 conflicting),
 80 maximum iterations per start, 2 s cooperative wall budget, no simultaneous
@@ -87,9 +96,10 @@ iteration did not translate to fewer calculations across the complete solve.
 
 At rate 1e-5, median time to first configured-verification hit among successful
 hits was 18.67 ms (16 hits), versus SLSQP's 31.25 ms (18 hits). These are different
-success subsets and not evidence of a general speedup. Neither backend stops
-early at its first hit. At rate 1e-6, configured verification accepted 16 cases
-but the finer independent numerical check accepted only 15, illustrating why
+success subsets and not evidence of a general speedup. Neither backend stopped
+early at its first hit in this historical run. At rate 1e-6, configured
+verification accepted 16 cases but the finer independent numerical check
+accepted only 15, illustrating why
 configured and independent acceptance are reported separately.
 
 This small exploratory rate sweep does not establish the best optimizer or

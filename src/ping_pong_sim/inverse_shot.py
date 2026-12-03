@@ -164,7 +164,7 @@ class ShotCandidate:
 class SearchResult:
     status: str  # target_met, best_effort, no_valid_candidate, unsupported_regime
     candidate: ShotCandidate | None
-    termination: str  # finished, evaluation_budget, time_budget
+    termination: str  # target_met, finished, evaluation_budget, time_budget
     evaluations: int
     elapsed_s: float
     starts_completed: int
@@ -349,13 +349,23 @@ def _map_result(
         c.arrival.time,
     )
     cost, errors, normalized = score_state(arrival, c.duration, target)
-    specified = [getattr(target, name).tolerance for name in errors]
-    met = all(tol is not None and abs(errors[name]) <= tol for name, tol in zip(errors, specified))
+    met = _target_met(target, errors)
     status = "target_met" if met else "best_effort"
     candidate = ShotCandidate(
         launch, arrival, c.duration, cost, errors, normalized, c.net_clearance, c.replay_error
     )
     return replace(result, status=status, candidate=candidate)
+
+
+def _target_met(target: ShotTarget, errors: dict) -> bool:
+    """Success requires explicit tolerances for every active objective."""
+    return all(getattr(target, name).tolerance is not None
+               and abs(error) <= getattr(target, name).tolerance
+               for name, error in errors.items())
+
+
+class _TargetMet(Exception):
+    """Unwind any optimizer and all remaining starts after verified success."""
 
 
 class _BudgetExpired(Exception):
@@ -460,6 +470,10 @@ def _search_core(launch_position, target: ShotTarget, *,
     before arrival invalidate a candidate; arrival at first table contact is
     allowed (pre-impact state). No bounce is ever propagated. Geometry follows
     the forward predictor's approximate net-plane/table model.
+
+    Return immediately when a valid finer replay meets every explicit target
+    tolerance, interrupting the optimizer and all remaining starts. Missing
+    tolerances do not imply success; objective scales are not tolerances.
 
     Budgets cooperatively bound coarse objective evaluations, NOT a hard
     real-time deadline. Finer replay and geometry checks happen within each
@@ -571,14 +585,16 @@ def _search_core(launch_position, target: ShotTarget, *,
                 coarse = recorded_entry(x)[0].arrival
             else:
                 coarse = predict_states(launch, [duration], aerodynamics=aerodynamics, dt=cfg.dt)[0]
-            cost, _, coarse_errors = score_state(coarse, duration, target)
+            cost, errors, coarse_errors = score_state(coarse, duration, target)
             if not math.isfinite(cost):
                 raise FloatingPointError("Nonfinite objective")
             # Preserve only genuinely feasible, finer-replayed candidates. Skip
             # expensive fine replay on exploratory probes (e.g. finite-difference
-            # perturbations) that cannot beat the current best candidate.
+            # perturbations) that cannot beat the current best candidate, unless
+            # their coarse errors meet every tolerance and need verification.
             if np.min(inequalities(x)) >= -1e-9 and (
                 best is None or cost < best.cost * 1.02 + 1e-6
+                or _target_met(target, errors)
             ):
                 fine = predict_states(launch, [duration], aerodynamics=aerodynamics,
                                       dt=cfg.verify_dt)[0]
@@ -620,7 +636,10 @@ def _search_core(launch_position, target: ShotTarget, *,
                     if crossings:
                         clearance = min(crossings)
                         valid = valid and clearance >= cfg.min_net_clearance
-                if valid and (best is None or fine_cost < best.cost):
+                # A feasible target hit wins even if an earlier candidate has
+                # lower aggregate loss but misses an individual tolerance.
+                if valid and (_target_met(target, errors)
+                              or best is None or fine_cost < best.cost):
                     best = ShotCandidate(launch, fine, duration, fine_cost, errors,
                                          normalized, clearance, replay_error)
                 elif not valid:
@@ -640,6 +659,8 @@ def _search_core(launch_position, target: ShotTarget, *,
         if trace is not None:
             trace_costs[tuple(x)] = cost
             record_trace("evaluation", x, cost)
+        if best is not None and _target_met(target, best.errors):
+            raise _TargetMet
         return cost
 
     def _project_bounds(velocity, spin):
@@ -739,6 +760,8 @@ def _search_core(launch_position, target: ShotTarget, *,
                 f"success={result.success}; status={result.status}; {result.message}")
             objective(result.x)
             completed += 1
+    except _TargetMet:
+        termination = "target_met"
     except _BudgetExpired as exc:
         termination = str(exc)
     elapsed = time.monotonic() - started
@@ -746,9 +769,7 @@ def _search_core(launch_position, target: ShotTarget, *,
         status = "unsupported_regime" if unsupported > 0 and unsupported == evaluations else "no_valid_candidate"
         message = "No verified candidate found; this is not proof of infeasibility."
     else:
-        specified = [getattr(target, name).tolerance for name in best.errors]
-        met = all(tol is not None and abs(best.errors[name]) <= tol
-                  for name, tol in zip(best.errors, specified))
+        met = _target_met(target, best.errors)
         status = "target_met" if met else "best_effort"
         message = "Verified under the configured free-flight model, not physical or arm feasibility."
     return SearchResult(status, best, termination, evaluations, elapsed, completed,

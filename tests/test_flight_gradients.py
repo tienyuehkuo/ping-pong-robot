@@ -215,8 +215,10 @@ def test_backprop_solver_replay_and_old_default():
     initial = BallState([-.8, .1, 1.3], [6, .3, .6], [0, 45, 0])
     duration = .237
     final = predict_states(initial, [duration])[0]
+    # Leave arrival tolerance unspecified to exercise backprop refinement even
+    # when seed correction already meets the position tolerance.
     target = ShotTarget(position=PositionGoal(final.position, .05, .003),
-                        arrival_time=ScalarGoal(duration, .1, .005))
+                        arrival_time=ScalarGoal(duration, .1))
     cfg = SearchConfig(gradient_mode='backprop', starts=1, max_evaluations=300,
                        max_iterations=60, wall_time_s=10, dt=.01, verify_dt=.002,
                        time_bounds=(.15, .35))

@@ -35,7 +35,7 @@ def run(output, *, cases=20, rates=(1e-6, 1e-5, 1e-4), iterations=80, seed=SEEDS
         protocol='Same generated starts, targets, physics, fixed resolutions, wall/evaluation/iteration limits. '
         'Warmup, cyclic execution order, one timed run per variant/target, traces enabled for all. '
         'Independent 0.25 ms numerical replay outside timing. Learning-rate sweep is exploratory, not held-out tuning. '
-        'Verification and seed correction remain additional forward calculations. No early target stopping.')
+        'Verification and seed correction remain additional forward calculations. Stop at the first internally verified target hit.')
     (output / 'protocol.json').write_text(json.dumps(protocol, indent=2) + '\n')
     launch, target, _ = make_case(seed, 0)
     for _, config in variants:

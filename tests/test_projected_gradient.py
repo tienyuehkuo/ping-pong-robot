@@ -82,11 +82,12 @@ def test_solver_reuses_forward_and_never_calls_slsqp(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail('SLSQP called from projected descent')
     monkeypatch.setattr(inverse_shot, 'minimize', forbidden)
-    target = ShotTarget(arrival_time=ScalarGoal(.3, .2, .001))
+    # No success tolerance: exercise gradient/cache work, not seed early exit.
+    target = ShotTarget(arrival_time=ScalarGoal(.3, .2))
     trace = []
     result = search_shot([0., 0., 1.], target, config=config(),
                          aerodynamics=None, trace=trace)
-    assert result.status == 'target_met'
+    assert result.status == 'best_effort'
     assert len(calls) == result.evaluations
     assert len(calls) == len(set(calls))
     assert 0 < result.gradient_evaluations <= result.evaluations
