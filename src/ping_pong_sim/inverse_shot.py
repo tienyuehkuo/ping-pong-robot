@@ -119,8 +119,17 @@ class SearchConfig:
     # Max normalized objective change permitted under finer replay.
     replay_error_limit: float = 0.05
     gradient_mode: str = "finite_difference"  # opt-in discrete reverse-mode: backprop
+    optimizer: str = "slsqp"  # experimental alternative: projected_gradient
+    learning_rate: float = 1e-4  # fixed step in normalized parameter coordinates
+    gradient_tolerance: float = 1e-8
 
     def __post_init__(self):
+        if self.optimizer not in ("slsqp", "projected_gradient"):
+            raise ValueError("optimizer must be slsqp or projected_gradient")
+        if self.optimizer == "projected_gradient" and self.gradient_mode != "backprop":
+            raise ValueError("projected_gradient requires gradient_mode=backprop")
+        _positive(self.learning_rate, "learning_rate")
+        _positive(self.gradient_tolerance, "gradient_tolerance")
         if self.gradient_mode not in ("finite_difference", "backprop"):
             raise ValueError("gradient_mode must be finite_difference or backprop")
         lo, hi = self.time_bounds
@@ -444,7 +453,7 @@ def _search_core(launch_position, target: ShotTarget, *,
                  table: TableGeometry | None = None,
                  warm_start: ShotCandidate | None = None,
                  trace: list[dict] | None = None) -> SearchResult:
-    """Multi-start SLSQP over launch velocity/spin and elapsed arrival time.
+    """Multi-start constrained search over launch velocity/spin and elapsed time.
 
     Pure flight is the default (table=None): no collision detection or filtering.
     Optional legacy geometry is opt-in only. With a supplied table, contacts
@@ -715,10 +724,17 @@ def _search_core(launch_position, target: ShotTarget, *,
             if cfg.gradient_mode == "backprop":
                 constraints["jac"] = inequality_jacobian
                 gradient_options["jac"] = objective_jacobian
-            result = minimize(objective, x0, method="SLSQP", bounds=bounds,
-                              **gradient_options, constraints=[constraints],
-                              options={"maxiter": cfg.max_iterations, "ftol": 1e-9,
-                                       "eps": 1e-5})
+            if cfg.optimizer == "projected_gradient":
+                from .projected_gradient import minimize_projected
+                result = minimize_projected(
+                    objective, objective_jacobian, x0, learning_rate=cfg.learning_rate,
+                    max_iterations=cfg.max_iterations, tolerance=cfg.gradient_tolerance,
+                    callback=iteration_callback if trace is not None else None)
+            else:
+                result = minimize(objective, x0, method="SLSQP", bounds=bounds,
+                                  **gradient_options, constraints=[constraints],
+                                  options={"maxiter": cfg.max_iterations, "ftol": 1e-9,
+                                           "eps": 1e-5})
             optimizer_reports.append(
                 f"success={result.success}; status={result.status}; {result.message}")
             objective(result.x)

@@ -53,7 +53,9 @@ def test_baseline_accepts_adapted_goals_without_changing_values():
             np.testing.assert_array_equal(a.value,b.value)
             assert a.scale == b.scale
             assert a.tolerance == b.tolerance
-    cfg = module.SearchConfig(**dict(asdict(CONFIG),gradient_mode='backprop',wall_time_s=10.))
+    cfg = module.SearchConfig(**dict({name: getattr(CONFIG, name)
+        for name in module.SearchConfig.__dataclass_fields__},
+        gradient_mode='backprop', wall_time_s=10.))
     result = module.search_shot(launch.position,converted,config=cfg)
     assert result.candidate is not None
     assert result.gradient_evaluations > 0
