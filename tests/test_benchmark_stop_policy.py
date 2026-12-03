@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+import numpy as np
 
 from ping_pong_sim.experiments import benchmark_stop_policy as study
 from ping_pong_sim.forward_flight import BallState
@@ -81,6 +82,7 @@ def test_revision_specific_goal_types_preserve_requests():
         other=getattr(converted,name)
         if goal is not None:
             assert other.scale==goal.scale and other.tolerance==goal.tolerance
+            np.testing.assert_array_equal(other.value,goal.value)
             assert type(other).__module__==old.__name__
     # The revision-specific frame conversion must accept these goals.
     result=old.search_shot([0,0,1],converted,config=study.replace(study.config("slsqp"),max_evaluations=1))

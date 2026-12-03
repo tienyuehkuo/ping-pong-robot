@@ -98,7 +98,12 @@ def adapt_target(model, target):
     for name,goal in vars(target).items():
         if goal is not None:
             cls=getattr(model, type(goal).__name__)
-            goals[name]=cls(goal.value, goal.scale, goal.tolerance)
+            converted=cls(goal.value, goal.scale, goal.tolerance)
+            # DirectionGoal construction renormalizes even an existing unit
+            # vector. Preserve the already validated request bit-for-bit so
+            # revision adaptation cannot perturb spin seeds by one ulp.
+            object.__setattr__(converted, "value", goal.value)
+            goals[name]=converted
     return target_class(**goals)
 
 
