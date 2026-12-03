@@ -335,11 +335,17 @@ def _rk4_step(
     mass: float,
     inertia: float,
     aero_factor: float | None = None,
+    *,
+    record: list | None = None,
 ) -> np.ndarray:
     if aerodynamics is None:
         gx, gy, gz = float(gravity[0]), float(gravity[1]), float(gravity[2])
         px, py, pz, vx, vy, vz, wx, wy, wz = (float(x) for x in vec)
         h2 = 0.5 * dt * dt
+        if record is not None:
+            # The existing gravity-only fast path is analytical. Its backward
+            # rule needs just the starting state, duration and gravity.
+            record.append((vec, dt, gravity))
         return np.array(
             [
                 px + vx * dt + gx * h2,
@@ -410,6 +416,21 @@ def _rk4_step(
 
         ax4, ay4, az4, dwx4, dwy4, dwz4 = _deriv(vx4, vy4, vz4, wx4, wy4, wz4)
 
+        if record is not None:
+            # Retain values ALREADY computed by the scalar fast path. One
+            # allocation holds the three stage states and four RHS values.
+            # No derivative calls, vectorized RK4, or second integration.
+            working = np.array([
+                [px+h2*vx, py+h2*vy, pz+h2*vz, vx2, vy2, vz2, wx2, wy2, wz2],
+                [px+h2*vx2, py+h2*vy2, pz+h2*vz2, vx3, vy3, vz3, wx3, wy3, wz3],
+                [px+dt*vx3, py+dt*vy3, pz+dt*vz3, vx4, vy4, vz4, wx4, wy4, wz4],
+                [vx, vy, vz, ax1, ay1, az1, dwx1, dwy1, dwz1],
+                [vx2, vy2, vz2, ax2, ay2, az2, dwx2, dwy2, dwz2],
+                [vx3, vy3, vz3, ax3, ay3, az3, dwx3, dwy3, dwz3],
+                [vx4, vy4, vz4, ax4, ay4, az4, dwx4, dwy4, dwz4],
+            ], dtype=float)
+            record.append((vec, dt, *working))
+
         return np.array(
             [
                 px + h6 * (vx + 2.0 * vx2 + 2.0 * vx3 + vx4),
@@ -435,6 +456,9 @@ def _rk4_step(
     k4 = _state_derivative(
         vec + dt * k3, aerodynamics, gravity, mass, inertia, aero_factor
     )
+    if record is not None:
+        record.append((vec, dt, vec + .5*dt*k1, vec + .5*dt*k2,
+                       vec + dt*k3, k1, k2, k3, k4))
     return vec + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
 
 
@@ -493,8 +517,14 @@ def predict_states(
     gravity: Sequence[float] = GRAVITY,
     mass: float = MASS,
     inertia: float = INERTIA,
+    record: list | None = None,
 ) -> tuple[BallState, ...]:
-    """Integrate pure free flight (no collisions) and sample full states at `times`."""
+    """Integrate pure free flight and sample full states at absolute `times`.
+
+    Optionally append per-step backward working to `record`. Recording uses the
+    same integration kernel and arithmetic as the ordinary prediction; it only
+    retains intermediate values. The default allocates no backward working.
+    """
     if dt <= 0.0 or not math.isfinite(dt):
         raise ValueError("dt must be positive and finite")
     g = _validate_dynamics(gravity, mass, inertia)
@@ -515,7 +545,7 @@ def predict_states(
             raise ValueError("Prediction times must be nondecreasing and >= initial.time")
         while t_target - now > 1e-12:
             h = min(dt, t_target - now)
-            vec = _rk4_step(vec, h, aerodynamics, g, mass, inertia, aero_factor)
+            vec = _rk4_step(vec, h, aerodynamics, g, mass, inertia, aero_factor, record=record)
             now += h
         results.append(BallState.from_vector(vec, time=now))
     return tuple(results)

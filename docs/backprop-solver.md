@@ -19,8 +19,109 @@ no neural network, learning phase, new dependency or MuJoCo call in the search.
 applies analytical vector-Jacobian products in reverse. It returns derivatives
 with respect to the three launch velocities, three launch spin components and
 flight duration. The optimizer wrapper applies the existing input scaling.
-The recording pass duplicates the coarse objective flight; this is included in
-measured solver time, not hidden as free work.
+The slow standalone `_step_tape` implementation has been removed.
+`predict_states(..., record=tapes)` now optionally retains working inside the
+existing scalar `_rk4_step` kernel, without re-evaluating the RK4 stages or
+changing the forward result. With recording omitted, no tape is allocated.
+The gravity-only fast path retains a compact analytical-step record.
+`record_flight` is only a wrapper around that same predictor, not a separate
+integrator. The coarse objective uses it, retaining RK4 working for
+`recorded_loss_gradient` instead of integrating the same flight again. Recording
+is selected automatically by `gradient_mode="backprop"`; finite differences
+continue to use the non-recording predictor. An exact-input, search-local LRU
+shares forward records, objective scores/verification decisions and lazily
+computed gradients for the eight most recent parameter vectors. Repeated
+requests reuse both the derivative and completed objective evaluation. The
+cache is discarded between searches, so targets, dynamics and integration
+settings cannot leak across solves. Evicted points must be recomputed if revisited.
+Memory is bounded by eight coarse-flight recordings, not the total evaluation
+budget. Finer verification remains separate because it uses a different step
+size; optional geometry replays and seed corrections are unchanged.
+
+Historical timing studies below predate this reuse optimization and must not
+be treated as measurements of the updated execution path. A source-version
+comparison (backprop before versus backprop after, not finite differences) is
+available with:
+
+```sh
+PYTHONPATH=src .venv/bin/python -m ping_pong_sim.experiments.benchmark_forward_reuse --baseline-ref 3d24bbde6b4e0584c4244d68ba60aa1dd57701cf --per-seed 200 --output reports/forward-reuse-fast-1000-20261203
+```
+
+This reads the original solver, gradient and forward-kernel source from Git
+without modifying the working checkout. Physical parameters and case generation
+stay identical. The baseline retains its original non-recording kernel. Both
+versions use the same seven variables, goals, initial guesses and SLSQP settings.
+The five-seed study uses 1000 distinct targets, one alternating-order pair per
+target, warmup, a generous 10 s cooperative ceiling, no full convergence traces,
+and independent 0.25 ms numerical replay outside the timed solve. Protocol,
+source hashes, raw per-run metrics and category summaries are saved in the
+output directory. Timing percentiles describe variation across targets on one
+host, not repeated-run confidence intervals or physical validation.
+
+### Corrected optional fast-kernel recording: measurement (2026-12-03)
+
+The replacement completed 1000 paired targets (2000 solves), with no exceptions
+or time/evaluation-budget hits. This fresh comparison loads the original forward
+kernel, gradient and solver from the pinned baseline, not the discarded recorder.
+Median solve times (original → corrected):
+
+- Placement (400): 89.73 → 82.76 ms.
+- Full state (400): 168.02 → 167.66 ms.
+- Edge cases (100): 193.85 → 180.46 ms.
+- All 900 feasible targets: 130.91 → 127.27 ms; p90 320.65 → 297.50 ms.
+
+The median per-target original/corrected speed ratio was 1.0511x across feasible
+targets (4.86% less time for the median paired ratio), with 591/900 faster after
+the change. This differs from the ratio of category medians: the full-state
+median is nearly unchanged, despite a median paired speed ratio of 1.0373x.
+Do not describe the change as a large or universal speedup. Single paired runs
+per target on one host do not establish timing confidence intervals.
+
+Both versions met all 900 feasible targets under the finer 0.25 ms numerical
+check; neither met the 100 deliberately conflicting targets. All feasible pairs
+had identical objective-evaluation counts; 898/900 had identical major-iteration
+counts. Numerical outputs are close, not bit-identical across versions.
+Conflicting runs remain best effort and may follow different optimizer paths.
+
+Verification: full regression suite 470 passed, 14 skipped, 1 expected failure.
+Tests assert bitwise forward-result equality with recording on/off, preservation
+of the fast scalar kernel, gradient correctness, and reuse of forward records,
+gradients and completed objective verifications. Old predictor fails all six
+new optional-recording regression cases.
+
+Evidence: `reports/forward-reuse-fast-1000-20261203/{protocol,summary}.json`,
+`metrics.jsonl`, and `reports/fast-recording-tests-20261203.log`.
+
+### Discarded slow implementation: historical measurement (2026-12-03)
+
+The 1000-target paired run completed 2000 solves with zero exceptions or time/
+evaluation-budget hits. Contrary to the intended speed improvement, the reuse
+implementation regressed end-to-end latency. Median solve times (before → after):
+
+- Placement (400 targets): 85.17 → 108.26 ms.
+- Full state (400 targets): 162.06 → 208.41 ms.
+- Edge cases (100 targets): 182.49 → 227.55 ms.
+- All 900 feasible targets: 126.00 → 157.07 ms; p90 299.64 → 362.67 ms.
+
+The median paired after/before time ratio on feasible targets is 1.256
+(25.6% slower); only 28/900 feasible cases ran faster after the change.
+Both versions met all 900 feasible targets on the independent finer numerical
+replay. Neither met the 100 conflicting targets. Every feasible pair used
+identical objective-evaluation and major-iteration counts. Numerical outputs
+are close, not bit-identical. Conflicting cases can follow different optimizer
+paths; line-search failures were 61 before versus 66 after.
+
+Source inspection suggests why: the original objective uses the specialized
+scalar `_rk4_step`, while recording uses `_step_tape` with small NumPy arrays.
+The update records every coarse trial, including line-search trials that never
+need a gradient. Eliminating the duplicate integration did not offset this
+extra cost. This is a source-based explanation, not a measured profile of cost
+shares. This implementation has been discarded and replaced by optional recording in
+the original fast forward kernel. Its historical measurements above are retained
+for provenance; they do not measure the replacement.
+
+Evidence: `reports/forward-reuse-1000-20261203/summary.json` and `metrics.jsonl`,
+with pinned baseline commit, both source hashes, configuration and raw results.
 
 For state step s_next = F(s,h), the backward pass propagates
 `lambda_s = (dF/ds).T @ lambda_next` and accumulates `dL/dh`. Drag, capped/uncapped
