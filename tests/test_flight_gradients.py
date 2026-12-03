@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+import ping_pong_sim.forward_flight as forward
 from ping_pong_sim.ball_physics import Aerodynamics
 from ping_pong_sim.forward_flight import BallState, predict_states, GRAVITY
 from ping_pong_sim.flight_gradients import flight_loss_gradient, _rhs_vjp
@@ -20,6 +21,135 @@ TARGET = ShotTarget(
     spin_direction=DirectionGoal([.1, 1, .3], .5),
     arrival_time=ScalarGoal(.3, .1),
 )
+
+
+@pytest.mark.parametrize('aero', [None, Aerodynamics(), Aerodynamics(max_lift_coefficient=.01)])
+@pytest.mark.parametrize('duration', [.237, .24])
+def test_optional_recording_keeps_fast_forward_path_and_exact_output(monkeypatch, aero, duration):
+    import ping_pong_sim.flight_gradients as gradients
+    initial = BallState([-.3,.2,1], [7,-.4,1.2], [12,90,-7], time=4.)
+    calls = []
+    original = forward._rk4_step
+    def step(*args, **kwargs):
+        calls.append(kwargs.get('record') is not None)
+        return original(*args, **kwargs)
+    def forbidden(*args, **kwargs):
+        pytest.fail('Recording fell back to the slow vectorized RHS')
+    monkeypatch.setattr(forward, '_rk4_step', step)
+    monkeypatch.setattr(forward, '_state_derivative', forbidden)
+    times = [initial.time+duration]
+    plain = forward.predict_states(initial,times,aerodynamics=aero,dt=.01)[0]
+    ordinary_steps = len(calls)
+    assert not any(calls)
+    tapes = []
+    recorded = forward.predict_states(initial,times,aerodynamics=aero,dt=.01,record=tapes)[0]
+    assert len(tapes) == ordinary_steps
+    assert len(calls) == 2*ordinary_steps
+    assert all(calls[ordinary_steps:])
+    np.testing.assert_array_equal(recorded.to_vector(),plain.to_vector())
+    assert recorded.time == plain.time
+    wrapper = gradients.record_flight(initial,duration,aerodynamics=aero,dt=.01)
+    np.testing.assert_array_equal(wrapper.arrival.to_vector(),plain.to_vector())
+
+
+@pytest.mark.parametrize('aero', [None, Aerodynamics(), Aerodynamics(max_lift_coefficient=.01)])
+@pytest.mark.parametrize('duration', [.237, .24])
+def test_record_can_be_reused_without_forward_work(monkeypatch, aero, duration):
+    import ping_pong_sim.flight_gradients as gradients
+    initial = BallState([-.3, .2, 1], [7, -.4, 1.2], [12, 90, -7], time=4.)
+    expected_arrival, expected_gradient = flight_loss_gradient(
+        initial, duration, TARGET, aerodynamics=aero, dt=.01)
+    record = gradients.record_flight(initial, duration, aerodynamics=aero, dt=.01)
+    np.testing.assert_array_equal(record.arrival.to_vector(), expected_arrival.to_vector())
+    assert record.arrival.time == expected_arrival.time
+    def forbidden(*args, **kwargs):
+        pytest.fail('Backward pass repeated forward integration')
+    monkeypatch.setattr(forward, '_rk4_step', forbidden)
+    for _ in range(2):
+        np.testing.assert_array_equal(
+            gradients.recorded_loss_gradient(record, TARGET), expected_gradient)
+
+
+@pytest.mark.parametrize('gradient_first', [False, True])
+def test_solver_reuses_forward_and_backward_work(monkeypatch, gradient_first):
+    from types import SimpleNamespace
+    import ping_pong_sim.inverse_shot as solver
+    import ping_pong_sim.flight_gradients as gradients
+    steps = []
+    backward_steps = []
+    ordinary_predictions = []
+    original_step = forward._rk4_step
+    original_backward = gradients._step_vjp
+    original_predict = solver.predict_states
+    def step(*args, **kwargs):
+        if kwargs.get('record') is not None:
+            steps.append(1)
+        return original_step(*args, **kwargs)
+    def backward(*args, **kwargs):
+        backward_steps.append(1)
+        return original_backward(*args, **kwargs)
+    def predict(*args, **kwargs):
+        ordinary_predictions.append(kwargs['dt'])
+        return original_predict(*args, **kwargs)
+    monkeypatch.setattr(forward, '_rk4_step', step)
+    monkeypatch.setattr(gradients, '_step_vjp', backward)
+    monkeypatch.setattr(solver, 'predict_states', predict)
+    def inspect(fun, x, *, jac, **kwargs):
+        # The search has already evaluated x once. Its recorded forward pass
+        # must be reused by the first and subsequent gradient requests.
+        before = len(steps)
+        assert before > 0
+        baseline = jac(x)
+        assert len(steps) == before
+        count = len(backward_steps)
+        baseline_copy = baseline.copy()
+        baseline[:] = 12345  # Caller mutation must not corrupt cached gradients.
+        np.testing.assert_array_equal(jac(x), baseline_copy)
+        assert len(backward_steps) == count
+
+        y = x.copy()
+        y[0] += .001
+        if gradient_first:
+            jac(y)  # Gradient may be requested before objective at a new point.
+            after = len(steps)
+            fun(y)
+        else:
+            fun(y)
+            after = len(steps)
+            jac(y)
+        assert after > before
+        assert len(steps) == after
+        # Returning to a recent point must not use stale settings or repeat work.
+        np.testing.assert_array_equal(jac(x), baseline_copy)
+        assert len(steps) == after
+        # Objective revisits also reuse the score and verification, not only
+        # the coarse flight. Validity cannot change within this fixed search.
+        predictions = len(ordinary_predictions)
+        fun(x)
+        assert len(steps) == after
+        assert len(ordinary_predictions) == predictions
+        return SimpleNamespace(x=y, success=True, status=0, message='inspected')
+    monkeypatch.setattr(solver, 'minimize', inspect)
+    cfg = SearchConfig(gradient_mode='backprop', starts=1, wall_time_s=10,
+                       dt=.01, verify_dt=.002, max_evaluations=100)
+    # Gravity-only skips aerodynamic seed-correction simulations. Every ordinary
+    # prediction must therefore be fine verification, not a duplicate coarse pass.
+    for _ in range(2):  # A new solve must build its own records.
+        result = solver.search_shot([0, 0, 1], TARGET, config=cfg, aerodynamics=None)
+        assert result.gradient_evaluations == 2
+    assert ordinary_predictions
+    assert set(ordinary_predictions) == {cfg.verify_dt}
+
+
+def test_finite_difference_solver_does_not_record(monkeypatch):
+    import ping_pong_sim.flight_gradients as gradients
+    def forbidden(*args, **kwargs):
+        pytest.fail('Finite differences should not record a backprop tape')
+    monkeypatch.setattr(gradients, 'record_flight', forbidden)
+    result = search_shot([0, 0, 1], TARGET, aerodynamics=None, config=SearchConfig(
+        starts=1, max_iterations=2, max_evaluations=100, wall_time_s=10))
+    assert result.candidate is not None
+    assert result.gradient_evaluations == 0
 
 
 @pytest.mark.parametrize('aero', [None, Aerodynamics(), Aerodynamics(max_lift_coefficient=.01)])

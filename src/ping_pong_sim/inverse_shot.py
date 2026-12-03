@@ -6,6 +6,7 @@ Geometry is a replay filter, not a smooth obstacle-avoidance planner.
 from __future__ import annotations
 
 from dataclasses import dataclass, fields, replace
+from collections import OrderedDict
 import math
 import time
 from typing import Any
@@ -456,7 +457,7 @@ def _search_core(launch_position, target: ShotTarget, *,
     evaluation and can overrun the wall budget by one evaluation.
     """
     if config.gradient_mode == "backprop":
-        from .flight_gradients import flight_loss_gradient, validate_backend
+        from .flight_gradients import record_flight, recorded_loss_gradient, validate_backend
         validate_backend(aerodynamics)
     position = _vector(launch_position)
     started = time.monotonic()
@@ -473,6 +474,21 @@ def _search_core(launch_position, target: ShotTarget, *,
     optimizer_reports = []
     cache_x = None
     cache_value = None
+    # Search-local, exact-input LRU. Keep memory bounded even for long searches;
+    # no recordings are shared across targets, dynamics, or search configurations.
+    flight_cache = OrderedDict()
+
+    def recorded_entry(x):
+        key = tuple(x)
+        if key not in flight_cache:
+            launch, duration = decode(x)
+            record = record_flight(launch, duration, aerodynamics=aerodynamics, dt=cfg.dt)
+            # Recorded forward flight, lazy scaled gradient, verified objective.
+            flight_cache[key] = [record, None, None]
+            if len(flight_cache) > 8:
+                flight_cache.popitem(last=False)
+        flight_cache.move_to_end(key)
+        return flight_cache[key]
     trace_costs = {} if trace is not None else None
     iteration = 0
 
@@ -510,13 +526,15 @@ def _search_core(launch_position, target: ShotTarget, *,
         nonlocal gradient_evaluations
         if time.monotonic() - started >= cfg.wall_time_s:
             raise _BudgetExpired("time_budget")
-        launch, duration = decode(x)
-        _, gradient = flight_loss_gradient(launch, duration, target,
-                                           aerodynamics=aerodynamics, dt=cfg.dt)
-        gradient_evaluations += 1
-        if not np.isfinite(gradient).all():
-            raise FloatingPointError("Nonfinite backprop gradient")
-        return gradient * scales
+        entry = recorded_entry(x)
+        if entry[1] is None:
+            gradient = recorded_loss_gradient(entry[0], target)
+            gradient_evaluations += 1
+            if not np.isfinite(gradient).all():
+                raise FloatingPointError("Nonfinite backprop gradient")
+            entry[1] = gradient * scales
+        # Do not expose the cached array to mutation by an optimizer/caller.
+        return entry[1].copy()
 
     def direction_valid(state):
         return ((target.velocity_direction is None or
@@ -528,6 +546,11 @@ def _search_core(launch_position, target: ShotTarget, *,
         nonlocal evaluations, rejected, unsupported, best, cache_x, cache_value
         if cache_x is not None and np.array_equal(x, cache_x):
             return cache_value
+        if cfg.gradient_mode == "backprop":
+            entry = flight_cache.get(tuple(x))
+            if entry is not None and entry[2] is not None:
+                flight_cache.move_to_end(tuple(x))
+                return entry[2]
         if evaluations >= cfg.max_evaluations:
             raise _BudgetExpired("evaluation_budget")
         if time.monotonic() - started >= cfg.wall_time_s:
@@ -535,7 +558,10 @@ def _search_core(launch_position, target: ShotTarget, *,
         evaluations += 1
         launch, duration = decode(x)
         try:
-            coarse = predict_states(launch, [duration], aerodynamics=aerodynamics, dt=cfg.dt)[0]
+            if cfg.gradient_mode == "backprop":
+                coarse = recorded_entry(x)[0].arrival
+            else:
+                coarse = predict_states(launch, [duration], aerodynamics=aerodynamics, dt=cfg.dt)[0]
             cost, _, coarse_errors = score_state(coarse, duration, target)
             if not math.isfinite(cost):
                 raise FloatingPointError("Nonfinite objective")
@@ -598,6 +624,10 @@ def _search_core(launch_position, target: ShotTarget, *,
             cost = 1e30
         cache_x = np.array(x, copy=True)
         cache_value = cost
+        if cfg.gradient_mode == "backprop":
+            entry = flight_cache.get(tuple(x))
+            if entry is not None:
+                entry[2] = cost
         if trace is not None:
             trace_costs[tuple(x)] = cost
             record_trace("evaluation", x, cost)

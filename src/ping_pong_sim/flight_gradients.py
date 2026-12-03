@@ -9,10 +9,11 @@ active branch; angular loss has no unique derivative at exact antiparallelism.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 import numpy as np
 
 from .ball_physics import Aerodynamics, MASS, INERTIA, RADIUS
-from .forward_flight import BallState, GRAVITY, _state_derivative
+from .forward_flight import BallState, GRAVITY, predict_states
 
 
 def validate_backend(aerodynamics):
@@ -67,21 +68,14 @@ def _rhs_vjp(state, adjoint, aero):
     return np.array([0., 0., 0., pvx, pvy, pvz, bwx, bwy, bwz])
 
 
-def _step_tape(s, h, aero):
-    def f(x):
-        return _state_derivative(x, aero, GRAVITY, MASS, INERTIA)
-    k1 = f(s)
-    y2 = s + h * k1 / 2
-    k2 = f(y2)
-    y3 = s + h * k2 / 2
-    k3 = f(y3)
-    y4 = s + h * k3
-    k4 = f(y4)
-    result = s + h * (k1 + 2*k2 + 2*k3 + k4) / 6
-    return result, (s, h, y2, y3, y4, k1, k2, k3, k4)
-
-
 def _step_vjp(tape, adjoint, aero):
+    if aero is None:
+        s, h, gravity = tape
+        sbar = adjoint.copy()
+        sbar[3:6] += h * adjoint[:3]
+        hbar = (np.dot(adjoint[:3], s[3:6] + h*gravity)
+                + np.dot(adjoint[3:6], gravity))
+        return sbar, float(hbar)
     s, h, y2, y3, y4, k1, k2, k3, k4 = tape
     sbar = adjoint.copy()
     hbar = np.dot(adjoint, (k1 + 2*k2 + 2*k3 + k4) / 6)
@@ -140,30 +134,49 @@ def terminal_loss_gradient(state, duration, target):
     return g, gt
 
 
-def flight_loss_gradient(initial, duration, target, *, aerodynamics=Aerodynamics(), dt=.004):
-    """Return (arrival, gradient wrt [v0_xyz, spin0_xyz, duration]).
+@dataclass(frozen=True)
+class RecordedFlight:
+    """Forward result and RK4 working, bound to its dynamics and duration."""
 
-    This is a forward recording pass followed by reverse RK4 VJPs, not finite
-    differences or forward sensitivity propagation. Time is elapsed; the inverse
-    solver launches at time zero. Memory scales with the number of RK4 steps.
+    arrival: BallState
+    duration: float
+    aerodynamics: Aerodynamics | None
+    tapes: tuple
+
+
+def record_flight(initial, duration, *, aerodynamics=Aerodynamics(), dt=.004):
+    """Simulate once, retaining the working needed by reverse mode.
+
+    Duration is elapsed time. Callers not needing derivatives can continue to
+    use predict_states without recording overhead. Memory is O(RK4 steps).
     """
     validate_backend(aerodynamics)
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("duration must be positive and finite")
     if not math.isfinite(dt) or dt <= 0:
         raise ValueError("dt must be positive and finite")
-    s = initial.to_vector()
-    now = 0.
     tapes = []
-    while duration - now > 1e-12:
-        h = min(dt, duration - now)
-        s, tape = _step_tape(s, h, aerodynamics)
-        tapes.append(tape)
-        now += h
-    arrival = BallState.from_vector(s, time=initial.time + now)
-    adjoint, gt = terminal_loss_gradient(arrival, duration, target)
+    arrival = predict_states(initial, [initial.time + duration],
+                             aerodynamics=aerodynamics, dt=dt, record=tapes)[0]
+    return RecordedFlight(arrival, duration, aerodynamics, tuple(tapes))
+
+
+def recorded_loss_gradient(record, target):
+    """Differentiate an existing recording; performs no forward integration."""
+    tapes = record.tapes
+    adjoint, gt = terminal_loss_gradient(record.arrival, record.duration, target)
     for i in range(len(tapes)-1, -1, -1):
-        adjoint, gh = _step_vjp(tapes[i], adjoint, aerodynamics)
+        adjoint, gh = _step_vjp(tapes[i], adjoint, record.aerodynamics)
         if i == len(tapes)-1:
             gt += gh  # Only final step length varies inside this schedule.
-    return arrival, np.r_[adjoint[3:9], gt]
+    return np.r_[adjoint[3:9], gt]
+
+
+def flight_loss_gradient(initial, duration, target, *, aerodynamics=Aerodynamics(), dt=.004):
+    """Return (arrival, gradient wrt [v0_xyz, spin0_xyz, duration]).
+
+    Convenience wrapper for callers needing both passes immediately. The inverse
+    solver instead shares record_flight between its objective and gradient.
+    """
+    record = record_flight(initial, duration, aerodynamics=aerodynamics, dt=dt)
+    return record.arrival, recorded_loss_gradient(record, target)
