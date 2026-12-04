@@ -63,3 +63,60 @@ def test_zero_magnus_reports_spin_unobservable_and_predict_matches_shared_kernel
         BallState(result.position, result.velocity, result.spin, result.epoch), times,
         aerodynamics=aero, dt=result.dt, gravity=GRAVITY)])
     np.testing.assert_allclose(result.predict(times), expected)
+
+
+@pytest.mark.parametrize("kwargs", [
+    dict(initial_position=[1., 0., 1.]),
+    dict(initial_position_cov=np.eye(3)),
+    dict(initial_position=[1., 2.], initial_position_cov=np.eye(3)),
+    dict(initial_position=[1., np.nan, 1.], initial_position_cov=np.eye(3)),
+    dict(initial_position=[1., 0., 1.], initial_position_cov=np.ones(3)),
+    dict(initial_position=[1., 0., 1.], initial_position_cov=np.diag([1., 0., 1.])),
+    dict(initial_position=[1., 0., 1.], initial_position_cov=-np.eye(3)),
+    dict(initial_position=[1., 0., 1.], initial_position_cov=np.full((3, 3), np.nan)),
+    dict(initial_position=[1., 0., 1.], initial_position_cov=[[1., .1, 0.], [0., 1., 0.], [0., 0., 1.]]),
+])
+def test_rejects_invalid_position_prior(kwargs):
+    obs = observations(BallState([2., .2, 1.], [-3., 0., 1.], [0., 0., 0.]), np.linspace(0, .1, 7))
+    with pytest.raises(ValueError):
+        estimate(obs, **kwargs)
+
+
+def test_position_prior_is_soft_and_uses_its_covariance():
+    state = BallState([2., .2, 1.], [-3., .4, 1.], [0., 0., 0.])
+    times = np.linspace(5., 5.2, 9)
+    state = BallState(state.position, state.velocity, state.spin, times[0])
+    obs = observations(state, times)
+    anchor = state.position + [.08, -.04, .03]
+    # Correlated covariance exercises full Gaussian whitening, not just diagonal sigma.
+    shape = np.array([[1., .4, 0.], [.4, 2., .2], [0., .2, 1.]])
+    aero = Aerodynamics(lift_slope=0)
+    strong = estimate(obs, aerodynamics=aero, initial_position=anchor,
+                      initial_position_cov=shape * 1e-8, max_nfev=70)
+    weak = estimate(obs, aerodynamics=aero, initial_position=anchor,
+                    initial_position_cov=shape * 1e4, max_nfev=70)
+    assert np.linalg.norm(strong.position - anchor) < .002
+    assert np.linalg.norm(weak.position - state.position) < .002
+    assert np.linalg.norm(weak.position - anchor) > .05
+    assert strong.epoch == times[0]
+    assert strong.status == weak.status == "spin_unobservable"
+
+
+def test_position_prior_does_not_replace_exact_flight_or_change_inputs():
+    state = BallState([1.2, -.5, 2.], [4., 1.5, .7], [0., 0., 80.])
+    times = np.linspace(0, .7, 15)
+    obs = observations(state, times)
+    prior = state.position.copy()
+    cov = np.diag([.02, .03, .05])**2
+    before_obs, before_prior, before_cov = obs.copy(), prior.copy(), cov.copy()
+    fit = estimate(obs, initial_position=prior, initial_position_cov=cov, max_nfev=70)
+    np.testing.assert_allclose(fit.position, state.position, atol=1e-4)
+    np.testing.assert_allclose(fit.spin, state.spin, atol=.02)
+    future = [.9]
+    expected = predict_states(state, future, dt=.01)[0].position
+    np.testing.assert_allclose(fit.predict(future)[0], expected, atol=1e-4)
+    assert fit.state_std is not None
+    assert np.all(fit.state_std[:3] <= np.sqrt(np.diag(cov)) * 1.001)
+    np.testing.assert_array_equal(obs, before_obs)
+    np.testing.assert_array_equal(prior, before_prior)
+    np.testing.assert_array_equal(cov, before_cov)

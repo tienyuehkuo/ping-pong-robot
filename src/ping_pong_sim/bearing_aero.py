@@ -51,13 +51,19 @@ class BearingAeroEstimate:
 
 def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              aerodynamics: Aerodynamics = Aerodynamics(), dt: float = 0.01,
-             max_nfev: int = 100) -> BearingAeroEstimate:
+             max_nfev: int = 100, initial_position=None,
+             initial_position_cov=None) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     Uses geometric least squares then robust angular refinement, with broad
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
     Jacobian rank/conditioning describe this fit only; a good fit cannot establish
     unique spin. `state_std` is a local linearized scale, not a full posterior.
+    Optional initial_position (3,) and initial_position_cov (3,3), in metres
+    and metres squared, describe a Gaussian position measurement at the FIRST
+    observation timestamp, in observer-relative +Z-up coordinates. Supply both
+    or neither. Covariance must be symmetric positive definite; this is a soft
+    constraint, not fixed truth. Diagnostics include the prior information.
     """
     obs = np.asarray(observations, dtype=float)
     if obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 5 or not np.isfinite(obs).all():
@@ -70,6 +76,21 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         raise ValueError("max_nfev must be a positive integer")
     if not isinstance(aerodynamics, Aerodynamics):
         raise TypeError("aerodynamics must be an Aerodynamics instance")
+    if (initial_position is None) != (initial_position_cov is None):
+        raise ValueError("initial_position and initial_position_cov must be supplied together")
+    prior = chol = None
+    if initial_position is not None:
+        prior = np.asarray(initial_position, dtype=float)
+        cov = np.asarray(initial_position_cov, dtype=float)
+        if prior.shape != (3,) or not np.isfinite(prior).all():
+            raise ValueError("initial_position must be a finite 3-vector")
+        if (cov.shape != (3, 3) or not np.isfinite(cov).all()
+                or not np.allclose(cov, cov.T, rtol=1e-10, atol=1e-14)):
+            raise ValueError("initial_position_cov must be finite and symmetric 3x3")
+        try:
+            chol = np.linalg.cholesky(cov)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("initial_position_cov must be positive definite") from exc
 
     u = directions(obs[:, 0], obs[:, 1]); epoch = float(obs[0, 2]); times = obs[:, 2]
     # Initialize range/velocity by linearizing ray constraints around a nominal range.
@@ -86,6 +107,10 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         A = np.column_stack((np.ones(len(obs)), times-epoch))
         pv, *_ = np.linalg.lstsq(A, points, rcond=None)
         p0, v0 = pv[0], pv[1]
+    if prior is not None:
+        # A range-informed seed avoids starting on the wrong depth branch.
+        v0 *= np.linalg.norm(prior) / max(np.linalg.norm(p0), 1e-8)
+        p0 = prior.copy()
     x0 = np.r_[p0, v0, np.zeros(3)]
     # Broad physical/numerical bounds prevent pathological ranges and optimizer excursions.
     lower = np.array([-20., -20., -5., -80., -80., -50., -3000., -3000., -3000.])
@@ -102,7 +127,18 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         norm = np.maximum(np.linalg.norm(p, axis=1), 1e-12)
         q = p / norm[:, None]
         # Chord residual is sign-sensitive and locally equivalent to angular residual.
-        return ((q-u) / angular_sigma_rad).ravel()
+        bearing = ((q-u) / angular_sigma_rad).ravel()
+        if prior is None:
+            return bearing
+        return np.r_[bearing, np.linalg.solve(chol, x[:3] - prior)]
+
+    def robust_bearings_only(z):
+        # Gaussian position information stays quadratic, even during robust
+        # bearing refinement. Do not silently downweight a trusted anchor.
+        rho = np.vstack((2 * (np.sqrt(1 + z) - 1),
+                         1 / np.sqrt(1 + z), -0.5 / (1 + z)**1.5))
+        rho[:, -3:] = np.vstack((z[-3:], np.ones(3), np.zeros(3)))
+        return rho
 
     # First solve the smooth geometric objective. Starting a robust loss at
     # tiny sensor sigma flattens large initialization errors and stalls depth/spin.
@@ -110,7 +146,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
                         x_scale=np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.]),
                         max_nfev=int(max_nfev))
     if angular_sigma_rad >= 1e-5:
-        refined = least_squares(residual, fit.x, bounds=(lower, upper), loss="soft_l1",
+        refined = least_squares(residual, fit.x, bounds=(lower, upper),
+                                loss="soft_l1" if prior is None else robust_bearings_only,
                                 x_scale="jac", max_nfev=int(max_nfev))
         fit = refined
     p = predicted(fit.x); norms = np.linalg.norm(p, axis=1)
@@ -124,7 +161,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     steps = 1e-5 * scales
     J = np.column_stack([(residual(fit.x + np.eye(9)[i]*steps[i]) -
                           residual(fit.x - np.eye(9)[i]*steps[i])) *
-                         angular_sigma_rad / (2*steps[i]) for i in range(9)])
+                         1 / (2*steps[i]) for i in range(9)])
     J *= scales
     singular = np.linalg.svd(J, compute_uv=False)
     threshold = singular[0] * 1e-8 if len(singular) and singular[0] else 0.
@@ -133,7 +170,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     _, _, vh = np.linalg.svd(J, full_matrices=False)
     std = None
     if rank == 9 and condition < 1e8:
-        std = scales * np.sqrt(np.sum((vh.T * (angular_sigma_rad / np.maximum(singular, 1e-300)))**2, axis=1))
+        std = scales * np.sqrt(np.sum((vh.T / np.maximum(singular, 1e-300))**2, axis=1))
     status = "ill_conditioned" if rank < 9 or condition >= 1e8 else ("ok" if fit.success else "not_converged")
     if aerodynamics.lift_slope == 0 or aerodynamics.max_lift_coefficient == 0:
         status = "spin_unobservable"
