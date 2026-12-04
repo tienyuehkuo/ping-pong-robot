@@ -36,7 +36,13 @@ def test_both_solutions_execute_real_collision(pair):
         np.testing.assert_allclose(clip['positions'][0], case['initial'].position)
         assert not report['witness_disclosed_to_solver']
         assert 'target_errors_at_requested_time' in report['simulation']
-    assert b['report']['flight']['gradient_evaluations'] > 0
+    flight = b['report']['flight']
+    if flight['gradient_evaluations'] == 0:
+        # A verified seed hit now exits before any derivative is needed.
+        assert flight['status'] == flight['termination'] == 'target_met'
+        assert flight['evaluations'] == 1
+    else:
+        assert flight['gradient_evaluations'] > 0
     # Incoming trajectories stay identical before the independently moving disks touch.
     mask = a['interaction']['times'] < -.01
     np.testing.assert_allclose(a['interaction']['positions'][mask], b['interaction']['positions'][mask])

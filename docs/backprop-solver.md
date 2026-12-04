@@ -8,6 +8,10 @@ config = SearchConfig(gradient_mode="backprop")
 result = search_shot(launch_position, target, config=config)
 ```
 
+For the opt-in fixed-rate projected gradient-descent optimizer and a paired
+learning-rate experiment, see [gradient-descent.md](gradient-descent.md).
+SLSQP remains the default optimizer.
+
 ## What changes
 
 Only derivative calculation: SLSQP receives an explicit loss gradient and exact
