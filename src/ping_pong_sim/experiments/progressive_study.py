@@ -3,7 +3,7 @@ Run with PYTHONPATH=src python -m ping_pong_sim.experiments.progressive_study.
 """
 from __future__ import annotations
 import argparse
-from dataclasses import replace, asdict
+from dataclasses import replace, asdict, fields
 import hashlib
 import json
 from pathlib import Path
@@ -33,15 +33,17 @@ def common_start(launch, target):
     state = BallState(launch.position,velocity,spin)
     return ShotCandidate(state,state,duration,float('inf'),{},{},None,0.)
 
-def run(output, count=200, seed=20261215):
+def run(output, count=200, seed=20261215, *, fixed_only=False, tight_stress=False):
+    variants = {k:v for k,v in VARIANTS.items() if not v} if fixed_only else VARIANTS
     if count < 10:
         raise ValueError('count must be at least 10 to include all target cohorts')
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
     path=output/'rows.jsonl'
     if path.exists(): raise FileExistsError('Use a fresh output directory; never overwrite raw rows')
     source=Path(__file__).parents[1]/'inverse_shot.py'
-    protocol=dict(count=count,seed=seed,variants=VARIANTS,thresholds=THRESHOLDS,fixed_dt=FIXED_DT,config=asdict(CONFIG),
+    protocol=dict(count=count,seed=seed,variants=variants,tight_stress=tight_stress,thresholds=THRESHOLDS,fixed_dt=FIXED_DT,config=asdict(CONFIG),
                   solver_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                  runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   python=platform.python_version(), independent_dt=.00025,
                   shared_start='target-only ballistic velocity, requested spin; no witness',
                   ordering='rotate variants by target index; single process; BLAS one thread')
@@ -52,36 +54,47 @@ def run(output, count=200, seed=20261215):
     with path.open('w') as stream:
         for index in range(count):
             launch,target,metadata=make_case(seed,index)
+            profile = 'tight_10x' if tight_stress and index%50>=40 else 'nominal'
+            if profile == 'tight_10x':
+                target = replace(target, **{f.name: replace(getattr(target,f.name), tolerance=getattr(target,f.name).tolerance*.1)
+                    for f in fields(target) if getattr(target,f.name) is not None})
             warm=common_start(launch,target)
-            names=list(VARIANTS); names=names[index%len(names):]+names[:index%len(names)]
+            names=list(variants); names=names[index%len(names):]+names[:index%len(names)]
             initials=[]
             for name in names:
                 cfg=replace(CONFIG,gradient_mode='backprop',dt=FIXED_DT.get(name,.004),
-                            timestep_schedule=VARIANTS[name],
+                            timestep_schedule=variants[name],
                             refinement_tolerance_multipliers=THRESHOLDS.get(name,()))
                 trace=[];start=time.perf_counter()
                 result=search_shot(launch.position,target,config=cfg,warm_start=warm,trace=trace)
                 elapsed=1000*(time.perf_counter()-start)
-                errors={};hit=False
+                errors={};hit=False; normalized={}; numerical_disagreement={}
                 if result.candidate is not None:
                     c=result.candidate
                     arrival=predict_states(c.launch,[c.duration],dt=.00025)[0]
                     _,errors,_=score_state(arrival,c.duration,target)
                     hit=_target_met(target,errors)
+                    normalized={k:abs(v)/getattr(target,k).tolerance for k,v in errors.items()}
+                    numerical_disagreement={k:abs(v-c.errors[k])/getattr(target,k).tolerance for k,v in errors.items()}
                 initial=next(t['x'] for t in trace if t['event']=='evaluation');initials.append(initial)
-                row=dict(index=index,kind=metadata['kind'],subtype=metadata['subtype'],variant=name,
+                row=dict(index=index,seed=seed,tolerance_profile=profile,normalized_errors=normalized,
+                         numerical_disagreement=numerical_disagreement,
+                         tolerances={f.name:getattr(target,f.name).tolerance for f in fields(target) if getattr(target,f.name) is not None},
+                         solution_launch=result.candidate.launch.to_vector().tolist() if result.candidate is not None else None,
+                         solution_duration=result.candidate.duration if result.candidate is not None else None,kind=metadata['kind'],subtype=metadata['subtype'],variant=name,
                          elapsed_ms=elapsed,independent_met=hit,configured_met=result.status=='target_met',
                          errors=errors,evaluations=result.evaluations,gradients=result.gradient_evaluations,
                          termination=result.termination,reports=result.optimizer_reports,trace=trace)
                 stream.write(json.dumps(row)+'\n');stream.flush()
             assert all(x==initials[0] for x in initials), 'Paired initial decisions must match exactly'
             if (index+1)%10==0: print(f'Completed {index+1}/{count} targets',flush=True)
-    return analyze(output)
+    return analyze(output, variants)
 
-def analyze(output):
+def analyze(output, variants=None):
+    variants = VARIANTS if variants is None else variants
     output=Path(output);rows=[json.loads(l) for l in (output/'rows.jsonl').read_text().splitlines()]
     summary={}
-    for name in VARIANTS:
+    for name in variants:
         group=[r for r in rows if r['variant']==name and r['kind']!='conflicting']
         lat=[r['elapsed_ms'] for r in group]
         base={r['index']:r for r in rows if r['variant']=='fixed_4ms' and r['kind']!='conflicting'}
@@ -96,8 +109,8 @@ def analyze(output):
             after_only=sum(r['independent_met'] and not base[r['index']]['independent_met'] for r in group),
             conflicting_hits=sum(r['independent_met'] for r in rows if r['variant']==name and r['kind']=='conflicting'))
     (output/'summary.json').write_text(json.dumps(summary,indent=2))
-    image=Image.new('RGB',(1500,350+200*len(VARIANTS)),'#101925');d=ImageDraw.Draw(image)
-    d.text((40,25),'Coarse-to-fine flight search: paired pilot',font=font(32),fill='white')
+    image=Image.new('RGB',(1500,350+200*len(variants)),'#101925');d=ImageDraw.Draw(image)
+    d.text((40,25),'Flight integration timestep: paired comparison',font=font(32),fill='white')
     d.text((40,75),'Same target-only starts | SLSQP backprop | independent 0.25 ms replay | no MuJoCo',font=font(18),fill='#b7c6d9')
     colors=['#79cfff','#bfaaff','#ed9ac2','#f0ae55','#8fdf9c']
     for k,(name,s) in enumerate(summary.items()):
@@ -106,12 +119,13 @@ def analyze(output):
         d.text((40,y+45),f"Success {s['hits']}/{s['n']} | median {s['median_ms']:.1f} ms | p95 {s['p95_ms']:.1f} ms",font=font(23),fill='white')
         d.text((40,y+85),f"Within 33.3 ms and successful: {s['hit_by_frame']}/{s['n']} | paired speedup {s['paired_median_speedup']:.2f}x",font=font(23),fill='white')
         width=int(1300*s['hits']/max(s['n'],1));d.rectangle((40,y+130,40+width,y+150),fill=color)
-    d.text((40,150+200*len(VARIANTS)),'Exploratory pilot, not a production real-time guarantee. Includes failed solves in timing.',font=font(20),fill='#b7c6d9')
-    d.text((40,190+200*len(VARIANTS)),'Conflicting targets reported separately; one timing measurement per target/variant.',font=font(20),fill='#b7c6d9')
+    d.text((40,150+200*len(variants)),'Exploratory pilot, not a production real-time guarantee. Includes failed solves in timing.',font=font(20),fill='#b7c6d9')
+    d.text((40,190+200*len(variants)),'Conflicting targets reported separately; one timing measurement per target/variant.',font=font(20),fill='#b7c6d9')
     image.save(output/'overview.png')
     print(json.dumps(summary,indent=2),flush=True)
     return summary
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--output',required=True);p.add_argument('--count',type=int,default=200);p.add_argument('--seed',type=int,default=20261215)
-    a=p.parse_args();run(a.output,a.count,a.seed)
+    p.add_argument('--fixed-only',action='store_true');p.add_argument('--tight-stress',action='store_true')
+    a=p.parse_args();run(a.output,a.count,a.seed,fixed_only=a.fixed_only,tight_stress=a.tight_stress)
