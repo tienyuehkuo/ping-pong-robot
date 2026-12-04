@@ -4,6 +4,13 @@
 
 # Generic inverse shot search
 
+Current default (2026-12-04): 64 ms controller flight-search integration,
+with unchanged 1 ms verification and target tolerances. Explicit dt overrides
+remain supported. Physics/world integration and standalone predictor defaults
+are unchanged. See `large-step-sweep.md` for accuracy/speed tradeoffs.
+The separate direct-contact optimizer retains its own 4 ms default; it was not
+the solver covered by this timestep sweep.
+
 This controller-side prototype asks: **for a desired relative displacement
 (and optional arrival velocity, spin, and time), what outgoing velocity and
 spin best approach the target, and when?**
