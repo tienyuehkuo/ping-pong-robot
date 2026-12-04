@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Bearing-only flight · MuJoCo</title>
+<style>body{background:#101925;color:#e5eef7;font:16px system-ui;max-width:1060px;margin:auto;padding:20px}canvas{width:100%;background:black}button,select,input{margin:7px;padding:8px;background:#23344a;color:white;border:1px solid #62748b}#scrub{width:65%}.note{color:#b9c9dc}#stats{font-variant-numeric:tabular-nums;white-space:pre-wrap}</style>
+<h1>Bearing-only reconstruction vs MuJoCo flight</h1>
+<p><span style="color:#ff660d">Orange: independently simulated truth</span> · <span style="color:#fff219">Yellow: fitted segment</span> · <span style="color:#19d9ff">Cyan: future prediction</span></p>
+<p class="note">Gravity-only free flight. No table, drag, spin or collisions. White cube: fixed observer; grey lines: measured bearings. Floor is a non-colliding visual reference.</p>
+<canvas id="view" width="960" height="640"></canvas>
+<div><button id="pause">Pause</button><button id="replay">Replay</button><select id="speed"><option value=".25">0.25×</option><option selected value=".5">0.5×</option><option value="1">1×</option></select><select id="camera"><option value="overview">Overview</option><option value="side">Side</option></select></div>
+<div><input id="scrub" type="range" min="0" max="30" value="0"><span id="clock"></span></div><p id="stats">Loading native MuJoCo frames…</p>
+<p class="note">Batch fit: all observations in the yellow segment are used before replay starts. This is NOT an online estimate available at frame zero. Beyond that segment, no new observations enter the solver. Orange/cyan markers share the same playback clock; exact-data paths should overlap.</p>
+<p><a href="./state" download="bearing-flight.json">Download measurements, predicted path and evaluation truth (JSON)</a></p>
+<script>
+const $=id=>document.getElementById(id), ctx=$('view').getContext('2d');
+window.demoStats={ready:false,paused:false,currentFrame:0,distinctFrames:0,camera:'overview'};
+let data,images={},position=0,last,rate=.5;const seen=new Set();
+function draw(){let s=window.demoStats,i=Math.min(30,Math.floor(position));s.currentFrame=i;ctx.drawImage(images[s.camera][i],0,0);seen.add(s.camera+':'+i);s.distinctFrames=seen.size;$('scrub').value=i;$('clock').textContent=data.times[i].toFixed(3)+' s';$('stats').textContent='Observations: '+data.observations+' over '+data.observed_until_s.toFixed(3)+' s | noise: '+data.noise_rad+' rad | status: '+data.status+' | Fit: '+data.fit_ms.toFixed(2)+' ms | current 3D error: '+(data.errors_m[i]*1000).toFixed(2)+' mm | error 200 ms after observations: '+(data.future_200ms_error_m*1000).toFixed(2)+' mm';}
+$('pause').onclick=()=>{demoStats.paused=!demoStats.paused;$('pause').textContent=demoStats.paused?'Play':'Pause'};
+$('replay').onclick=()=>{position=0;demoStats.paused=false;$('pause').textContent='Pause';draw()};
+$('scrub').oninput=()=>{position=Number($('scrub').value);demoStats.paused=true;$('pause').textContent='Play';draw()};
+$('speed').onchange=()=>rate=Number($('speed').value);
+$('camera').onchange=()=>{demoStats.camera=$('camera').value;draw()};
+function tick(now){if(last!==undefined&&!demoStats.paused){position+=Math.min((now-last)/1000,.1)*30*rate;if(position>30)position=0;draw()}last=now;requestAnimationFrame(tick)}
+(async()=>{try{const response=await fetch('./state');if(!response.ok)throw Error('state load failed');data=await response.json();for(const camera of ['overview','side'])images[camera]=await Promise.all(data.times.map((_,i)=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error('frame load failed'));image.src='./frame/'+camera+'/'+i})));demoStats.ready=true;draw();requestAnimationFrame(tick)}catch(e){demoStats.error=String(e);$('stats').textContent=String(e)}})();
+</script></html>
