@@ -36,7 +36,7 @@ def serial(value):
 
 def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
               lead=.14, reaction_delay=.03, scenario=None, minimum_follow=0.,
-              flight_wall_s=4., contact_wall_s=1., gradient_mode="finite_difference", contact_law=None):
+              flight_wall_s=4., contact_wall_s=1., gradient_mode="finite_difference", contact_law=None, flight_dt=.064):
     if gradient_mode not in ('finite_difference', 'backprop'):
         raise ValueError('invalid gradient mode')
     if mode not in ('reachable','arbitrary'):raise ValueError('mode must be reachable or arbitrary')
@@ -46,6 +46,8 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
         raise ValueError('interception lead must be in [.05,.3] seconds')
     if not math.isfinite(reaction_delay) or not 0<=reaction_delay<lead:
         raise ValueError('reaction delay must be nonnegative and less than interception lead')
+    if not math.isfinite(flight_dt) or flight_dt <= .001:
+        raise ValueError('flight_dt must be finite and greater than 1 ms verification')
     rng=np.random.default_rng(seed)
     initial=BallState([.3,rng.uniform(-.13,.13),rng.uniform(1.16,1.25)],
                       [rng.uniform(3.5,4.5),rng.uniform(-.2,.2),rng.uniform(.1,.6)],rng.uniform(-30,30,3))
@@ -69,14 +71,14 @@ def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
     # No witness state is supplied as a seed; both inverse stages must solve.
     flight=search_shot(intercept.position,target,config=SearchConfig(
         starts=2,max_evaluations=budget,wall_time_s=flight_wall_s,max_iterations=70,gradient_mode=gradient_mode,
-        time_bounds=(.05,1.) if scenario is not None else (.18,.4),dt=.004,verify_dt=.001))
+        time_bounds=(.05,1.) if scenario is not None else (.18,.4),dt=flight_dt,verify_dt=.001))
     desired=flight.candidate
     report=dict(seed=int(seed),mode=mode,initial=serial(dict(position=initial.position,velocity=initial.velocity,spin=initial.spin)),
         interception=serial(dict(position=intercept.position,velocity=intercept.velocity,spin=intercept.spin,
             lead_s=lead,reaction_delay_s=reaction_delay,available_motion_s=lead-reaction_delay)),
         requested=serial(dict(position=target_state.position,velocity=target_state.velocity,spin=target_state.spin,
             arrival_time=duration,speed=np.linalg.norm(target_state.velocity),velocity_direction=target_state.velocity/np.linalg.norm(target_state.velocity))),
-        flight=dict(status=flight.status,termination=flight.termination,evaluations=flight.evaluations,elapsed_s=flight.elapsed_s,gradient_mode=gradient_mode,gradient_evaluations=flight.gradient_evaluations),
+        flight=dict(search_dt_s=flight_dt,verify_dt_s=.001,status=flight.status,termination=flight.termination,evaluations=flight.evaluations,elapsed_s=flight.elapsed_s,gradient_mode=gradient_mode,gradient_evaluations=flight.gradient_evaluations),
         witness_disclosed_to_solver=False,
         contact_model=dict(type='calibrated' if isinstance(law,CalibratedContactLaw) else 'baseline',law=vars(law)),
         model='omniscient initial state; ideal scheduled racket; shared provisional aerodynamics; independent MuJoCo dynamics')
@@ -203,13 +205,17 @@ def main():
     parser.add_argument('--seed',type=int,default=7);parser.add_argument('--headless',action='store_true')
     parser.add_argument('--mode',choices=['reachable','arbitrary'],default='reachable')
     parser.add_argument('--compare-solvers',action='store_true',help='Solve and execute both gradient methods on the same incoming shot')
+    parser.add_argument('--flight-dt',type=float,default=.064,help='Flight search integration timestep in seconds; verification stays at 0.001 s')
+    parser.add_argument('--gradient-mode',choices=['finite_difference','backprop'],default='finite_difference')
     args=parser.parse_args()
+    demo_kwargs=dict(flight_dt=args.flight_dt)
+    if not args.compare_solvers: demo_kwargs['gradient_mode']=args.gradient_mode
     if args.headless:
         factory = make_pair if args.compare_solvers else make_case
-        print(json.dumps(factory(args.seed,args.mode)['report'],indent=2,allow_nan=False));return
+        print(json.dumps(factory(args.seed,args.mode,**demo_kwargs)['report'],indent=2,allow_nan=False));return
     html=files('ping_pong_sim.data').joinpath('interception.html').read_text()
     def factory(seed,mode=args.mode,scales=(.6,.25,45.,.4)):
-        return (make_pair if args.compare_solvers else make_case)(seed,mode,scales)
+        return (make_pair if args.compare_solvers else make_case)(seed,mode,scales,**demo_kwargs)
     Server(args.host,args.port,args.seed,case_factory=factory,renderer_factory=Renderer,html=html,
            case_selector=select_solver if args.compare_solvers else None).serve()
 

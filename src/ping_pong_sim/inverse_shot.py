@@ -110,7 +110,7 @@ class SearchConfig:
     max_iterations: int = 80
     max_evaluations: int = 32
     wall_time_s: float = 0.020
-    dt: float = 0.004
+    dt: float = 0.064
     verify_dt: float = 0.001
     # Only used if the corresponding direction is an active objective.
     min_direction_speed: float = 0.01
@@ -122,12 +122,37 @@ class SearchConfig:
     optimizer: str = "slsqp"  # experimental alternative: projected_gradient
     learning_rate: float = 1e-4  # fixed step in normalized parameter coordinates
     gradient_tolerance: float = 1e-8
+    timestep_schedule: tuple[float, ...] = ()
+    refinement_tolerance_multiplier: float = 4.0
+    refinement_tolerance_multipliers: tuple[float, ...] = ()
 
     def __post_init__(self):
         if self.optimizer not in ("slsqp", "projected_gradient"):
             raise ValueError("optimizer must be slsqp or projected_gradient")
         if self.optimizer == "projected_gradient" and self.gradient_mode != "backprop":
             raise ValueError("projected_gradient requires gradient_mode=backprop")
+        _positive(self.refinement_tolerance_multiplier, "refinement_tolerance_multiplier")
+        if self.refinement_tolerance_multiplier < 1:
+            raise ValueError("refinement_tolerance_multiplier must be >= 1")
+        if not isinstance(self.timestep_schedule, tuple):
+            raise ValueError("timestep_schedule must be a tuple")
+        for step in self.timestep_schedule:
+            _positive(step, "timestep_schedule step")
+            if step <= self.verify_dt:
+                raise ValueError("schedule steps must exceed verify_dt")
+        if any(a <= b for a, b in zip(self.timestep_schedule, self.timestep_schedule[1:])):
+            raise ValueError("timestep_schedule must strictly decrease")
+        if not isinstance(self.refinement_tolerance_multipliers, tuple):
+            raise ValueError("refinement_tolerance_multipliers must be a tuple")
+        if self.refinement_tolerance_multipliers:
+            if len(self.refinement_tolerance_multipliers) != len(self.timestep_schedule)-1:
+                raise ValueError("one refinement multiplier is required per transition")
+            for multiplier in self.refinement_tolerance_multipliers:
+                _positive(multiplier, "refinement multiplier")
+                if multiplier < 1:
+                    raise ValueError("refinement multipliers must be >= 1")
+            if any(a < b for a, b in zip(self.refinement_tolerance_multipliers, self.refinement_tolerance_multipliers[1:])):
+                raise ValueError("refinement multipliers must not increase")
         _positive(self.learning_rate, "learning_rate")
         _positive(self.gradient_tolerance, "gradient_tolerance")
         if self.gradient_mode not in ("finite_difference", "backprop"):
@@ -485,6 +510,15 @@ def _search_core(launch_position, target: ShotTarget, *,
     position = _vector(launch_position)
     started = time.monotonic()
     cfg = config
+    schedule = cfg.timestep_schedule or (cfg.dt,)
+    stage = 0
+    current_dt = schedule[0]
+
+    class RefineStage(Exception):
+        def __init__(self, x, reason):
+            self.x = np.array(x, copy=True)
+            self.reason = reason
+
     lo, hi = cfg.time_bounds
     span = hi - lo
     scales = np.array([cfg.max_speed] * 3 + [cfg.max_spin] * 3 + [span])
@@ -505,7 +539,7 @@ def _search_core(launch_position, target: ShotTarget, *,
         key = tuple(x)
         if key not in flight_cache:
             launch, duration = decode(x)
-            record = record_flight(launch, duration, aerodynamics=aerodynamics, dt=cfg.dt)
+            record = record_flight(launch, duration, aerodynamics=aerodynamics, dt=current_dt)
             # Recorded forward flight, lazy scaled gradient, verified objective.
             flight_cache[key] = [record, None, None]
             if len(flight_cache) > 8:
@@ -520,6 +554,7 @@ def _search_core(launch_position, target: ShotTarget, *,
             trace.append(dict(event=event, elapsed_ms=1000*(time.monotonic()-started),
                 evaluations=evaluations, gradient_evaluations=gradient_evaluations,
                 iteration=iteration, start=completed, cost=cost,
+                dt=current_dt, stage=stage,
                 best_cost=best.cost if best is not None else None,
                 best_errors=dict(best.errors) if best is not None else None,
                 x=np.asarray(x).tolist()))
@@ -528,7 +563,9 @@ def _search_core(launch_position, target: ShotTarget, *,
         nonlocal iteration
         iteration += 1
         # Never run a new rollout from instrumentation: SLSQP already evaluated x.
-        record_trace("iteration", x, trace_costs.get(tuple(x)))
+        record_trace("iteration", x, trace_costs.get(tuple(x)) if trace_costs is not None else None)
+        if cfg.timestep_schedule and iteration >= cfg.max_iterations:
+            raise _BudgetExpired("iteration_budget")
 
     def decode(x):
         values = np.asarray(x) * scales + offset
@@ -580,12 +617,14 @@ def _search_core(launch_position, target: ShotTarget, *,
             raise _BudgetExpired("time_budget")
         evaluations += 1
         launch, duration = decode(x)
+        refinement_errors = {}
         try:
             if cfg.gradient_mode == "backprop":
                 coarse = recorded_entry(x)[0].arrival
             else:
-                coarse = predict_states(launch, [duration], aerodynamics=aerodynamics, dt=cfg.dt)[0]
+                coarse = predict_states(launch, [duration], aerodynamics=aerodynamics, dt=current_dt)[0]
             cost, errors, coarse_errors = score_state(coarse, duration, target)
+            refinement_errors = errors.copy()
             if not math.isfinite(cost):
                 raise FloatingPointError("Nonfinite objective")
             # Preserve only genuinely feasible, finer-replayed candidates. Skip
@@ -661,6 +700,15 @@ def _search_core(launch_position, target: ShotTarget, *,
             record_trace("evaluation", x, cost)
         if best is not None and _target_met(target, best.errors):
             raise _TargetMet
+        if cfg.timestep_schedule and stage < len(schedule)-1 and np.min(inequalities(x)) >= -1e-9:
+            goals = [(f.name, getattr(target, f.name)) for f in fields(target)
+                     if getattr(target, f.name) is not None]
+            multiplier = (cfg.refinement_tolerance_multipliers[stage]
+                          if cfg.refinement_tolerance_multipliers else cfg.refinement_tolerance_multiplier)
+            if goals and all(g.tolerance is not None and k in refinement_errors
+                             and abs(refinement_errors[k]) <= multiplier*g.tolerance
+                             for k, g in goals):
+                raise RefineStage(x, "near_tolerances")
         return cost
 
     def _project_bounds(velocity, spin):
@@ -702,7 +750,7 @@ def _search_core(launch_position, target: ShotTarget, *,
             and evaluations < cfg.max_evaluations
             and time.monotonic() - started < cfg.wall_time_s
         ):
-            dt_seed = max(cfg.dt, 0.01)
+            dt_seed = max(current_dt, 0.01)
             for _ in range(2):
                 if time.monotonic() - started >= cfg.wall_time_s:
                     break
@@ -737,29 +785,52 @@ def _search_core(launch_position, target: ShotTarget, *,
         for kind, spec in seed_specs:
             seed = spec if kind == "warm" else _build_seed(*spec)
             x0 = np.clip((seed - offset) / scales, [-1.] * 6 + [0.], [1.] * 7)
-            objective(x0)
-            constraints = {"type": "ineq", "fun": inequalities}
-            gradient_options = {}
-            if trace is not None:
-                gradient_options["callback"] = iteration_callback
-            if cfg.gradient_mode == "backprop":
-                constraints["jac"] = inequality_jacobian
-                gradient_options["jac"] = objective_jacobian
-            if cfg.optimizer == "projected_gradient":
-                from .projected_gradient import minimize_projected
-                result = minimize_projected(
-                    objective, objective_jacobian, x0, learning_rate=cfg.learning_rate,
-                    max_iterations=cfg.max_iterations, tolerance=cfg.gradient_tolerance,
-                    callback=iteration_callback if trace is not None else None)
-            else:
-                result = minimize(objective, x0, method="SLSQP", bounds=bounds,
-                                  **gradient_options, constraints=[constraints],
-                                  options={"maxiter": cfg.max_iterations, "ftol": 1e-9,
-                                           "eps": 1e-5})
-            optimizer_reports.append(
-                f"success={result.success}; status={result.status}; {result.message}")
-            objective(result.x)
-            completed += 1
+            while True:
+                try:
+                    objective(x0)
+                    constraints = {"type": "ineq", "fun": inequalities}
+                    gradient_options = {}
+                    if trace is not None or cfg.timestep_schedule:
+                        gradient_options["callback"] = iteration_callback
+                    if cfg.gradient_mode == "backprop":
+                        constraints["jac"] = inequality_jacobian
+                        gradient_options["jac"] = objective_jacobian
+                    remaining = cfg.max_iterations-iteration if cfg.timestep_schedule else cfg.max_iterations
+                    if remaining <= 0:
+                        raise _BudgetExpired("iteration_budget")
+                    if cfg.optimizer == "projected_gradient":
+                        from .projected_gradient import minimize_projected
+                        result = minimize_projected(
+                            objective, objective_jacobian, x0, learning_rate=cfg.learning_rate,
+                            max_iterations=remaining, tolerance=cfg.gradient_tolerance,
+                            callback=iteration_callback if trace is not None or cfg.timestep_schedule else None)
+                    else:
+                        result = minimize(objective, x0, method="SLSQP", bounds=bounds,
+                                          **gradient_options, constraints=[constraints],
+                                          options={"maxiter": remaining, "ftol": 1e-9, "eps": 1e-5})
+                    optimizer_reports.append(
+                        f"success={result.success}; status={result.status}; {result.message}")
+                    objective(result.x)
+                    if stage < len(schedule)-1:
+                        # A stalled/converged coarse solve still gets finer resolution.
+                        next_x = result.x
+                        if best is not None:
+                            values = np.r_[best.launch.velocity, best.launch.spin, best.duration]
+                            next_x = (values-offset)/scales
+                        raise RefineStage(next_x, "optimizer_finished")
+                    completed += 1
+                    break
+                except RefineStage as refinement:
+                    stage += 1
+                    current_dt = schedule[stage]
+                    x0 = refinement.x
+                    # No cached loss, recording or gradient crosses a stage boundary.
+                    cache_x = cache_value = None
+                    flight_cache.clear()
+                    if trace_costs is not None:
+                        trace_costs.clear()
+                    optimizer_reports.append(f"refine stage={stage}; dt={current_dt}; reason={refinement.reason}")
+                    record_trace("refinement", x0, None)
     except _TargetMet:
         termination = "target_met"
     except _BudgetExpired as exc:
