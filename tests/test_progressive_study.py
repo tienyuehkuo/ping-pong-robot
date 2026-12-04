@@ -32,3 +32,15 @@ def test_existing_rows_preserve_protocol(tmp_path):
     with pytest.raises(FileExistsError): study.run(tmp_path,10)
     assert (tmp_path/'protocol.json').read_text()=='original protocol'
     assert (tmp_path/'rows.jsonl').read_text()=='original rows'
+
+@pytest.mark.parametrize('steps', [[], [8,16], [4,4], [4,1], [4,float('nan')]])
+def test_custom_steps_validate_before_writing(tmp_path, steps):
+    with pytest.raises(ValueError): study.run(tmp_path,10,steps_ms=steps)
+    assert not (tmp_path/'protocol.json').exists()
+
+def test_extended_analysis_supports_eight_variants(tmp_path):
+    variants={f'fixed_{v}ms':() for v in (4,8,16,32,64,128,256,512)}
+    rows=[dict(index=0,kind='placement',variant=name,elapsed_ms=20.,
+               independent_met=True,configured_met=True,evaluations=10) for name in variants]
+    (tmp_path/'rows.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
+    assert len(study.analyze(tmp_path,variants))==8

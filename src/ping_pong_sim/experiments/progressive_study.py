@@ -33,15 +33,22 @@ def common_start(launch, target):
     state = BallState(launch.position,velocity,spin)
     return ShotCandidate(state,state,duration,float('inf'),{},{},None,0.)
 
-def run(output, count=200, seed=20261215, *, fixed_only=False, tight_stress=False):
+def run(output, count=200, seed=20261215, *, fixed_only=False, tight_stress=False, steps_ms=None):
+    fixed_dt = dict(FIXED_DT)
     variants = {k:v for k,v in VARIANTS.items() if not v} if fixed_only else VARIANTS
+    if steps_ms is not None:
+        steps = tuple(float(v) for v in steps_ms)
+        if not steps or len(set(steps)) != len(steps) or 4. not in steps or any(not np.isfinite(v) or v <= 1. for v in steps):
+            raise ValueError('steps_ms must be unique finite values above 1 ms, including 4 ms baseline')
+        fixed_dt = {f'fixed_{v:g}ms': v/1000 for v in steps}
+        variants = {name: () for name in fixed_dt}
     if count < 10:
         raise ValueError('count must be at least 10 to include all target cohorts')
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
     path=output/'rows.jsonl'
     if path.exists(): raise FileExistsError('Use a fresh output directory; never overwrite raw rows')
     source=Path(__file__).parents[1]/'inverse_shot.py'
-    protocol=dict(count=count,seed=seed,variants=variants,tight_stress=tight_stress,thresholds=THRESHOLDS,fixed_dt=FIXED_DT,config=asdict(CONFIG),
+    protocol=dict(count=count,seed=seed,variants=variants,tight_stress=tight_stress,thresholds=THRESHOLDS,fixed_dt=fixed_dt,config=asdict(CONFIG),
                   solver_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                   runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   python=platform.python_version(), independent_dt=.00025,
@@ -62,7 +69,7 @@ def run(output, count=200, seed=20261215, *, fixed_only=False, tight_stress=Fals
             names=list(variants); names=names[index%len(names):]+names[:index%len(names)]
             initials=[]
             for name in names:
-                cfg=replace(CONFIG,gradient_mode='backprop',dt=FIXED_DT.get(name,.004),
+                cfg=replace(CONFIG,gradient_mode='backprop',dt=fixed_dt.get(name,.004),
                             timestep_schedule=variants[name],
                             refinement_tolerance_multipliers=THRESHOLDS.get(name,()))
                 trace=[];start=time.perf_counter()
@@ -114,7 +121,7 @@ def analyze(output, variants=None):
     d.text((40,75),'Same target-only starts | SLSQP backprop | independent 0.25 ms replay | no MuJoCo',font=font(18),fill='#b7c6d9')
     colors=['#79cfff','#bfaaff','#ed9ac2','#f0ae55','#8fdf9c']
     for k,(name,s) in enumerate(summary.items()):
-        y=140+k*200;color=colors[k]
+        y=140+k*200;color=colors[k%len(colors)]
         d.text((40,y),name,font=font(27),fill=color)
         d.text((40,y+45),f"Success {s['hits']}/{s['n']} | median {s['median_ms']:.1f} ms | p95 {s['p95_ms']:.1f} ms",font=font(23),fill='white')
         d.text((40,y+85),f"Within 33.3 ms and successful: {s['hit_by_frame']}/{s['n']} | paired speedup {s['paired_median_speedup']:.2f}x",font=font(23),fill='white')
@@ -128,4 +135,5 @@ def analyze(output, variants=None):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--output',required=True);p.add_argument('--count',type=int,default=200);p.add_argument('--seed',type=int,default=20261215)
     p.add_argument('--fixed-only',action='store_true');p.add_argument('--tight-stress',action='store_true')
-    a=p.parse_args();run(a.output,a.count,a.seed,fixed_only=a.fixed_only,tight_stress=a.tight_stress)
+    p.add_argument('--steps-ms',type=float,nargs='+')
+    a=p.parse_args();run(a.output,a.count,a.seed,fixed_only=a.fixed_only,tight_stress=a.tight_stress,steps_ms=a.steps_ms)
