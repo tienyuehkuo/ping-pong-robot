@@ -11,13 +11,14 @@ from time import perf_counter
 import mujoco
 import numpy as np
 from PIL import Image
-from .bearing_flight import estimate
+from .bearing_aero import estimate
+from .ball_physics import Aerodynamics, MASS, INERTIA, RADIUS
 
-XML = """<mujoco><option timestep="0.0001" gravity="0 0 -9.81" integrator="RK4"/>
+XML = f"""<mujoco><option timestep="0.0001" gravity="0 0 -9.81" integrator="implicitfast"/>
 <visual><global offwidth="960" offheight="640"/><headlight ambient=".5 .5 .5" diffuse=".7 .7 .7"/></visual>
 <asset><texture name="grid" type="2d" builtin="checker" width="128" height="128" rgb1=".12 .16 .20" rgb2=".18 .22 .26"/><material name="grid" texture="grid" texrepeat="10 10"/></asset>
 <worldbody><light pos="0 0 6"/><geom type="plane" pos="0 0 -2" size="10 10 .01" material="grid" contype="0" conaffinity="0"/>
-<body name="ball" pos="4 1 3"><freejoint/><geom name="ball" type="sphere" size=".04" mass=".0027" rgba="1 .4 .05 1"/></body>
+<body name="ball" pos="4 1 3"><freejoint/><inertial pos="0 0 0" mass="{MASS}" diaginertia="{INERTIA} {INERTIA} {INERTIA}"/><geom name="ball" type="sphere" size="{RADIUS}" rgba="1 .4 .05 1"/></body>
 </worldbody></mujoco>"""
 
 
@@ -31,38 +32,59 @@ def make_case(noise=0., count=16, seed=7, random_flight=False):
         data.qvel[:3]=[flight_rng.uniform(-7,2),flight_rng.uniform(-3,3),flight_rng.uniform(-1,6)]
     else:
         data.qvel[:3]=[-3.,-.4,1.]
+    data.qvel[3:6]=flight_rng.uniform(-180,180,3) if random_flight else [60.,-90.,30.]
     initial_position=data.qpos[:3].copy(); initial_velocity=data.qvel[:3].copy()
+    initial_spin=data.qvel[3:6].copy();aero=Aerodynamics();ball=model.body("ball").id
+    world_velocity=np.zeros(6)
     mujoco.mj_forward(model,data)
-    times=np.arange(31)/30; states=[]; observer=np.array([0.,0.,2.])
+    times=np.arange(31)/30; states=[]; spins=[]; observer=np.array([0.,0.,2.])
     for t in times:
         while data.time < t-1e-12:
-            model.opt.timestep=min(.0001,t-data.time);mujoco.mj_step(model,data)
-        states.append(data.qpos[:3].copy())
+            model.opt.timestep=min(.0001,t-data.time)
+            # Independent MuJoCo integration, same established wrench law. No
+            # predictor rollout/state substitution is used to move the world.
+            mujoco.mj_step1(model,data)
+            mujoco.mj_objectVelocity(model,data,mujoco.mjtObj.mjOBJ_BODY,ball,world_velocity,0)
+            force,torque=aero.wrench(world_velocity[3:],world_velocity[:3])
+            data.xfrc_applied[ball,:3]=force;data.xfrc_applied[ball,3:]=torque
+            mujoco.mj_step2(model,data)
+        mujoco.mj_forward(model,data)
+        mujoco.mj_objectVelocity(model,data,mujoco.mjtObj.mjOBJ_BODY,ball,world_velocity,0)
+        states.append(data.qpos[:3].copy());spins.append(world_velocity[:3].copy())
     states=np.array(states)
     # Sensor adapter sees world truth, estimator API sees ONLY bearings/time.
-    relative=(states[:count]-observer)*[1,1,-1]
+    relative=states[:count]-observer
     unit=relative/np.linalg.norm(relative,axis=1)[:,None]
     # Separate streams avoid correlating launch parameters with sensor noise.
     rng=np.random.default_rng([seed,1] if random_flight else seed); perturb=rng.normal(0,noise,unit.shape)
     measured=unit+perturb-(perturb*unit).sum(axis=1)[:,None]*unit
     measured/=np.linalg.norm(measured,axis=1)[:,None]
-    observations=np.column_stack((np.arccos(np.clip(measured[:,2],-1,1)),np.arctan2(measured[:,1],measured[:,0]),times[:count]))
+    observations=np.column_stack((np.arccos(np.clip(-measured[:,2],-1,1)),np.arctan2(measured[:,1],measured[:,0]),times[:count]))
     start=perf_counter(); failure=None
     try:
         fit=estimate(observations,angular_sigma_rad=max(noise,1e-6))
-        predicted=observer+fit.predict(times)*[1,1,-1]
+        elapsed=(perf_counter()-start)*1000
+        predicted=observer+fit.predict(times)
         if not np.isfinite(predicted).all(): raise ValueError('nonfinite predicted trajectory')
     except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
         fit=None; failure=str(exc); predicted=None
-    elapsed=(perf_counter()-start)*1000
+        elapsed=(perf_counter()-start)*1000
     error=None if predicted is None else np.linalg.norm(predicted-states,axis=1)
-    report=dict(scope='Gravity only; no drag, spin, table or collisions. MuJoCo independently stepped.',
+    report=dict(scope='Existing Aerodynamics drag/Magnus/spin decay; independent MuJoCo integration; no table or collisions.',
+                flight_model='forward_flight.predict_states + Aerodynamics()',
+                world_model='MuJoCo implicitfast + Aerodynamics.wrench, dt <= 0.0001 s',
                 noise_rad=noise,observations=count,observed_until_s=float(times[count-1]),
                 seed=seed,random_flight=random_flight,initial_position=initial_position.tolist(),initial_velocity=initial_velocity.tolist(),
+                initial_spin=initial_spin.tolist(),truth_spins=np.array(spins).tolist(),
+                estimated_initial_spin=None if fit is None else fit.spin.tolist(),
+                spin_error_rad_s=None if fit is None else float(np.linalg.norm(fit.spin-initial_spin)),
+                condition=None if fit is None or not np.isfinite(fit.condition) else float(fit.condition),
+                rank=None if fit is None else fit.rank,
+                state_std=None if fit is None or fit.state_std is None else fit.state_std.tolist(),
                 failure=failure,status='failed' if fit is None else fit.status,fit_ms=elapsed,angular_rms_rad=None if fit is None else fit.angular_rms_rad,
                 future_200ms_error_m=None if error is None else float(error[count-1+6]),final_error_m=None if error is None else float(error[-1]),
                 times=times.tolist(),errors_m=None if error is None else error.tolist(),measurements=observations.tolist(),
-                truth=states.tolist(),predicted=None if predicted is None else predicted.tolist(),estimator_input='measurements only; known gravity and noise sigma')
+                truth=states.tolist(),predicted=None if predicted is None else predicted.tolist(),estimator_input='measurements only; fixed established aerodynamics, gravity and noise sigma')
     return model,data,states,predicted,observer,report
 
 
@@ -114,7 +136,12 @@ def make_batch(noise=.001, count=16, seed=7, size=20):
     cases=[make_case(noise,count,seed+i,random_flight=True) for i in range(size)]
     reports=[case[-1] for case in cases]
     errors=[r['future_200ms_error_m'] for r in reports if r['future_200ms_error_m'] is not None]
+    fit_times=[r['fit_ms'] for r in reports]
+    spin_errors=[r['spin_error_rad_s'] for r in reports if r['spin_error_rad_s'] is not None]
     summary=dict(total=size,returned=len(errors),failed=size-len(errors),
+                 median_fit_ms=float(np.median(fit_times)),p95_fit_ms=float(np.percentile(fit_times,95)),
+                 max_fit_ms=float(max(fit_times)),
+                 median_spin_error_rad_s=None if not spin_errors else float(np.median(spin_errors)),
                  warnings=sum(r['status'] not in ('ok','failed') for r in reports),
                  within_10cm=sum(e<=.1 for e in errors),
                  median_m=None if not errors else float(np.median(errors)),
