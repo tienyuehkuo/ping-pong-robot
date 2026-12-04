@@ -56,9 +56,11 @@ its penalty for the same error. Scales are preference/tradeoff parameters, not
 necessarily measured statistical standard deviations, hard bounds, or success
 tolerances. Position uses one distance scale, not per-axis scales/covariance.
 
-Optional per-goal tolerance fields only classify the returned result. They do
-not change optimization or turn the goals into hard constraints. target_met
-requires every active goal to have a tolerance and every error to satisfy it.
+Optional per-goal tolerance fields define success and early stopping, without
+changing the loss or turning goals into optimizer constraints. `target_met`
+requires every active goal to have an explicit tolerance and every verified
+error to satisfy it (inclusive). The entire search returns immediately on the
+first valid fine-replayed hit, even from an initial or warm-start seed.
 Otherwise a candidate is best_effort, even if its objective is very small.
 Strict priority/hierarchical optimization is not implemented.
 
@@ -89,9 +91,13 @@ MuJoCo replay/render preparation time.
    alone would not bound their Euclidean magnitudes.
 4. Evaluate with the existing forward predictor. Finer-timestep replay checks
    objective consistency and geometry **before a candidate is retained**.
-   Retain the lowest-cost feasible fine-replayed candidate across all evaluations,
-   not simply the last optimizer output. A stopping optimizer is not proof of
-   success or global optimality.
+   Immediately return a valid candidate meeting every target tolerance, even
+   if another candidate has lower aggregate loss but misses a tolerance. Until
+   success, retain the lowest-cost feasible fine-replayed candidate, not simply
+   the last optimizer output. Both SLSQP and experimental projected gradient
+   descent use this shared policy. Verification uses only the solver predictor,
+   never MuJoCo or feedback from world evaluation. A converged optimizer alone
+   is not proof of target success or global optimality.
 
 **Pure flight is the default (table=None): gravity and aerodynamics only.**
 No table/net/floor collision detection, rejection, bounce or clearance constraint
@@ -148,10 +154,13 @@ Statuses: target_met, best_effort, no_valid_candidate, unsupported_regime.
 The latter requires all evaluated candidates to hit an unsupported model regime.
 No valid candidate found is **not proof that the request is infeasible**.
 
-Budget termination is evaluation_budget or time_budget; otherwise finished.
-finished means the allotted local attempts returned, not that SLSQP converged or
-all targets were reached. Iteration limits apply per attempt. Wall budgets are
-cooperative, checked between objective evaluations. Fine replay and geometry
+Successful early termination is `target_met`: skip all remaining optimizer
+work and starting guesses. The interrupted attempt is not counted as completed
+and has no completed-optimizer report. The successful evaluation is retained
+in instrumentation traces. Budget termination is evaluation_budget or
+time_budget; otherwise finished. finished means the allotted local attempts
+returned, not that SLSQP converged or all targets were reached. Iteration limits
+apply per attempt. Wall budgets are cooperative, checked between objective evaluations. Fine replay and geometry
 checks belong to an evaluation; one in-progress evaluation can overrun the wall
 budget. This is not a hard real-time implementation. Verification rollouts are
 additional work, not counted as separate coarse objective evaluations.

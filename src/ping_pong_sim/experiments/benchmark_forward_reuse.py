@@ -7,7 +7,7 @@ Case generation, physical parameters, dependencies and hardware are shared.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, replace
+from dataclasses import asdict, fields, replace
 import hashlib
 import json
 from pathlib import Path
@@ -128,7 +128,8 @@ def run(output, baseline_ref, per_seed):
     baseline, commit, baseline_hashes = load_baseline(baseline_ref)
     config = replace(CONFIG, gradient_mode='backprop', wall_time_s=10.)
     modules = {'before':baseline, 'after':updated}
-    configs = {key:module.SearchConfig(**asdict(config)) for key,module in modules.items()}
+    configs = {key:module.SearchConfig(**{f.name: getattr(config, f.name)
+               for f in fields(module.SearchConfig)}) for key,module in modules.items()}
     observers = {key:observe_optimizer(module) for key,module in modules.items()}
     output.mkdir(parents=True, exist_ok=True)
     if (output/'metrics.jsonl').exists():
