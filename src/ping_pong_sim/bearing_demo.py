@@ -3,6 +3,8 @@ import argparse
 import io
 import json
 import os
+from threading import RLock
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from time import perf_counter
@@ -19,11 +21,17 @@ XML = """<mujoco><option timestep="0.0001" gravity="0 0 -9.81" integrator="RK4"/
 </worldbody></mujoco>"""
 
 
-def make_case(noise=0., count=16, seed=7):
+def make_case(noise=0., count=16, seed=7, random_flight=False):
     if not np.isfinite(noise) or noise < 0 or count < 4 or count > 25:
         raise ValueError('noise must be nonnegative; observation count 4..25')
     model=mujoco.MjModel.from_xml_string(XML); data=mujoco.MjData(model)
-    data.qvel[:3]=[-3.,-.4,1.]
+    flight_rng=np.random.default_rng(seed)
+    if random_flight:
+        data.qpos[:3]=[flight_rng.uniform(2,9),flight_rng.uniform(-3,3),flight_rng.uniform(1,5)]
+        data.qvel[:3]=[flight_rng.uniform(-7,2),flight_rng.uniform(-3,3),flight_rng.uniform(-1,6)]
+    else:
+        data.qvel[:3]=[-3.,-.4,1.]
+    initial_position=data.qpos[:3].copy(); initial_velocity=data.qvel[:3].copy()
     mujoco.mj_forward(model,data)
     times=np.arange(31)/30; states=[]; observer=np.array([0.,0.,2.])
     for t in times:
@@ -34,19 +42,27 @@ def make_case(noise=0., count=16, seed=7):
     # Sensor adapter sees world truth, estimator API sees ONLY bearings/time.
     relative=(states[:count]-observer)*[1,1,-1]
     unit=relative/np.linalg.norm(relative,axis=1)[:,None]
-    rng=np.random.default_rng(seed); perturb=rng.normal(0,noise,unit.shape)
+    # Separate streams avoid correlating launch parameters with sensor noise.
+    rng=np.random.default_rng([seed,1] if random_flight else seed); perturb=rng.normal(0,noise,unit.shape)
     measured=unit+perturb-(perturb*unit).sum(axis=1)[:,None]*unit
     measured/=np.linalg.norm(measured,axis=1)[:,None]
     observations=np.column_stack((np.arccos(np.clip(measured[:,2],-1,1)),np.arctan2(measured[:,1],measured[:,0]),times[:count]))
-    start=perf_counter();fit=estimate(observations,angular_sigma_rad=max(noise,1e-6));elapsed=(perf_counter()-start)*1000
-    predicted=observer+fit.predict(times)*[1,1,-1]
-    error=np.linalg.norm(predicted-states,axis=1)
+    start=perf_counter(); failure=None
+    try:
+        fit=estimate(observations,angular_sigma_rad=max(noise,1e-6))
+        predicted=observer+fit.predict(times)*[1,1,-1]
+        if not np.isfinite(predicted).all(): raise ValueError('nonfinite predicted trajectory')
+    except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
+        fit=None; failure=str(exc); predicted=None
+    elapsed=(perf_counter()-start)*1000
+    error=None if predicted is None else np.linalg.norm(predicted-states,axis=1)
     report=dict(scope='Gravity only; no drag, spin, table or collisions. MuJoCo independently stepped.',
                 noise_rad=noise,observations=count,observed_until_s=float(times[count-1]),
-                status=fit.status,fit_ms=elapsed,angular_rms_rad=fit.angular_rms_rad,
-                future_200ms_error_m=float(error[count-1+6]),final_error_m=float(error[-1]),
-                times=times.tolist(),errors_m=error.tolist(),measurements=observations.tolist(),
-                truth=states.tolist(),predicted=predicted.tolist(),estimator_input='measurements only; known gravity and noise sigma')
+                seed=seed,random_flight=random_flight,initial_position=initial_position.tolist(),initial_velocity=initial_velocity.tolist(),
+                failure=failure,status='failed' if fit is None else fit.status,fit_ms=elapsed,angular_rms_rad=None if fit is None else fit.angular_rms_rad,
+                future_200ms_error_m=None if error is None else float(error[count-1+6]),final_error_m=None if error is None else float(error[-1]),
+                times=times.tolist(),errors_m=None if error is None else error.tolist(),measurements=observations.tolist(),
+                truth=states.tolist(),predicted=None if predicted is None else predicted.tolist(),estimator_input='measurements only; known gravity and noise sigma')
     return model,data,states,predicted,observer,report
 
 
@@ -56,7 +72,9 @@ def render_case(case):
     try:
         for view,azimuth,elevation in [('overview',110,-23),('side',90,-8)]:
             cam=mujoco.MjvCamera();mujoco.mjv_defaultCamera(cam)
-            cam.lookat[:]=[2,0,1.5];cam.distance=7;cam.azimuth=azimuth;cam.elevation=elevation
+            # Frame the true flight, not potentially unbounded failed estimates.
+            center=(states.min(axis=0)+states.max(axis=0))/2
+            cam.lookat[:]=center;cam.distance=max(7.,2*np.linalg.norm(states.max(axis=0)-states.min(axis=0)));cam.azimuth=azimuth;cam.elevation=elevation
             frames=[]
             for frame,position in enumerate(states):
                 data.qpos[:3]=position;mujoco.mj_forward(model,data)
@@ -73,9 +91,10 @@ def render_case(case):
                 # Truth is render/evaluation instrumentation, never estimator input.
                 path(states,[1,.35,.04,1],.009)
                 n=report['observations']
-                path(predicted[:n],[1,.95,.1,1],.005)
-                path(predicted[n-1:],[.1,.85,1,1],.006)
-                geom(mujoco.mjtGeom.mjGEOM_SPHERE,[.055]*3,predicted[frame],[.1,.85,1,.65])
+                if predicted is not None:
+                    path(predicted[:n],[1,.95,.1,1],.005)
+                    path(predicted[n-1:],[.1,.85,1,1],.006)
+                    geom(mujoco.mjtGeom.mjGEOM_SPHERE,[.055]*3,predicted[frame],[.1,.85,1,.65])
                 geom(mujoco.mjtGeom.mjGEOM_BOX,[.07]*3,observer,[.95,.95,.95,1])
                 # Actual supplied bearing directions, shown over observation interval.
                 for theta,phi,t in report['measurements']:
@@ -89,20 +108,62 @@ def render_case(case):
     return buffers
 
 
-def handler(report,buffers):
+def make_batch(noise=.001, count=16, seed=7, size=20):
+    if not 1 <= size <= 200 or seed < 0 or noise > .1:
+        raise ValueError('batch size 1..200, seed >= 0, noise <= 0.1 rad')
+    cases=[make_case(noise,count,seed+i,random_flight=True) for i in range(size)]
+    reports=[case[-1] for case in cases]
+    errors=[r['future_200ms_error_m'] for r in reports if r['future_200ms_error_m'] is not None]
+    summary=dict(total=size,returned=len(errors),failed=size-len(errors),
+                 warnings=sum(r['status'] not in ('ok','failed') for r in reports),
+                 within_10cm=sum(e<=.1 for e in errors),
+                 median_m=None if not errors else float(np.median(errors)),
+                 p95_m=None if not errors else float(np.percentile(errors,95)),
+                 max_m=None if not errors else float(max(errors)))
+    return cases,dict(summary=summary,cases=reports)
+
+
+def handler(cases,batch):
+    # Serialize rendering and updates; retain only the selected case's PNGs.
+    lock=RLock(); cache={}; version=0
     class Handler(BaseHTTPRequestHandler):
+        def send_content(self,content,mime):
+            self.send_response(200);self.send_header('Content-Type',mime)
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
+        def do_POST(self):
+            nonlocal cases,batch,version
+            if self.path!='/generate':self.send_error(404);return
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if not 0<length<=4096:raise ValueError('invalid request size')
+                args=json.loads(self.rfile.read(length))
+                with lock:
+                    new_cases,new_batch=make_batch(float(args['noise']),int(args['observations']),int(args['seed']),int(args['size']))
+                    cases,batch=new_cases,new_batch;version+=1;cache.clear()
+                    content=json.dumps(dict(batch,version=version),allow_nan=False).encode()
+                self.send_content(content,'application/json')
+            except (ValueError,KeyError,TypeError) as exc:self.send_error(400,str(exc))
         def do_GET(self):
-            path=self.path.split('?')[0]
-            if path=='/':content=files('ping_pong_sim.data').joinpath('bearing_demo.html').read_bytes();mime='text/html'
-            elif path=='/state':content=json.dumps(report).encode();mime='application/json'
-            elif path.startswith('/frame/'):
-                try:
-                    _,_,view,index=path.split('/');index=int(index)
-                    if index<0:raise ValueError()
-                    content=buffers[view][index];mime='image/png'
-                except (ValueError,KeyError,IndexError):self.send_error(404);return
-            else:self.send_error(404);return
-            self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
+            url=urlsplit(self.path);path=url.path;query=parse_qs(url.query)
+            try:
+                with lock:
+                    if 'version' in query and int(query['version'][0])!=version:
+                        self.send_error(409,'Batch replaced; reload');return
+                    index=int(query.get('case',['0'])[0])
+                    if not 0<=index<len(cases):raise ValueError('invalid case')
+                    if path=='/':content=files('ping_pong_sim.data').joinpath('bearing_demo.html').read_bytes();mime='text/html'
+                    elif path=='/batch':content=json.dumps(dict(batch,version=version),allow_nan=False).encode();mime='application/json'
+                    elif path=='/state':content=json.dumps(cases[index][-1],allow_nan=False).encode();mime='application/json'
+                    elif path.startswith('/frame/'):
+                        _,_,view,frame=path.split('/');frame=int(frame)
+                        if view not in ('overview','side') or not 0<=frame<31:raise ValueError('invalid frame')
+                        if index not in cache:
+                            cache.clear();cache[index]=render_case(cases[index])
+                        content=cache[index][view][frame];mime='image/png'
+                    else:self.send_error(404);return
+                self.send_content(content,mime)
+            except (ValueError,KeyError,IndexError):self.send_error(404)
         def log_message(self,*args):pass
     return Handler
 
@@ -111,9 +172,10 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--host',default='127.0.0.1');parser.add_argument('--port',type=int,default=int(os.getenv('PORT','8080')))
     parser.add_argument('--noise',type=float,default=float(os.getenv('BEARING_NOISE','0')))
     parser.add_argument('--observations',type=int,default=int(os.getenv('BEARING_OBSERVATIONS','16')));parser.add_argument('--seed',type=int,default=7)
-    args=parser.parse_args();case=make_case(args.noise,args.observations,args.seed);buffers=render_case(case)
-    print(json.dumps({k:v for k,v in case[-1].items() if k not in ('truth','predicted','measurements','times','errors_m')}),flush=True)
+    parser.add_argument('--cases',type=int,default=20)
+    args=parser.parse_args();cases,batch=make_batch(args.noise,args.observations,args.seed,args.cases)
+    print(json.dumps(batch['summary']),flush=True)
     print(f'Ready: http://{args.host}:{args.port}',flush=True)
-    ThreadingHTTPServer((args.host,args.port),handler(case[-1],buffers)).serve_forever()
+    ThreadingHTTPServer((args.host,args.port),handler(cases,batch)).serve_forever()
 
 if __name__=='__main__':main()

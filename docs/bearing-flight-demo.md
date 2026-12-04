@@ -15,8 +15,9 @@ No GPU, X server, Python installation or host graphics drivers are needed.
 Stop with Ctrl-C, then docker compose -f compose.bearing-flight.yaml down.
 
 Default is 0.001 rad synthetic tangent-plane noise and 16 observations at 30 FPS
-(0..0.5 seconds). To change settings portably, edit the two environment values in
-compose.bearing-flight.yaml, or create a .env file alongside it:
+(0..0.5 seconds), with 20 seeded random launches. Change these settings in the
+browser without rebuilding. To change startup defaults, edit the environment
+values in compose.bearing-flight.yaml, or create a .env file alongside it:
 
 ```text
 BEARING_NOISE=0
@@ -26,8 +27,9 @@ BEARING_OBSERVATIONS=16
 Restart with docker compose -f compose.bearing-flight.yaml up --build --force-recreate.
 Try noise 0 for exact overlap, 0.0001 for small error, and 0.001 for visible
 error. Try 6 observations to expose short-window depth sensitivity. Accepted
-observation counts: 4..25. The seed controls measurement noise, not the launch.
-This demo has one fixed arbitrary launch; it is not an extensive benchmark.
+observation counts: 4..25. The seed controls both the random launch and an
+independent measurement-noise stream. Use the multi-case controls below to
+compare performance across different flights.
 
 ## What is displayed
 
@@ -68,3 +70,39 @@ Optional browser acceptance: node tools/validation/verify_bearing_demo.cjs
 Docker runtime itself was unavailable in the development environment; the
 Docker build/run must still be verified on a Docker-capable computer. Native
 rendering and browser controls are tested separately on the development host.
+
+
+## Multi-case experiment bench
+
+The browser now starts with 20 different seeded random flights. Set **Cases**
+(1–200), **Seed**, angular **Noise** (0–0.1 rad), and **Observations** (4–25),
+then press **Generate batch**. **New seeds** advances the seed by the batch
+size. Reusing seed/settings reproduces trajectories and measurements (not timings).
+
+All flights are independently stepped in MuJoCo. Initial positions are uniform
+in x=[2,9], y=[-3,3], z=[1,5] m; initial velocities in x=[-7,2], y=[-3,3],
+z=[-1,6] m/s. These are synthetic test distributions, not real-world accuracy
+claims. The observer remains at (0,0,2) m. No collision constraints are added.
+
+The results table retains **every** requested case. It reports solver status,
+200-ms future error and final error. Summary includes returned/failed/warned
+counts, within-10-cm count over all requested cases, median, p95 and maximum
+future error over all returned estimates, including warnings and extreme errors.
+No failed or difficult cases are silently resampled. Failed solves have null
+predictions/errors and remain selectable with truth-only playback.
+
+Click any row, use Previous/Next, select a case, or jump to the worst returned
+estimate. The selected case is rendered in native MuJoCo on demand; rendering
+may take several seconds. Only one case's PNG buffer is retained. The full
+batch JSON download includes measurements, true and estimated trajectories,
+settings, failures and metrics. Truth is evaluation instrumentation, never an
+estimator input. The camera frames the truth, so extreme estimates may be
+outside the view; their errors remain visible in the table.
+
+Generation replaces the server's batch for all attached browsers. Stale frame
+requests are rejected rather than silently mixed with another batch. Reload a
+second browser after regeneration. This is a local experiment server, not a
+multi-user hosted service.
+
+Docker maps container port 8080 to **http://localhost:8772** on your computer;
+0.0.0.0 is the server bind address, not the browser URL.
