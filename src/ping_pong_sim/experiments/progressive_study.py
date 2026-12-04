@@ -16,8 +16,10 @@ from ..inverse_shot import ShotCandidate, search_shot, score_state, _target_met
 from .convergence_study import make_case, CONFIG
 from .convergence_backprop import font
 
-VARIANTS = {'fixed_4ms': (), 'progressive_16ms': (.016,.008,.004,.002),
-            'progressive_8ms': (.008,.004,.002)}
+VARIANTS = {'fixed_4ms': (), 'fixed_8ms': (), 'fixed_16ms': (),
+            'staged_16ms': (.016,.008,.004,.002), 'staged_8ms': (.008,.004,.002)}
+THRESHOLDS = {'staged_16ms': (16.,4.,1.5), 'staged_8ms': (4.,1.5)}
+FIXED_DT = {'fixed_4ms': .004, 'fixed_8ms': .008, 'fixed_16ms': .016}
 
 def common_start(launch, target):
     """Uses requested target only, never the generating witness velocity/spin."""
@@ -31,18 +33,18 @@ def common_start(launch, target):
     state = BallState(launch.position,velocity,spin)
     return ShotCandidate(state,state,duration,float('inf'),{},{},None,0.)
 
-def run(output, count=200, seed=20261214):
+def run(output, count=200, seed=20261215):
     if count < 10:
         raise ValueError('count must be at least 10 to include all target cohorts')
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
     path=output/'rows.jsonl'
     if path.exists(): raise FileExistsError('Use a fresh output directory; never overwrite raw rows')
     source=Path(__file__).parents[1]/'inverse_shot.py'
-    protocol=dict(count=count,seed=seed,variants=VARIANTS,config=asdict(CONFIG),
+    protocol=dict(count=count,seed=seed,variants=VARIANTS,thresholds=THRESHOLDS,fixed_dt=FIXED_DT,config=asdict(CONFIG),
                   solver_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                   python=platform.python_version(), independent_dt=.00025,
                   shared_start='target-only ballistic velocity, requested spin; no witness',
-                  ordering='rotate three variants by target index; single process; BLAS one thread')
+                  ordering='rotate variants by target index; single process; BLAS one thread')
     (output/'protocol.json').write_text(json.dumps(protocol,indent=2))
     # Warm interpreter/backprop path outside measurement.
     launch,target,_=make_case(seed,0)
@@ -51,10 +53,12 @@ def run(output, count=200, seed=20261214):
         for index in range(count):
             launch,target,metadata=make_case(seed,index)
             warm=common_start(launch,target)
-            names=list(VARIANTS); names=names[index%3:]+names[:index%3]
+            names=list(VARIANTS); names=names[index%len(names):]+names[:index%len(names)]
             initials=[]
             for name in names:
-                cfg=replace(CONFIG,gradient_mode='backprop',timestep_schedule=VARIANTS[name])
+                cfg=replace(CONFIG,gradient_mode='backprop',dt=FIXED_DT.get(name,.004),
+                            timestep_schedule=VARIANTS[name],
+                            refinement_tolerance_multipliers=THRESHOLDS.get(name,()))
                 trace=[];start=time.perf_counter()
                 result=search_shot(launch.position,target,config=cfg,warm_start=warm,trace=trace)
                 elapsed=1000*(time.perf_counter()-start)
@@ -92,22 +96,22 @@ def analyze(output):
             after_only=sum(r['independent_met'] and not base[r['index']]['independent_met'] for r in group),
             conflicting_hits=sum(r['independent_met'] for r in rows if r['variant']==name and r['kind']=='conflicting'))
     (output/'summary.json').write_text(json.dumps(summary,indent=2))
-    image=Image.new('RGB',(1500,950),'#101925');d=ImageDraw.Draw(image)
+    image=Image.new('RGB',(1500,350+200*len(VARIANTS)),'#101925');d=ImageDraw.Draw(image)
     d.text((40,25),'Coarse-to-fine flight search: paired pilot',font=font(32),fill='white')
     d.text((40,75),'Same target-only starts | SLSQP backprop | independent 0.25 ms replay | no MuJoCo',font=font(18),fill='#b7c6d9')
-    colors=['#79cfff','#f0ae55','#8fdf9c']
+    colors=['#79cfff','#bfaaff','#ed9ac2','#f0ae55','#8fdf9c']
     for k,(name,s) in enumerate(summary.items()):
         y=140+k*200;color=colors[k]
         d.text((40,y),name,font=font(27),fill=color)
         d.text((40,y+45),f"Success {s['hits']}/{s['n']} | median {s['median_ms']:.1f} ms | p95 {s['p95_ms']:.1f} ms",font=font(23),fill='white')
         d.text((40,y+85),f"Within 33.3 ms and successful: {s['hit_by_frame']}/{s['n']} | paired speedup {s['paired_median_speedup']:.2f}x",font=font(23),fill='white')
         width=int(1300*s['hits']/max(s['n'],1));d.rectangle((40,y+130,40+width,y+150),fill=color)
-    d.text((40,805),'Exploratory pilot, not a production real-time guarantee. Includes failed solves in timing.',font=font(20),fill='#b7c6d9')
-    d.text((40,845),'Conflicting targets reported separately; one timing measurement per target/variant.',font=font(20),fill='#b7c6d9')
+    d.text((40,150+200*len(VARIANTS)),'Exploratory pilot, not a production real-time guarantee. Includes failed solves in timing.',font=font(20),fill='#b7c6d9')
+    d.text((40,190+200*len(VARIANTS)),'Conflicting targets reported separately; one timing measurement per target/variant.',font=font(20),fill='#b7c6d9')
     image.save(output/'overview.png')
     print(json.dumps(summary,indent=2),flush=True)
     return summary
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--output',required=True);p.add_argument('--count',type=int,default=200);p.add_argument('--seed',type=int,default=20261214)
+    p=argparse.ArgumentParser();p.add_argument('--output',required=True);p.add_argument('--count',type=int,default=200);p.add_argument('--seed',type=int,default=20261215)
     a=p.parse_args();run(a.output,a.count,a.seed)

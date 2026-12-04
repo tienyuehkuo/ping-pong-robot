@@ -40,6 +40,21 @@ def test_fine_success_exits_before_any_refinement():
     assert result.status=='target_met' and result.evaluations==1
     assert not any(t['event']=='refinement' for t in trace)
 
+@pytest.mark.parametrize('multipliers',[(4.,), (4.,8.), (4.,.5), (4.,float('inf'))])
+def test_invalid_per_stage_thresholds(multipliers):
+    with pytest.raises(ValueError):
+        SearchConfig(timestep_schedule=(.016,.008,.004), refinement_tolerance_multipliers=multipliers)
+
+def test_tighter_second_threshold_avoids_immediate_cascade():
+    launch,target,warm=case();trace=[]
+    cfg=SearchConfig(timestep_schedule=(.016,.008,.004),
+        refinement_tolerance_multipliers=(4.,1.1),wall_time_s=2.,max_evaluations=200)
+    result=search_shot(launch.position,target,config=cfg,aerodynamics=None,warm_start=warm,trace=trace)
+    events=[t for t in trace if t['event']=='evaluation']
+    assert result.status=='target_met'
+    assert events[0]['dt']==.016 and events[1]['dt']==.008
+    assert events[2]['dt']==.008  # optimize here rather than immediately refine again
+
 def test_absent_tolerance_never_claims_success():
     launch,target,warm=case();trace=[]
     target=replace(target,position=replace(target.position,tolerance=None))

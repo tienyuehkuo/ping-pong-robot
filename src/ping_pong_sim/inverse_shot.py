@@ -124,6 +124,7 @@ class SearchConfig:
     gradient_tolerance: float = 1e-8
     timestep_schedule: tuple[float, ...] = ()
     refinement_tolerance_multiplier: float = 4.0
+    refinement_tolerance_multipliers: tuple[float, ...] = ()
 
     def __post_init__(self):
         if self.optimizer not in ("slsqp", "projected_gradient"):
@@ -141,6 +142,17 @@ class SearchConfig:
                 raise ValueError("schedule steps must exceed verify_dt")
         if any(a <= b for a, b in zip(self.timestep_schedule, self.timestep_schedule[1:])):
             raise ValueError("timestep_schedule must strictly decrease")
+        if not isinstance(self.refinement_tolerance_multipliers, tuple):
+            raise ValueError("refinement_tolerance_multipliers must be a tuple")
+        if self.refinement_tolerance_multipliers:
+            if len(self.refinement_tolerance_multipliers) != len(self.timestep_schedule)-1:
+                raise ValueError("one refinement multiplier is required per transition")
+            for multiplier in self.refinement_tolerance_multipliers:
+                _positive(multiplier, "refinement multiplier")
+                if multiplier < 1:
+                    raise ValueError("refinement multipliers must be >= 1")
+            if any(a < b for a, b in zip(self.refinement_tolerance_multipliers, self.refinement_tolerance_multipliers[1:])):
+                raise ValueError("refinement multipliers must not increase")
         _positive(self.learning_rate, "learning_rate")
         _positive(self.gradient_tolerance, "gradient_tolerance")
         if self.gradient_mode not in ("finite_difference", "backprop"):
@@ -691,8 +703,10 @@ def _search_core(launch_position, target: ShotTarget, *,
         if cfg.timestep_schedule and stage < len(schedule)-1 and np.min(inequalities(x)) >= -1e-9:
             goals = [(f.name, getattr(target, f.name)) for f in fields(target)
                      if getattr(target, f.name) is not None]
+            multiplier = (cfg.refinement_tolerance_multipliers[stage]
+                          if cfg.refinement_tolerance_multipliers else cfg.refinement_tolerance_multiplier)
             if goals and all(g.tolerance is not None and k in refinement_errors
-                             and abs(refinement_errors[k]) <= cfg.refinement_tolerance_multiplier*g.tolerance
+                             and abs(refinement_errors[k]) <= multiplier*g.tolerance
                              for k, g in goals):
                 raise RefineStage(x, "near_tolerances")
         return cost
