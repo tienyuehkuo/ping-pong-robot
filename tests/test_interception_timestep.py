@@ -1,6 +1,14 @@
 import json
+import inspect
+from ping_pong_sim.inverse_shot import SearchConfig
 import pytest
 from ping_pong_sim import interception_demo as demo
+
+
+def test_adopted_search_default():
+    assert SearchConfig().dt==.064
+    assert SearchConfig().verify_dt==.001
+    assert inspect.signature(demo.make_case).parameters['flight_dt'].default==.064
 
 
 @pytest.mark.parametrize('dt',[0.,.001,-.064,float('nan'),float('inf')])

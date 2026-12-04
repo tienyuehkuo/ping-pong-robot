@@ -56,7 +56,7 @@ def make_comparison(seed=7,mode='reachable',scales=DEFAULT_SCALES,*,budget=700,w
     law=ContactLaw(.8,.3)
     # Plan BOTH controllers before running EITHER world execution. Neither gets
     # any execution output, generating witness, or the other solver's solution.
-    flight=search_shot(incoming.position,target,config=SearchConfig(starts=2,max_evaluations=budget,wall_time_s=wall_time_s,max_iterations=70,time_bounds=time_bounds,dt=.004,verify_dt=.001))
+    flight=search_shot(incoming.position,target,config=SearchConfig(starts=2,max_evaluations=budget,wall_time_s=wall_time_s,max_iterations=70,time_bounds=time_bounds,dt=.064,verify_dt=.001))
     contact=None
     if flight.candidate is not None:
         contact_target=replace(state_target(flight.candidate.launch,flight.candidate.duration,scales[1:5]),position=None,arrival_time=None)

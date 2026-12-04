@@ -38,7 +38,7 @@ PYTHONPATH=src MUJOCO_GL=egl python -m ping_pong_sim.experiments.render_64ms_dem
 
 The exporter writes demo-64ms.gif, diagnostic frames and report.json. It uses
 the existing renderer and actually stepped incoming/racket/rebound interaction.
-It does not feed MuJoCo execution back into search. Search defaults remain 4 ms.
+It does not feed MuJoCo execution back into search. As of 2026-12-04, flight search defaults to 64 ms; verification remains 1 ms.
 On the development host EGL was unavailable; the export used MUJOCO_GL=glfw
 with a temporary Xvfb display instead. An interactive desktop can use GLFW directly.
 

@@ -43,7 +43,7 @@ def test_direction_angles_and_spin_sign():
     lambda: ShotTarget(speed=ScalarGoal(-1, 1)),
     lambda: ShotTarget(spin_rate=ScalarGoal(0, 1), spin_direction=DirectionGoal([1, 0, 0], 1)),
     lambda: SearchConfig(time_bounds=(.1, .1)), lambda: SearchConfig(max_speed=0),
-    lambda: SearchConfig(starts=True), lambda: SearchConfig(verify_dt=.01),
+    lambda: SearchConfig(starts=True), lambda: SearchConfig(dt=.004, verify_dt=.01),
 ])
 def test_invalid_inputs(factory):
     with pytest.raises(ValueError):

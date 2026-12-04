@@ -110,7 +110,7 @@ class SearchConfig:
     max_iterations: int = 80
     max_evaluations: int = 32
     wall_time_s: float = 0.020
-    dt: float = 0.004
+    dt: float = 0.064
     verify_dt: float = 0.001
     # Only used if the corresponding direction is an active objective.
     min_direction_speed: float = 0.01

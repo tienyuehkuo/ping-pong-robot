@@ -36,7 +36,7 @@ def serial(value):
 
 def make_case(seed=7, mode='reachable', scales=(.6,.25,45.,.4), budget=700,
               lead=.14, reaction_delay=.03, scenario=None, minimum_follow=0.,
-              flight_wall_s=4., contact_wall_s=1., gradient_mode="finite_difference", contact_law=None, flight_dt=.004):
+              flight_wall_s=4., contact_wall_s=1., gradient_mode="finite_difference", contact_law=None, flight_dt=.064):
     if gradient_mode not in ('finite_difference', 'backprop'):
         raise ValueError('invalid gradient mode')
     if mode not in ('reachable','arbitrary'):raise ValueError('mode must be reachable or arbitrary')
@@ -205,7 +205,7 @@ def main():
     parser.add_argument('--seed',type=int,default=7);parser.add_argument('--headless',action='store_true')
     parser.add_argument('--mode',choices=['reachable','arbitrary'],default='reachable')
     parser.add_argument('--compare-solvers',action='store_true',help='Solve and execute both gradient methods on the same incoming shot')
-    parser.add_argument('--flight-dt',type=float,default=.004,help='Flight search integration timestep in seconds; verification stays at 0.001 s')
+    parser.add_argument('--flight-dt',type=float,default=.064,help='Flight search integration timestep in seconds; verification stays at 0.001 s')
     parser.add_argument('--gradient-mode',choices=['finite_difference','backprop'],default='finite_difference')
     args=parser.parse_args()
     demo_kwargs=dict(flight_dt=args.flight_dt)
