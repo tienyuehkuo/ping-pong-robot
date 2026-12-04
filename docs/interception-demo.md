@@ -14,6 +14,34 @@ python -m ping_pong_sim.interception_demo --headless --seed 7
 python -m ping_pong_sim.interception_demo --headless --mode arbitrary --seed 11
 ```
 
+## 64 ms experimental flight search
+
+Use the same full interaction demo with a coarser controller integration step:
+
+```sh
+PYTHONPATH=src python -m ping_pong_sim.interception_demo --compare-solvers --flight-dt 0.064 --port 8770
+```
+
+Open http://localhost:8770. Both gradient methods use 64 ms search and unchanged
+1 ms verification; both independently execute their solved racket hits in MuJoCo.
+For a single backprop view omit --compare-solvers and add --gradient-mode backprop.
+Single-view mode retains the legacy baseline contact law; comparison mode uses
+the frozen calibrated law for both views. These are not pure-flight benchmark
+cases and model-target success is not an exact MuJoCo-target guarantee.
+
+Export a calibrated single-backprop native-rendered replay (requires a working
+MuJoCo rendering backend, e.g. EGL where supported):
+
+```sh
+PYTHONPATH=src MUJOCO_GL=egl python -m ping_pong_sim.experiments.render_64ms_demo --output reports/demo-64ms --seed 7
+```
+
+The exporter writes demo-64ms.gif, diagnostic frames and report.json. It uses
+the existing renderer and actually stepped incoming/racket/rebound interaction.
+It does not feed MuJoCo execution back into search. Search defaults remain 4 ms.
+On the development host EGL was unavailable; the export used MUJOCO_GL=glfw
+with a temporary Xvfb display instead. An interactive desktop can use GLFW directly.
+
 For a source checkout without an editable install, prefix with PYTHONPATH=src.
 Native rendering needs a working display or graphics backend. This host lacks
 OSMesa; verification uses GLFW with Xvfb. Set DISPLAY to a running virtual display
