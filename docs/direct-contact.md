@@ -37,9 +37,36 @@ Use existing ShotTarget optional position, speed, velocity_direction, spin_rate,
 
 Set duration to fix the elapsed post-contact evaluation time (five variables). Omit it to optimize duration within time_bounds (six variables), optionally penalized by arrival_time. This extra variable is arrival timing, not racket interception timing. A candidate reports its predicted launch and arrival states and all errors against the ORIGINAL target. The input BallState.time is deliberately rebased to zero at contact; duration is elapsed time.
 
+## Canonical internal frame
+
+Both baseline and frozen calibrated contact laws use the same direct solver.
+The public API remains world-frame. At entry the solver translates positions by
+minus the incoming ball position at contact and yaw-rotates so the target's
+horizontal displacement lies on local +X. Local +Z stays world up, local +Y
+completes the right-handed frame, and target position is (r, 0, delta-z).
+Vertical/near-vertical (horizontal distance <= 1e-12 m) and absent position goals
+use yaw zero. This fallback is deterministic, not a yaw-equivariance guarantee
+for underdetermined geometry.
+
+Incoming velocity/spin, target velocity/spin directions and all warm-start
+surface vectors are rotated without translation; surface contact_offset is a
+vector, not an absolute position. Goal scales/tolerances, material parameters,
+budgets, radial speed bounds and acceptance criteria are unchanged. Contact,
+free-flight and objective scoring all operate in this fixed canonical frame.
+Gravity stays (0, 0, -9.81). World-directed custom aerodynamic models are adapted
+at their wrench boundary rather than silently treating them as isotropic.
+Returned surface actions and launch/arrival states map back to world coordinates;
+the post-contact clock is still rebased to zero.
+
+The previous impulse-aligned angular/velocity search basis is removed: search
+angles and velocity components now refer directly to the canonical yaw axes.
+This changes finite-budget optimizer trajectories; physical equivalence of a
+candidate does not imply identical selected optima or faster convergence.
+No world/net/contact-law changes or recalibration are included.
+
 ## Algorithm
 
-Multistart SLSQP: two normal angles and three normalized point-velocity components, in one shot-adapted basis; optional normalized duration. Enforce the radial point-speed bound (default 20 m/s), approaching collision and positive compressive impulse. Deterministic ballistic and facing-incoming guesses, then seeded randomized normals. Optional initial_surfaces are guesses only, never replacement targets or privileged simulator-derived deployment inputs.
+Multistart SLSQP: two normal angles and three normalized point-velocity components, in the fixed launch-yaw basis; optional normalized duration. Enforce the radial point-speed bound (default 20 m/s), approaching collision and positive compressive impulse. Deterministic ballistic and facing-incoming guesses, then seeded randomized normals. Optional initial_surfaces are guesses only, never replacement targets or privileged simulator-derived deployment inputs.
 
 Every objective evaluation composes forward contact and flight and scores the final state. No search_shot, search_contact or solve_contact calls. The ballistic seed is an inexpensive geometry/gravity guess, not a nested inverse solver. Evaluation budgets are shared across starts rather than allowing the first to consume everything. All feasible encountered candidates compete in a bounded coarse shortlist. Reserve evaluations for freshly replaying that shortlist at verify_dt, reject excessive normalized replay disagreement and choose the lowest verified final-target cost.
 
@@ -53,7 +80,34 @@ This initial solver evaluates collision-free final state at an elapsed time, mat
 
 Point-speed bounds are not arm/joint feasibility. Material/aerodynamic assumptions are provisional. Contact-model mismatch remains measurable in independent execution; no world-oracle correction is hidden in the optimizer. Arbitrary full-state targets may be incompatible. No real-time or physical-world accuracy claim.
 
+## Frame comparison experiment
+
+See the [six-shot matched comparison](reports/yaw-local-direct/README.md) and
+its compact per-plan results. No general speedup or rally-rate claim is made.
+
+Run from a Git checkout with the historical revision available:
+
+    python -m ping_pong_sim.experiments.compare_direct_frames --reference 92a4751 --output reports/yaw-frame/comparison.json
+
+The default six fixed scenario IDs are 0, 64, 128, 192, 256, 320, with 1400
+rollout slots per plan and both contact laws. Three variants separate the old
+solver, canonicalized contact/flight retaining impulse search coordinates, and
+the new fully yaw-local search. All six plans for a scenario finish before any
+independent MuJoCo execution. Same seed and budget do not guarantee identical
+physical random guesses across coordinate systems. This is a small diagnostic
+sample, not a representative rally-performance estimate. Add --trace to record
+best feasible coarse-predictor cost and component errors versus elapsed time;
+tracing has overhead, so use nontraced runs for runtime comparison. Trace
+incumbents have not yet passed the final fine-replay gate. Reference source
+loading is experiment-only, never a runtime dependency of the controller.
+
 ## Verification
+
+Frame tests: tests/test_direct_contact_frame.py checks the full-core boundary,
+world output mapping, warm-start reference/angular/offset vectors, both contact
+laws, translation/yaw equivalence, deterministic fallback and custom aerodynamic
+wrench adaptation. Existing solver tests still check independent forward replay,
+budgets, unsupported regimes and forbidden simulator/inverse-search calls.
 
 Run PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_direct_contact.py tests/test_direct_contact_edges.py.
 Tests cover unseeded feasible full-state recovery, fixed/variable duration, position-only goals, budgets, impossible targets, input validation, finer-replay rejection and fresh-process forbidden-import/call guards. Unit witness seeds are used only in the explicitly named warm-start test, not in the unseeded recovery test. See reports/direct-contact-2026-12-01 for actual test and independent-evaluation evidence.
