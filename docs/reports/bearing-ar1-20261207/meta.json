@@ -1,0 +1,63 @@
+{
+  "seed": 20261227,
+  "cases": 30,
+  "conditions": [
+    [
+      0.3,
+      37
+    ],
+    [
+      0.5,
+      61
+    ]
+  ],
+  "noise_scenarios": [
+    [
+      "iid",
+      0.0
+    ],
+    [
+      "correlated",
+      0.8
+    ]
+  ],
+  "methods": [
+    [
+      "rho0",
+      0.0
+    ],
+    [
+      "rho08",
+      0.8
+    ]
+  ],
+  "options": {
+    "integration": "adaptive",
+    "cache_trajectory": true,
+    "integration_rtol": 1e-05,
+    "integration_atol": 1e-07
+  },
+  "noise_rad": 0.001,
+  "forecast_horizon_s": 0.2,
+  "truth_dt": 0.001,
+  "spin_sigma_rad_s": 100,
+  "max_nfev_per_stage": 100,
+  "source_sha256": {
+    "bearing_ar1_study.py": "21a267f62d024b6862fd5d570d90beccfe5fb7c438a69c68033d9bc075eaf571",
+    "bearing_aero.py": "7e3f2694837a688143ce1648fd7fd91b71a7fd80913eb005800d1224231ff82e",
+    "adaptive_flight.py": "9ae1b1f6ada8491fed57e39cefcf1ba2d421e5d5130e335ee91dbaed83367df9",
+    "flight_sensitivities.py": "aa2ba7cf57393d56ad52967c3997300d3cf40e7a19e1c4619c364c4fb58e08e5",
+    "forward_flight.py": "76929515ae12c628cacba494fa739172a5e298135d062be5352cc3def3b53f8c",
+    "ball_physics.py": "5a144ec018ff2985d5972b1c3cb75d9d666cf7a2eeec04ca4f72b7bf5c49b9fa",
+    "bearing_robustness.py": "1f772e0b2bf38f9cea1b291f57801c3fa4c4223186f706379c6eb37ebe4b9436"
+  },
+  "python": "3.13.5",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "thread_env": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "scope": "Hypothetical known-rho=0.8 AR(1) prewhitening vs rho=0 baseline on both i.i.d. and rho=0.8 correlated bearings. Not camera calibration or hardware validation. Rotating method order; fit_ms excludes forecast/scoring; failures stay in denominators."
+}
