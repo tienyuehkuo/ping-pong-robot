@@ -1,0 +1,23 @@
+# Bearings-only aerodynamic solver goal
+
+Owner request (2026-12-07): continue until fast and accurate under the requirements, or an evidence-backed dead end. No extra sensor channels or publishing.
+
+## Acceptance and scope
+
+`requirements.md` leaves quantitative tolerances, shot distribution, camera rate, compute device and reliability open. Our current experimental yardstick is <=10 cm error 200 ms beyond the final observation, at 1 mrad tangent bearing noise. It is NOT a user-agreed acceptance specification. Report observation duration separately from computation time; 500 ms observation can already be too late for a rally. Smartphone-class CPU and timely interception are the actual requirements; desktop timings are not device certification.
+
+Do not claim success from median improvements. Track success denominator including failures, tail errors, latency percentiles, dependence on launch/spin distribution, and sensitivity to physics mismatch. No inference-time truth or depth inputs. Truth may only be used for explicitly offline diagnostics.
+
+## Current evidence
+
+See bearing-regularization-study.md: prior100 improves independent noisy 500 ms holdout from 32/100 to 58/100 within 10 cm, median fit 319 to 125 ms, p95 error still 31.7 cm. Short-window results remain poor. This is progress, not solved.
+
+## Next work
+
+1. Construct actual pairs of physically admissible trajectories with nearly indistinguishable observed bearings but different future positions. Use exact forward verification, not only a condition number. This diagnoses information limitations but is not a general impossibility proof.
+2. Investigate sample-rate/window tradeoffs and budgeted, sequential warm-started updates; do not initialize with ground truth.
+3. Investigate faster kernels only after profiling. Preserve baseline and independent holdouts; freeze choices before final validation.
+
+## Continuation
+
+Resume this goal from the same worktree. Check native goal state and running processes before starting duplicate work. Reconcile completed experiment artifacts and tests. If running under the saved continuation automation, use next_check to rearm that same job while the goal remains active. End autonomous pursuit only on success, evidenced dead end, cancellation, or an external blocker. Explain results plainly to Joseph.

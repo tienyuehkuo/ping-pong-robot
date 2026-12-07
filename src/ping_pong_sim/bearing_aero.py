@@ -153,29 +153,32 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
             raise ValueError("initial_position_cov must be positive definite") from exc
 
     u = directions(obs[:, 0], obs[:, 1]); epoch = float(obs[0, 2]); times = obs[:, 2]
-    # Initialize range/velocity by linearizing ray constraints around a nominal range.
-    # Gravity-only estimator provides a principled seed in the matching angle convention;
-    # its downward-Z coordinates are reflected to this module's +Z-up frame.
-    from ping_pong_sim.bearing_flight import estimate as gravity_estimate
-    try:
-        seed = gravity_estimate(obs, gravity=9.81, angular_sigma_rad=angular_sigma_rad)
-        p0, v0 = seed.position.copy(), seed.velocity.copy()
-        p0[2] *= -1; v0[2] *= -1
-    except (ValueError, np.linalg.LinAlgError):
-        ranges = np.full(len(obs), 2.0)
-        points = ranges[:, None] * u
-        A = np.column_stack((np.ones(len(obs)), times-epoch))
-        pv, *_ = np.linalg.lstsq(A, points, rcond=None)
-        p0, v0 = pv[0], pv[1]
-    if prior is not None:
-        # A range-informed seed avoids starting on the wrong depth branch.
-        v0 *= np.linalg.norm(prior) / max(np.linalg.norm(p0), 1e-8)
-        p0 = prior.copy()
-    x0 = np.r_[p0, v0, np.zeros(3)]
     if initial_state is not None:
         if abs(initial_state.time-epoch) > 1e-9:
             raise ValueError("initial_state epoch must match first observation")
+        # A caller-supplied estimate replaces initialization; do not solve a
+        # discarded gravity-only optimization on every sequential update.
         x0 = initial_state.to_vector().copy()
+    else:
+        # Initialize range/velocity by linearizing ray constraints around a nominal range.
+        # Gravity-only estimator provides a principled seed in the matching angle convention;
+        # its downward-Z coordinates are reflected to this module's +Z-up frame.
+        from ping_pong_sim.bearing_flight import estimate as gravity_estimate
+        try:
+            seed = gravity_estimate(obs, gravity=9.81, angular_sigma_rad=angular_sigma_rad)
+            p0, v0 = seed.position.copy(), seed.velocity.copy()
+            p0[2] *= -1; v0[2] *= -1
+        except (ValueError, np.linalg.LinAlgError):
+            ranges = np.full(len(obs), 2.0)
+            points = ranges[:, None] * u
+            A = np.column_stack((np.ones(len(obs)), times-epoch))
+            pv, *_ = np.linalg.lstsq(A, points, rcond=None)
+            p0, v0 = pv[0], pv[1]
+        if prior is not None:
+            # A range-informed seed avoids starting on the wrong depth branch.
+            v0 *= np.linalg.norm(prior) / max(np.linalg.norm(p0), 1e-8)
+            p0 = prior.copy()
+        x0 = np.r_[p0, v0, np.zeros(3)]
     # Broad physical/numerical bounds prevent pathological ranges and optimizer excursions.
     lower = np.array([-20., -20., -5., -80., -80., -50., -3000., -3000., -3000.])
     upper = np.array([ 20.,  20., 20.,  80.,  80.,  50.,  3000.,  3000.,  3000.])
