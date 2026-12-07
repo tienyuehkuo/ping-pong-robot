@@ -51,3 +51,7 @@ No uniformshort-windowcure via numericaltuning. Next finiteoperationalmilestone:
 evaluate localforecastuncertainty and disjoint calibration/abstention on longer
 windows; report acceptedcoverage versus10cmrisk, not selectiveaccuracy asoverall
 success. No newmeasurements or unannouncedlaunchpriors. Activegoalnotcomplete.
+
+## Progress: evidence reconciliation and sampling-rate replication
+
+Uncertainty600fit evidence verified and archived: accepted0/7/25 per100 at300ms37/500ms16/500ms61; accepted successes0/7/23. Abstention is not a complete solution. Sampling-rate180fit pilot verified: at500ms successes17/20/23 per30 at60/120/240Hz, but300ms6/9/8 and nonuniform tails. Frozen independent600fit replication seed20261224 follows unchanged solver; no further rate search if inadequate. See bearing-sampling-rate-study.md for protocol and timing-scope correction. Goal active, no publication or new sensor information.

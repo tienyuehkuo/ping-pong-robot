@@ -1,0 +1,53 @@
+{
+  "seed": 20261223,
+  "cases": 30,
+  "conditions": [
+    {
+      "window_s": 0.3,
+      "rate_hz": 60,
+      "count": 19,
+      "noise_rad": 0.001
+    },
+    {
+      "window_s": 0.3,
+      "rate_hz": 120,
+      "count": 37,
+      "noise_rad": 0.001
+    },
+    {
+      "window_s": 0.3,
+      "rate_hz": 240,
+      "count": 73,
+      "noise_rad": 0.001
+    },
+    {
+      "window_s": 0.5,
+      "rate_hz": 60,
+      "count": 31,
+      "noise_rad": 0.001
+    },
+    {
+      "window_s": 0.5,
+      "rate_hz": 120,
+      "count": 61,
+      "noise_rad": 0.001
+    },
+    {
+      "window_s": 0.5,
+      "rate_hz": 240,
+      "count": 121,
+      "noise_rad": 0.001
+    }
+  ],
+  "estimator": "adaptive_loose_shared, sensitivity Jacobian, gravity initializer, robust refinement, spin prior sigma=100rad/s",
+  "max_nfev_per_stage": 100,
+  "horizon_s": 0.2,
+  "protocol": "Frozen sample-rate/window pilot. Same per-case underlying launch state across conditions; independent seeded sensor noise per count. No ground-truth initialization. All fits retained including failures. Offline truth used only for scoring. Desktop synthetic timing, not hardware evidence.",
+  "source_sha256": {
+    "bearing_sampling_rate.py": "06bd39d664bd5a7130fca201f77cde9eee1b9054df7c50860efc6a0c3ebb07f7",
+    "bearing_aero.py": "7350c33ef1ff7b40264df4b9d2a9aaed62c0acfd84d7658cb1b1700d842d0e3d",
+    "adaptive_flight.py": "9ae1b1f6ada8491fed57e39cefcf1ba2d421e5d5130e335ee91dbaed83367df9",
+    "flight_sensitivities.py": "aa2ba7cf57393d56ad52967c3997300d3cf40e7a19e1c4619c364c4fb58e08e5",
+    "forward_flight.py": "76929515ae12c628cacba494fa739172a5e298135d062be5352cc3def3b53f8c"
+  }
+}
