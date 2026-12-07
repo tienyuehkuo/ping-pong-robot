@@ -13,14 +13,16 @@ from ..multiview_bearing import Observer, estimate
 from ..forward_flight import BallState, predict_states
 
 
-def run(output, cases=30, seed=20261230):
+def run(output, cases=30, seed=20261230, rates_hz=(30., 30.)):
+    if len(rates_hz) != 2 or not np.isfinite(rates_hz).all() or np.any(np.asarray(rates_hz) <= 0):
+        raise ValueError("two positive finite camera rates required")
     out = Path(output)
     out.mkdir(parents=True, exist_ok=False)
     cameras = [Observer([1.7, -.6, .65]), Observer([1.7, .6, .65], clock_offset_s=.023)]
     source = Path(__file__).parents[1]
     meta = dict(seed=seed, cases=cases, windows_s=[.1, .2, .3],
                 observer_positions=[c.position.tolist() for c in cameras],
-                rates_hz=[120, 90], second_phase_s=.007, jitter_s=.0005,
+                rates_hz=list(rates_hz), second_phase_s=.007, jitter_s=.0005,
                 drop_probability=.1, clock_offsets_s=[0., .023],
                 angular_sigma_rad=.001, spin_sigma_rad_s=100., forecast_horizon_s=.2,
                 python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
@@ -39,12 +41,12 @@ def run(output, cases=30, seed=20261230):
                               rng.uniform(-100., 100., 3))
             for window in [.1, .2, .3]:
                 streams, corrected = [], []
-                for camera, hz, phase in zip(cameras, [120, 90], [0., .007]):
+                for camera, hz, phase in zip(cameras, rates_hz, [0., .007]):
                     ts = np.arange(phase, window+1e-10, 1/hz)
                     ts += rng.uniform(-.0005, .0005, len(ts))
                     ts = ts[(ts >= 0.) & (ts <= window)]
                     ts = ts[rng.random(len(ts)) >= .1]
-                    p = np.array([s.position for s in predict_states(state, ts, dt=.0005)])
+                    p = np.array([s.position for s in predict_states(state, ts, dt=.0005)]).reshape(-1, 3)
                     u = p-camera.position
                     u /= np.linalg.norm(u, axis=1)[:, None]
                     z = rng.normal(size=u.shape)
@@ -53,10 +55,10 @@ def run(output, cases=30, seed=20261230):
                     y /= np.linalg.norm(y, axis=1)[:, None]
                     streams.append(np.column_stack((np.arccos(-y[:, 2]), np.arctan2(y[:, 1], y[:, 0]), ts-camera.clock_offset_s)))
                     corrected.extend(ts)
-                target = max(corrected)+.2
+                target = (max(corrected) if corrected else window)+.2
                 truth = predict_states(state, [target], dt=.0005)[0].position
                 row = dict(case=case, window_s=window, counts=list(map(len, streams)),
-                           actual_span_s=max(corrected)-min(corrected), target_s=target,
+                           actual_span_s=max(corrected)-min(corrected) if corrected else 0., target_s=target,
                            input_sha256=hashlib.sha256(b"".join(s.tobytes() for s in streams)).hexdigest())
                 start = perf_counter()
                 try:
@@ -86,7 +88,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", required=True)
     p.add_argument("--cases", type=int, default=30)
+    p.add_argument("--rates-hz", type=float, nargs=2, default=[30., 30.])
     a = p.parse_args()
     if a.cases < 1:
         p.error("cases must be positive")
-    run(a.output, a.cases)
+    if not np.isfinite(a.rates_hz).all() or min(a.rates_hz) <= 0:
+        p.error("rates must be positive finite")
+    run(a.output, a.cases, rates_hz=a.rates_hz)

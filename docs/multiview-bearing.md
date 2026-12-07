@@ -83,11 +83,47 @@ No guaranteed latency cap; max_nfev limits optimizer evaluations, not wall time.
                    angular_sigma_rad=[.001, .001], spin_sigma_rad_s=100.)
     predicted_world_positions = fit.predict([future_common_timestamp])
 
-## Reproducible initial pilot
+## Sampling baseline update (owner, 2026-12-07)
+
+Use **30 Hz per camera** for subsequent baseline experiments. The two capture
+phases remain asynchronous; equal nominal frame rates do not imply synchronized
+captures. The runner defaults to 30/30 Hz and accepts explicit --rates-hz A B
+for historical reproduction or deliberately mismatched-rate tests.
+
+New run: --output reports/multiview-30hz-20261207 --cases 30. Same 30 launch
+seeds and physics/noise assumptions, 7 ms second-camera phase, ±0.5 ms capture
+jitter and 10% independent frame drops. At 100 ms only about 3–4 scheduled
+frames per camera exist before drops; insufficient-stream errors remain failures
+in the full denominator. Noise and drop draws are not paired frame-for-frame
+with the historical high-rate run, so this is not a controlled paired rate test.
+
+### Verified 30/30 Hz pilot results
+
+All 90 case/window rows and recorded source hashes verified. Forecast target
+remains 200 ms after the latest actual capture; failure cases stay in denominators.
+
+| Window | Within 10 cm | Median / p95 returned error | Median / p95 fit time |
+|---|---|---|---|
+| 100 ms | 27/30 | 5.78 / 8.94 cm | 6.37 / 7.95 ms |
+| 200 ms | 30/30 | 1.98 / 4.59 cm | 8.43 / 11.65 ms |
+| 300 ms | 30/30 | 1.05 / 2.66 cm | 10.51 / 12.78 ms |
+
+At 100 ms, three failures had only one surviving frame in one camera; error
+quantiles are conditional on the 27 returned estimates. Of those, 24 reported
+weak_spin and 3 ill_conditioned (their forecasts were within 10 cm in this
+finite sample, but the diagnostics should not be ignored). At 200 ms all 30
+reported weak_spin; at 300 ms 29 weak_spin and 1 ok. Fit timing includes rapid
+input rejections for failed cases; it excludes forecasting and scoring.
+
+Same small synthetic pilot caveats apply: known poses/clocks, independent noise,
+no real images, no hardware or representative-rally validation. The solver was
+not tuned on these results.
+
+## Reproducible initial high-rate pilot (historical, not new baseline)
 
     OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=src \
       python -m ping_pong_sim.experiments.multiview_bearing_study \
-      --output reports/multiview-pilot-20261207 --cases 30
+      --output reports/multiview-pilot-20261207 --cases 30 --rates-hz 120 90
 
 Frozen seed 20261230, 30 launches, 100/200/300 ms windows (90 fits), 120/90 Hz,
 7 ms phase difference, uniform ±0.5 ms capture-time jitter, 10% random dropped
