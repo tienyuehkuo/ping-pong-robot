@@ -1,0 +1,96 @@
+{
+  "seed": 20261215,
+  "cases": 50,
+  "conditions": [
+    [
+      0.1,
+      13,
+      0.0
+    ],
+    [
+      0.1,
+      13,
+      0.0001
+    ],
+    [
+      0.1,
+      13,
+      0.0003
+    ],
+    [
+      0.1,
+      13,
+      0.001
+    ],
+    [
+      0.3,
+      37,
+      0.0
+    ],
+    [
+      0.3,
+      37,
+      0.0001
+    ],
+    [
+      0.3,
+      37,
+      0.0003
+    ],
+    [
+      0.3,
+      37,
+      0.001
+    ],
+    [
+      0.5,
+      61,
+      0.0
+    ],
+    [
+      0.5,
+      61,
+      0.0001
+    ],
+    [
+      0.5,
+      61,
+      0.0003
+    ],
+    [
+      0.5,
+      61,
+      0.001
+    ]
+  ],
+  "selected": {
+    "method": "adaptive_loose_shared",
+    "options": {
+      "integration": "adaptive",
+      "cache_trajectory": true,
+      "integration_rtol": 1e-05,
+      "integration_atol": 1e-07
+    },
+    "eligible": [
+      "rk4",
+      "adaptive",
+      "adaptive_shared",
+      "adaptive_loose_shared"
+    ],
+    "rule": "Every condition: success>=rk4, failed<=rk4, p95error<=max(1.1baseline,baseline+.01m); then minimum sum median fit times, fixed-order tie-break"
+  },
+  "selection_sha256": "cd136cf899a8db23d53e5a0d8283fb7ff56471b0262f98854a85cce1229cf23f",
+  "source_sha256": {
+    "bearing_precision.py": "720dc6bc71abeb09a03dd271463d6d712a0c3c12dc9b9b5134acfe3621072814",
+    "bearing_study.py": "91e6c2594e2d4d52ab3dd50782d5a070ea22f346dd65b942134a6e48609c7f5b",
+    "bearing_aero.py": "b34b21402b8a8063b9267de6d43eb58687eeed138ef618ee2087559b740008c6",
+    "adaptive_flight.py": "9ae1b1f6ada8491fed57e39cefcf1ba2d421e5d5130e335ee91dbaed83367df9",
+    "flight_sensitivities.py": "aa2ba7cf57393d56ad52967c3997300d3cf40e7a19e1c4619c364c4fb58e08e5",
+    "forward_flight.py": "76929515ae12c628cacba494fa739172a5e298135d062be5352cc3def3b53f8c",
+    "ball_physics.py": "5a144ec018ff2985d5972b1c3cb75d9d666cf7a2eeec04ca4f72b7bf5c49b9fa"
+  },
+  "horizon_s": 0.2,
+  "spin_sigma_rad_s": 100,
+  "max_nfev_per_stage": 100,
+  "scope": "Matched synthetic physics. Sensor-precision diagnostic, not camera feasibility or algorithm selection. Same launches and normalized noise directions across sigma; no truth supplied to solver. Failures included in success denominators."
+}

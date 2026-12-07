@@ -26,6 +26,10 @@ Constructive ambiguity study complete (150 condition/case pairs), documented in 
 
 Resume this goal from the same worktree. Check native goal state and running processes before starting duplicate work. Reconcile completed experiment artifacts and tests. If running under the saved continuation automation, use next_check to rearm that same job while the goal remains active. End autonomous pursuit only on success, evidenced dead end, cancellation, or an external blocker. Explain results plainly to Joseph.
 
+## Progress10:55UTC
+
+Frozen precision-envelope diagnostic completed: 600 fits across 50 launches, 3 windows, 4 noise levels; all 600 input fingerprints unique and selection/source hashes verified. At 500ms, 10cm successes were 49/50 at zero noise, 48/50 at 0.1mrad, 41/50 at 0.3mrad, 31/50 at 1mrad. At 100ms performance stayed poor even noiseless (11/50, 42 non-convergences). Details in bearing-precision-study.md and docs/reports/bearing-precision-20261207. Sensor precision may materially help only on longer windows; no camera feasibility or success claim. Next investigate temporal/sample-rate budgeted updates and independent validation; do not tune on this diagnostic.
+
 ## Progress10:52UTC
 
 Frozen adaptive/shared/looser integration validated on100newlaunches/1000fits.
