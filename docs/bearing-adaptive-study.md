@@ -25,3 +25,18 @@ Explore trajectory sharing, less excessive integration precision for1mrad observ
 Seed20261213,30cases,same5conditions,5variants:rk4;adaptive(defaulttol);adaptive_shared(defaulttol,cache);adaptive_loose_shared(rtol1e-5/atol1e-7,cache);linear_loose_shared(same loose/cache plus linear gravity initializer).750fits. Every variant still gets100evaluations/stage; no truth seeds. Numerical errors/branch changes are possible, especially clean data. This is tuning, not independent validation.
 
 If selecting a single candidate for independent validation, first require in EVERY condition:success count>=rk4;failures<=rk4;p95 returned prediction error <=max(1.1*baseline_p95,baseline_p95+.01m). Among eligible candidates choose smallest sum of condition median fit times; fixed variant order breaks ties. Baseline is always eligible. Freeze selected options in version control before disjoint seed20261214 validation. Matching finite-sample tuning gates does not prove noninferiority.
+
+## Frozen speed-tuning selection (2026-12-07)
+
+The 30-launch, 750-fit tuning study selected `adaptive_loose_shared`: adaptive
+integration, shared position/Jacobian rollout, rtol=1e-5 and atol=1e-7, keeping
+the existing gravity initializer and spin prior100. The linear initializer was
+not eligible under the prespecified per-condition accuracy gates; its clean-case
+gains do not justify choosing it. No estimator default is changed.
+
+Independent validation is frozen before execution: seed20261214,100newlaunches,
+the same five conditions, comparing only RK4 and the selected configuration.
+Use `--profile validation --selection <committed selection.json> --cases 100`.
+The selection bytes and source hashes are recorded in metadata. Do not retune on
+this holdout. Report per-condition success, failure, error tails, and paired
+speedup; a speed gain alone is not a real-time or accuracy certificate.

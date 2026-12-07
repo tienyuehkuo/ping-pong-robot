@@ -1,0 +1,16 @@
+{
+  "method": "adaptive_loose_shared",
+  "options": {
+    "integration": "adaptive",
+    "cache_trajectory": true,
+    "integration_rtol": 1e-05,
+    "integration_atol": 1e-07
+  },
+  "eligible": [
+    "rk4",
+    "adaptive",
+    "adaptive_shared",
+    "adaptive_loose_shared"
+  ],
+  "rule": "Every condition: success>=rk4, failed<=rk4, p95error<=max(1.1baseline,baseline+.01m); then minimum sum median fit times, fixed-order tie-break"
+}

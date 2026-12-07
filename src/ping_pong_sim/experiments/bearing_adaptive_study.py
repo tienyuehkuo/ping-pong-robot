@@ -36,18 +36,30 @@ def select_speed(summary,variants):
                 rule="Every condition: success>=rk4, failed<=rk4, p95error<=max(1.1baseline,baseline+.01m); then minimum sum median fit times, fixed-order tie-break")
 
 
-def run(output,cases=30,profile="baseline"):
+def run(output,cases=30,profile="baseline",selection_path=None):
     variants={"rk4":dict(integration="rk4"),"adaptive":dict(integration="adaptive")}
     if profile=="speed":
         variants.update(adaptive_shared=dict(integration="adaptive",cache_trajectory=True),
                         adaptive_loose_shared=dict(integration="adaptive",cache_trajectory=True,integration_rtol=1e-5,integration_atol=1e-7),
                         linear_loose_shared=dict(integration="adaptive",cache_trajectory=True,integration_rtol=1e-5,integration_atol=1e-7,initialization="gravity_linear"))
+    selection = None
+    if profile == "validation":
+        if selection_path is None:
+            raise ValueError("validation requires frozen selection")
+        selection_bytes = Path(selection_path).read_bytes()
+        selection = json.loads(selection_bytes)
+        if selection["method"] == "rk4":
+            raise ValueError("no candidate selected for validation")
+        variants = {"rk4": dict(integration="rk4"), selection["method"]: selection["options"]}
     output=Path(output);output.mkdir(parents=True,exist_ok=False)
     paths=[Path(__file__)]+[Path(__file__).parents[1]/name for name in ["bearing_aero.py","adaptive_flight.py","flight_sensitivities.py","forward_flight.py"]]
-    meta=dict(seed=20261213 if profile=="speed" else 20261212,profile=profile,cases=cases,conditions=CONDITIONS,variants=list(variants),variant_options=variants,
+    meta=dict(seed=20261214 if profile=="validation" else (20261213 if profile=="speed" else 20261212),profile=profile,cases=cases,conditions=CONDITIONS,variants=list(variants),variant_options=variants,
               prior_sigma_rad_s=100,max_nfev_per_stage=100,
               protocol="Numerical-backend pilot only. Paired identical observations and spin prior. Initialization is gravity except explicitly labeled gravity_linear variant. Rotating method order. Forecast errors evaluated with common original RK4 prediction. No truth seeds. Adaptive sensitivity is continuous-ODE, not exact discrete-RK4 derivative. Failure-inclusive success rates; not a device/real-time certificate.",
               source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in paths})
+    if selection is not None:
+        meta["frozen_selection"] = selection
+        meta["selection_sha256"] = hashlib.sha256(selection_bytes).hexdigest()
     (output/"meta.json").write_text(json.dumps(meta,indent=2));rows=[]
     with (output/"metrics.jsonl").open("w") as stream:
         for case in range(cases):
@@ -85,6 +97,6 @@ def run(output,cases=30,profile="baseline"):
 
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--output",required=True);p.add_argument("--cases",type=int,default=30);p.add_argument("--profile",choices=["baseline","speed"],default="baseline");args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--output",required=True);p.add_argument("--cases",type=int,default=30);p.add_argument("--profile",choices=["baseline","speed","validation"],default="baseline");p.add_argument("--selection");args=p.parse_args()
     if args.cases<1:p.error("positive cases required")
-    run(args.output,args.cases,args.profile)
+    run(args.output,args.cases,args.profile,args.selection)
