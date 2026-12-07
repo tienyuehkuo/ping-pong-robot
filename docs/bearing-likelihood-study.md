@@ -5,3 +5,12 @@ Hypothesis: for the outlier-free normalized tangent Gaussian sensor simulation, 
 Frozen tuning experiment: seed20261216,50launches, existing five conditions (100ms13noisy,300ms37noisy,500ms16noisy,500ms61noisy,500ms16clean),750fits. Rotate method order; one CPU thread; forecast at200ms via commonRK4; fail-inclusive success denominators and all latency/error tails. Default remains robust.
 
 Advance Gaussian-only to independent seed20261217,100launch validation only if it has no lower10cm successes, no more failures, and p95 error <=max(1.1*current,current+.01m) in every condition versus current adaptive fit; require at least one strict improvement in successes or lower median latency. No further parameter search on this dataset. If gates fail, reject as a general replacement and retain only diagnostic findings. Independence does not establish hardware validity.
+
+Tuning completed:750 unique fits,250 paired input groups verified. Gaussian-only
+passed all frozen gates. Successes current->Gaussian:100ms1->2/50,300ms13->15,
+500ms16noisy32->33,500ms61noisy34->36,clean50->50. These small changes
+are exploratory, not established accuracy gains. No failed fits. Noisy median
+fit times fell61.6->45.0,42.9->32.6,44.2->31.8,57.9->45.4ms respectively.
+The independent validation is now locked:profile likelihood_validation,
+seed20261217,100newlaunches,1500fits including originalRK4 reference,
+currentadaptive andGaussian-only. Same options and conditions; no retuning.
