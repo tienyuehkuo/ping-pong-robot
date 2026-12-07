@@ -67,7 +67,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              aerodynamics: Aerodynamics = Aerodynamics(), dt: float = 0.01,
              max_nfev: int = 100, initial_position=None,
              initial_position_cov=None, jacobian="finite_difference", trace=None,
-             min_range_m=None, range_sigma_m=None) -> BearingAeroEstimate:
+             min_range_m=None, range_sigma_m=None, initial_state=None,
+             initialization="gravity") -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -79,6 +80,10 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
     Jacobian rank/conditioning describe this fit only; a good fit cannot establish
     unique spin. `state_std` is a local linearized scale, not a full posterior.
+    initialization="staged" first fits position/velocity with zero spin (up to
+    30 extra evaluations) before the full fit. initial_state is an optional
+    BallState optimizer seed at the first epoch, NOT a measurement or prior.
+    Neither option changes the final objective or adds sensor information.
     Optional min_range_m and range_sigma_m add a soft hinge residual on each
     signed measured-ray projection; this is not a hard constraint.
     Optional initial_position (3,) and initial_position_cov (3,3), in metres
@@ -87,6 +92,12 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if initialization not in ("gravity", "staged"):
+        raise ValueError("initialization must be gravity or staged")
+    if initial_state is not None and not isinstance(initial_state, BallState):
+        raise TypeError("initial_state must be a BallState optimizer seed, not a prior")
+    if initial_state is not None and initialization != "gravity":
+        raise ValueError("initial_state and staged initialization cannot be combined")
     if (min_range_m is None) != (range_sigma_m is None):
         raise ValueError("min_range_m and range_sigma_m must be supplied together")
     if min_range_m is not None and (not math.isfinite(min_range_m) or min_range_m <= 0
@@ -99,7 +110,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
             raise RuntimeError("iteration tracing requires SciPy >= 1.16")
     if jacobian not in ("finite_difference", "sensitivity"):
         raise ValueError("jacobian must be finite_difference or sensitivity")
-    if jacobian == "sensitivity" and type(aerodynamics) is not Aerodynamics:
+    if (jacobian == "sensitivity" or initialization == "staged") and type(aerodynamics) is not Aerodynamics:
         raise TypeError("sensitivity Jacobian requires built-in Aerodynamics")
     obs = np.asarray(observations, dtype=float)
     if obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 5 or not np.isfinite(obs).all():
@@ -148,12 +159,45 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         v0 *= np.linalg.norm(prior) / max(np.linalg.norm(p0), 1e-8)
         p0 = prior.copy()
     x0 = np.r_[p0, v0, np.zeros(3)]
+    if initial_state is not None:
+        if abs(initial_state.time-epoch) > 1e-9:
+            raise ValueError("initial_state epoch must match first observation")
+        x0 = initial_state.to_vector().copy()
     # Broad physical/numerical bounds prevent pathological ranges and optimizer excursions.
     lower = np.array([-20., -20., -5., -80., -80., -50., -3000., -3000., -3000.])
     upper = np.array([ 20.,  20., 20.,  80.,  80.,  50.,  3000.,  3000.,  3000.])
     x0 = np.clip(x0, lower+1e-8, upper-1e-8)
 
     counts = dict(flight_rollouts=0, sensitivity_rollouts=0)
+    if initialization == "staged":
+        # A six-parameter zero-spin fit supplies a drag-aware initialization.
+        # No launch truth or held-out prediction enters selection. Cache paired
+        # residual/Jacobian evaluations at the same point in this seed stage.
+        cached = {}
+        def drag_objective(pv):
+            if "x" not in cached or not np.array_equal(pv, cached["x"]):
+                state = BallState(pv[:3], pv[3:], np.zeros(3), epoch)
+                positions, tangent = predict_position_sensitivities(
+                    state, times, aerodynamics=aerodynamics, dt=dt)
+                counts["sensitivity_rollouts"] += 1
+                r = ((positions/np.maximum(np.linalg.norm(positions, axis=1), 1e-12)[:,None]-u)/angular_sigma_rad).ravel()
+                j = _bearing_jacobian(positions, tangent, angular_sigma_rad)[:, :6]
+                if prior is not None:
+                    r = np.r_[r, np.linalg.solve(chol, pv[:3]-prior)]
+                    j = np.vstack((j, np.column_stack((np.linalg.solve(chol,np.eye(3)),np.zeros((3,3))))))
+                if min_range_m is not None:
+                    gap = min_range_m-np.sum(positions*u, axis=1)
+                    r = np.r_[r, np.maximum(gap,0.)/range_sigma_m]
+                    jr = -np.einsum("ni,nij->nj",u,tangent[:,:,:6])/range_sigma_m
+                    jr[gap <= 0.] = 0.
+                    j = np.vstack((j,jr))
+                cached.update(x=pv.copy(), residual=r, jacobian=j)
+            return cached
+        drag = least_squares(lambda pv: drag_objective(pv)["residual"], x0[:6],
+                             jac=lambda pv: drag_objective(pv)["jacobian"],
+                             bounds=(lower[:6],upper[:6]), x_scale="jac",
+                             max_nfev=min(30,max_nfev))
+        x0 = np.r_[drag.x,np.zeros(3)]
     iteration = 0
     stage = "linear"
 
