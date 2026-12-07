@@ -68,7 +68,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              max_nfev: int = 100, initial_position=None,
              initial_position_cov=None, jacobian="finite_difference", trace=None,
              min_range_m=None, range_sigma_m=None, initial_state=None,
-             initialization="gravity", cache_trajectory=False) -> BearingAeroEstimate:
+             initialization="gravity", cache_trajectory=False,
+             spin_sigma_rad_s=None) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -87,6 +88,9 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     30 extra evaluations) before the full fit. initial_state is an optional
     BallState optimizer seed at the first epoch, NOT a measurement or prior.
     Neither option changes the final objective or adds sensor information.
+    spin_sigma_rad_s optionally adds a zero-mean isotropic Gaussian spin prior.
+    Its penalty stays quadratic under robust refinement and is excluded from
+    geometric rank/covariance diagnostics. This changes the inference assumption.
     Optional min_range_m and range_sigma_m add a soft hinge residual on each
     signed measured-ray projection; this is not a hard constraint.
     Optional initial_position (3,) and initial_position_cov (3,3), in metres
@@ -95,6 +99,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if spin_sigma_rad_s is not None and (not math.isfinite(spin_sigma_rad_s) or spin_sigma_rad_s <= 0):
+        raise ValueError("spin_sigma_rad_s must be positive and finite")
     if not isinstance(cache_trajectory, bool):
         raise TypeError("cache_trajectory must be bool")
     if cache_trajectory and jacobian != "sensitivity":
@@ -252,6 +258,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
             parts.append(np.linalg.solve(chol, x[:3] - prior))
         if min_range_m is not None:
             parts.append(np.maximum(0., min_range_m - np.sum(p*u, axis=1)) / range_sigma_m)
+        if spin_sigma_rad_s is not None:
+            parts.append(x[6:9]/spin_sigma_rad_s)
         return np.concatenate(parts)
 
     prior_jac = None
@@ -270,6 +278,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
             rj = np.zeros((len(p), 9))
             rj[active] = -(u[active, :, None] * dp[active]).sum(axis=1) / range_sigma_m
             parts.append(rj)
+        if spin_sigma_rad_s is not None:
+            parts.append(np.column_stack((np.zeros((3,6)),np.eye(3)/spin_sigma_rad_s)))
         return np.vstack(parts)
 
     jac = explicit_jacobian if jacobian == "sensitivity" else "2-point"
@@ -296,7 +306,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     if angular_sigma_rad >= 1e-5:
         stage = "robust"
         refined = least_squares(residual, fit.x, jac=jac, bounds=(lower, upper),
-                                loss="soft_l1" if prior is None and min_range_m is None else robust_bearings_only,
+                                loss="soft_l1" if prior is None and min_range_m is None and spin_sigma_rad_s is None else robust_bearings_only,
                                 x_scale="jac", max_nfev=int(max_nfev), **callbacks)
         record_iterate(refined.x, refined.cost, event="stage_end")
         solver_nfev += refined.nfev
