@@ -1,0 +1,500 @@
+{
+  "description": "Installed-wheel native RGB audit; raw per-frame/per-fit records retained locally under reports/rgb-bearing-v2-{seed}.",
+  "runs": [
+    {
+      "seed": 20261207,
+      "cases": 12,
+      "resolution": [
+        640,
+        480
+      ],
+      "fps_per_camera": 30,
+      "phase_s": 0.007,
+      "jitter_s": 0.0005,
+      "drop_probability": 0.1,
+      "window_s": 0.3,
+      "forecast_time_s": 0.45,
+      "angular_sigma_rad": 0.0015,
+      "modes": {
+        "clean": {
+          "frames": 201,
+          "detected": 201,
+          "missing": 0,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 12,
+          "pixel_error_px": {
+            "median": 0.1409389249703338,
+            "p95": 0.3222156733684343,
+            "max": 0.4124396056964653
+          },
+          "angular_error_rad": {
+            "median": 0.0002997597222818577,
+            "p95": 0.0006892343317325514,
+            "max": 0.000888148663395916
+          },
+          "future_error_m": {
+            "median": 0.007389862419121792,
+            "p95": 0.019002919855618493,
+            "max": 0.01999733857769721
+          },
+          "detector_ms": {
+            "median": 3.1923309434205294,
+            "p95": 4.165154066868126,
+            "max": 6.12860603723675
+          },
+          "fit_ms": {
+            "median": 11.11332600703463,
+            "p95": 12.33824752853252,
+            "max": 12.407436966896057
+          }
+        },
+        "noise": {
+          "frames": 201,
+          "detected": 201,
+          "missing": 0,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 12,
+          "pixel_error_px": {
+            "median": 0.14960435366120065,
+            "p95": 0.3156755050447192,
+            "max": 0.4124396056964653
+          },
+          "angular_error_rad": {
+            "median": 0.00031936407321663917,
+            "p95": 0.0006712453178883301,
+            "max": 0.000888148663395916
+          },
+          "future_error_m": {
+            "median": 0.007469606879855574,
+            "p95": 0.018693769596036,
+            "max": 0.019070063366090934
+          },
+          "detector_ms": {
+            "median": 3.5590219777077436,
+            "p95": 4.358945065177977,
+            "max": 6.968369008973241
+          },
+          "fit_ms": {
+            "median": 10.069446987472475,
+            "p95": 11.988945276243612,
+            "max": 12.049447977915406
+          }
+        },
+        "blur": {
+          "frames": 201,
+          "detected": 195,
+          "missing": 6,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 12,
+          "pixel_error_px": {
+            "median": 0.15432177030214775,
+            "p95": 0.324647229372551,
+            "max": 0.5479843995810798
+          },
+          "angular_error_rad": {
+            "median": 0.0003317915572453027,
+            "p95": 0.0006978787472608874,
+            "max": 0.0011773195478066907
+          },
+          "future_error_m": {
+            "median": 0.006822714730376037,
+            "p95": 0.022237087422232613,
+            "max": 0.023820199180422875
+          },
+          "detector_ms": {
+            "median": 3.4282649867236614,
+            "p95": 4.345322959125042,
+            "max": 7.370072067715228
+          },
+          "fit_ms": {
+            "median": 10.451916954480112,
+            "p95": 12.787182012107223,
+            "max": 12.845475925132632
+          }
+        },
+        "occlusion": {
+          "frames": 201,
+          "detected": 39,
+          "missing": 162,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 2,
+          "optimizer_converged": 2,
+          "fits_ok": 0,
+          "status_counts": {
+            "insufficient_detections": 10,
+            "weak_spin": 2
+          },
+          "within_10cm": 2,
+          "pixel_error_px": {
+            "median": 0.15159600114807345,
+            "p95": 0.5936560187981241,
+            "max": 1.2492944931417462
+          },
+          "angular_error_rad": {
+            "median": 0.00031924962877274667,
+            "p95": 0.0012651347213690238,
+            "max": 0.0026686844239732057
+          },
+          "future_error_m": {
+            "median": 0.004929819018072892,
+            "p95": 0.007641748620497575,
+            "max": 0.007943074131878095
+          },
+          "detector_ms": {
+            "median": 3.1745730666443706,
+            "p95": 3.8669449277222157,
+            "max": 4.073817050084472
+          },
+          "fit_ms": {
+            "median": 11.95059553720057,
+            "p95": 12.129446701146662,
+            "max": 12.149319052696228
+          }
+        },
+        "distractor": {
+          "frames": 201,
+          "detected": 0,
+          "missing": 0,
+          "ambiguous": 201,
+          "false_positive_frames": 0,
+          "fits_returned": 0,
+          "optimizer_converged": 0,
+          "fits_ok": 0,
+          "status_counts": {
+            "insufficient_detections": 12
+          },
+          "within_10cm": 0,
+          "pixel_error_px": null,
+          "angular_error_rad": null,
+          "future_error_m": null,
+          "detector_ms": {
+            "median": 3.24153492692858,
+            "p95": 3.9594750851392746,
+            "max": 4.3300510151311755
+          },
+          "fit_ms": null
+        },
+        "blank": {
+          "frames": 201,
+          "detected": 0,
+          "missing": 201,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 0,
+          "optimizer_converged": 0,
+          "fits_ok": 0,
+          "status_counts": {
+            "insufficient_detections": 12
+          },
+          "within_10cm": 0,
+          "pixel_error_px": null,
+          "angular_error_rad": null,
+          "future_error_m": null,
+          "detector_ms": {
+            "median": 3.124788054265082,
+            "p95": 3.905485034920275,
+            "max": 4.945427062921226
+          },
+          "fit_ms": null
+        },
+        "distractor_only": {
+          "frames": 201,
+          "detected": 201,
+          "missing": 0,
+          "ambiguous": 0,
+          "false_positive_frames": 201,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 0,
+          "pixel_error_px": null,
+          "angular_error_rad": null,
+          "future_error_m": null,
+          "detector_ms": {
+            "median": 3.2594609074294567,
+            "p95": 4.147476051002741,
+            "max": 6.238339934498072
+          },
+          "fit_ms": {
+            "median": 198.6521030194126,
+            "p95": 280.32940590637736,
+            "max": 297.76544601190835
+          }
+        }
+      }
+    },
+    {
+      "seed": 20261208,
+      "cases": 12,
+      "resolution": [
+        640,
+        480
+      ],
+      "fps_per_camera": 30,
+      "phase_s": 0.007,
+      "jitter_s": 0.0005,
+      "drop_probability": 0.1,
+      "window_s": 0.3,
+      "forecast_time_s": 0.45,
+      "angular_sigma_rad": 0.0015,
+      "modes": {
+        "clean": {
+          "frames": 188,
+          "detected": 188,
+          "missing": 0,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 12,
+          "pixel_error_px": {
+            "median": 0.1476958992155907,
+            "p95": 0.29561500695170595,
+            "max": 0.4272061273035243
+          },
+          "angular_error_rad": {
+            "median": 0.0003169713810094706,
+            "p95": 0.0006325656592160094,
+            "max": 0.0009097712081808362
+          },
+          "future_error_m": {
+            "median": 0.010882123578619566,
+            "p95": 0.01889844815415554,
+            "max": 0.020401502721474164
+          },
+          "detector_ms": {
+            "median": 3.7788570625707507,
+            "p95": 6.044363300316036,
+            "max": 12.405404937453568
+          },
+          "fit_ms": {
+            "median": 11.530453513842076,
+            "p95": 25.84756462019868,
+            "max": 28.05911295581609
+          }
+        },
+        "noise": {
+          "frames": 188,
+          "detected": 188,
+          "missing": 0,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 12,
+          "pixel_error_px": {
+            "median": 0.150100690302796,
+            "p95": 0.313399928594762,
+            "max": 0.43922971126367594
+          },
+          "angular_error_rad": {
+            "median": 0.0003175526050860367,
+            "p95": 0.0006781850107902335,
+            "max": 0.0009466824551334062
+          },
+          "future_error_m": {
+            "median": 0.011426257783536387,
+            "p95": 0.02066343682882118,
+            "max": 0.02145583720131045
+          },
+          "detector_ms": {
+            "median": 3.942552488297224,
+            "p95": 6.2256140052340925,
+            "max": 14.185501961037517
+          },
+          "fit_ms": {
+            "median": 12.169525027275085,
+            "p95": 20.723141619237136,
+            "max": 24.331777938641608
+          }
+        },
+        "blur": {
+          "frames": 188,
+          "detected": 182,
+          "missing": 6,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 12,
+          "pixel_error_px": {
+            "median": 0.16923939725626821,
+            "p95": 0.2969518493622358,
+            "max": 0.4724529215847608
+          },
+          "angular_error_rad": {
+            "median": 0.00036257052748073877,
+            "p95": 0.000630117015219477,
+            "max": 0.0010144339491853424
+          },
+          "future_error_m": {
+            "median": 0.011639907967969074,
+            "p95": 0.02022766872419283,
+            "max": 0.020553879271722156
+          },
+          "detector_ms": {
+            "median": 3.8023325032554567,
+            "p95": 8.174139697803186,
+            "max": 23.53998797480017
+          },
+          "fit_ms": {
+            "median": 11.639513075351715,
+            "p95": 19.58373339730315,
+            "max": 20.762500003911555
+          }
+        },
+        "occlusion": {
+          "frames": 188,
+          "detected": 79,
+          "missing": 109,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 7,
+          "optimizer_converged": 7,
+          "fits_ok": 0,
+          "status_counts": {
+            "ill_conditioned": 1,
+            "insufficient_detections": 5,
+            "weak_spin": 6
+          },
+          "within_10cm": 7,
+          "pixel_error_px": {
+            "median": 0.17462856800622298,
+            "p95": 0.4275196306838393,
+            "max": 1.098802699184797
+          },
+          "angular_error_rad": {
+            "median": 0.00036896981254821054,
+            "p95": 0.0009110649873016908,
+            "max": 0.0023534487767772126
+          },
+          "future_error_m": {
+            "median": 0.0211827261803174,
+            "p95": 0.07350617486165839,
+            "max": 0.08141203665252605
+          },
+          "detector_ms": {
+            "median": 3.5335590364411473,
+            "p95": 5.29096803511493,
+            "max": 8.174141985364258
+          },
+          "fit_ms": {
+            "median": 11.203155037946999,
+            "p95": 13.308730570133775,
+            "max": 13.621542952023447
+          }
+        },
+        "distractor": {
+          "frames": 188,
+          "detected": 0,
+          "missing": 0,
+          "ambiguous": 188,
+          "false_positive_frames": 0,
+          "fits_returned": 0,
+          "optimizer_converged": 0,
+          "fits_ok": 0,
+          "status_counts": {
+            "insufficient_detections": 12
+          },
+          "within_10cm": 0,
+          "pixel_error_px": null,
+          "angular_error_rad": null,
+          "future_error_m": null,
+          "detector_ms": {
+            "median": 3.5526015562936664,
+            "p95": 4.260709747904912,
+            "max": 5.416564992628992
+          },
+          "fit_ms": null
+        },
+        "blank": {
+          "frames": 188,
+          "detected": 0,
+          "missing": 188,
+          "ambiguous": 0,
+          "false_positive_frames": 0,
+          "fits_returned": 0,
+          "optimizer_converged": 0,
+          "fits_ok": 0,
+          "status_counts": {
+            "insufficient_detections": 12
+          },
+          "within_10cm": 0,
+          "pixel_error_px": null,
+          "angular_error_rad": null,
+          "future_error_m": null,
+          "detector_ms": {
+            "median": 3.3312345040030777,
+            "p95": 4.35302543337457,
+            "max": 6.72097597271204
+          },
+          "fit_ms": null
+        },
+        "distractor_only": {
+          "frames": 188,
+          "detected": 188,
+          "missing": 0,
+          "ambiguous": 0,
+          "false_positive_frames": 188,
+          "fits_returned": 12,
+          "optimizer_converged": 12,
+          "fits_ok": 0,
+          "status_counts": {
+            "weak_spin": 12
+          },
+          "within_10cm": 0,
+          "pixel_error_px": null,
+          "angular_error_rad": null,
+          "future_error_m": null,
+          "detector_ms": {
+            "median": 3.40492045506835,
+            "p95": 4.18830846901983,
+            "max": 63.14028601627797
+          },
+          "fit_ms": {
+            "median": 214.96575843775645,
+            "p95": 655.5657190328924,
+            "max": 1104.9438290065154
+          }
+        }
+      }
+    }
+  ]
+}

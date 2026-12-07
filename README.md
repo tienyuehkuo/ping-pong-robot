@@ -119,3 +119,16 @@ spin rate/direction, and time goals. Error scales alone express soft priorities.
 It retains finer-replayed candidates and reports each objective error; geometry
 is a feasibility filter, not an obstacle-avoidance planner. No intermediate
 bounce or arm feasibility is claimed, and this is not a real-time controller.
+
+## Docker RGB viewer
+
+Run `docker compose -f compose.rgb.yaml up --build`, then open http://localhost:8774.
+See [RGB demo instructions and limits](README.rgb.md). This is a native RGB pipeline
+viewer, separate from the earlier ideal-bearing solver comparison.
+
+## RGB camera-to-solver pipeline
+
+The [RGB bearing pipeline](docs/rgb-bearing-pipeline.md) adds an orange-ball detector,
+calibrated pixel-to-ray conversion, asynchronous observation export and a native
+two-camera end-to-end audit. This is a synthetic perception foundation, not
+real-camera tracking; the accepted trajectory solver is unchanged.
