@@ -84,7 +84,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              min_range_m=None, range_sigma_m=None, initial_state=None,
              initialization="gravity", cache_trajectory=False,
              spin_sigma_rad_s=None, integration="rk4",
-             integration_rtol=1e-8, integration_atol=1e-10) -> BearingAeroEstimate:
+             integration_rtol=1e-8, integration_atol=1e-10,
+             robust_refinement=True) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -102,6 +103,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     initialization="gravity_linear" skips gravity-only nonlinear refinement;
     it supplies a linear ray/gravity seed before the same aerodynamic objective.
 
+    robust_refinement=False skips the robust stage, retaining Gaussian least
+    squares and any specified quadratic priors. It assumes outlier-free bearings.
     Uses geometric least squares then robust angular refinement, with broad
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
     Jacobian rank/conditioning describe this fit only; a good fit cannot establish
@@ -121,6 +124,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if not isinstance(robust_refinement, bool):
+        raise TypeError("robust_refinement must be bool")
     if integration not in ("rk4", "adaptive"):
         raise ValueError("integration must be rk4 or adaptive")
     if not (math.isfinite(integration_rtol) and integration_rtol > 0
@@ -349,7 +354,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
                         max_nfev=int(max_nfev), **callbacks)
     record_iterate(fit.x, fit.cost, event="stage_end")
     solver_nfev, solver_njev = fit.nfev, fit.njev
-    if angular_sigma_rad >= 1e-5:
+    if robust_refinement and angular_sigma_rad >= 1e-5:
         stage = "robust"
         refined = least_squares(residual, fit.x, jac=jac, bounds=(lower, upper),
                                 loss="soft_l1" if prior is None and min_range_m is None and spin_sigma_rad_s is None else robust_bearings_only,
