@@ -66,7 +66,8 @@ class BearingAeroEstimate:
 def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              aerodynamics: Aerodynamics = Aerodynamics(), dt: float = 0.01,
              max_nfev: int = 100, initial_position=None,
-             initial_position_cov=None, jacobian="finite_difference", trace=None) -> BearingAeroEstimate:
+             initial_position_cov=None, jacobian="finite_difference", trace=None,
+             min_range_m=None, range_sigma_m=None) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -78,12 +79,19 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
     Jacobian rank/conditioning describe this fit only; a good fit cannot establish
     unique spin. `state_std` is a local linearized scale, not a full posterior.
+    Optional min_range_m and range_sigma_m add a soft hinge residual on each
+    signed measured-ray projection; this is not a hard constraint.
     Optional initial_position (3,) and initial_position_cov (3,3), in metres
     and metres squared, describe a Gaussian position measurement at the FIRST
     observation timestamp, in observer-relative +Z-up coordinates. Supply both
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if (min_range_m is None) != (range_sigma_m is None):
+        raise ValueError("min_range_m and range_sigma_m must be supplied together")
+    if min_range_m is not None and (not math.isfinite(min_range_m) or min_range_m <= 0
+                                    or not math.isfinite(range_sigma_m) or range_sigma_m <= 0):
+        raise ValueError("min_range_m and range_sigma_m must be positive and finite")
     started = perf_counter() if trace is not None else None
     if trace is not None:
         import inspect
@@ -176,9 +184,12 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         q = p / norm[:, None]
         # Chord residual is sign-sensitive and locally equivalent to angular residual.
         bearing = ((q-u) / angular_sigma_rad).ravel()
-        if prior is None:
-            return bearing
-        return np.r_[bearing, np.linalg.solve(chol, x[:3] - prior)]
+        parts = [bearing]
+        if prior is not None:
+            parts.append(np.linalg.solve(chol, x[:3] - prior))
+        if min_range_m is not None:
+            parts.append(np.maximum(0., min_range_m - np.sum(p*u, axis=1)) / range_sigma_m)
+        return np.concatenate(parts)
 
     prior_jac = None
     if prior is not None:
@@ -191,7 +202,15 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
             BallState(x[:3], x[3:6], x[6:9], epoch), times,
             aerodynamics=aerodynamics, dt=dt)
         J = _bearing_jacobian(p, dp, angular_sigma_rad)
-        return J if prior_jac is None else np.vstack((J, prior_jac))
+        parts = [J]
+        if prior_jac is not None:
+            parts.append(prior_jac)
+        if min_range_m is not None:
+            active = np.sum(p*u, axis=1) < min_range_m
+            rj = np.zeros((len(p), 9))
+            rj[active] = -(u[active, :, None] * dp[active]).sum(axis=1) / range_sigma_m
+            parts.append(rj)
+        return np.vstack(parts)
 
     jac = explicit_jacobian if jacobian == "sensitivity" else "2-point"
 
@@ -200,7 +219,11 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         # bearing refinement. Do not silently downweight a trusted anchor.
         rho = np.vstack((2 * (np.sqrt(1 + z) - 1),
                          1 / np.sqrt(1 + z), -0.5 / (1 + z)**1.5))
-        rho[:, -3:] = np.vstack((z[-3:], np.ones(3), np.zeros(3)))
+        n_bearing = len(obs)*3
+        n_quadratic = len(z) - n_bearing
+        if n_quadratic:
+            rho[:, n_bearing:] = np.vstack((z[n_bearing:], np.ones(n_quadratic),
+                                            np.zeros(n_quadratic)))
         return rho
 
     # First solve the smooth geometric objective. Starting a robust loss at
@@ -213,27 +236,35 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     if angular_sigma_rad >= 1e-5:
         stage = "robust"
         refined = least_squares(residual, fit.x, jac=jac, bounds=(lower, upper),
-                                loss="soft_l1" if prior is None else robust_bearings_only,
+                                loss="soft_l1" if prior is None and min_range_m is None else robust_bearings_only,
                                 x_scale="jac", max_nfev=int(max_nfev), **callbacks)
         record_iterate(refined.x, refined.cost, event="stage_end")
         solver_nfev += refined.nfev
         solver_njev += refined.njev
         fit = refined
     p = predicted(fit.x); norms = np.linalg.norm(p, axis=1)
-    if np.any(norms < 1e-8) or np.any(np.sum(p*u, axis=1) <= 0):
+    projections = np.sum(p*u, axis=1)
+    if np.any(norms < 1e-8) or np.any(projections <= 0):
         raise ValueError("fit does not place observations on positive-range rays")
+    if min_range_m is not None and np.any(projections < min_range_m - 1e-6):
+        raise ValueError("fit violates min_range_m despite the soft range penalty")
     q = p / norms[:, None]
     angles = np.arctan2(np.linalg.norm(np.cross(q, u), axis=1), np.sum(q*u, axis=1))
     # Recompute geometric sensitivity, not scipy's robust-loss modified Jacobian.
     # Characteristic SI scales make conditioning independent of arbitrary units.
     scales = np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.])
     steps = 1e-5 * scales
+    n_geometry = len(obs)*3 + (3 if prior is not None else 0)
     if jacobian == "sensitivity":
-        J = explicit_jacobian(fit.x)
+        J = explicit_jacobian(fit.x)[:n_geometry]
     else:
-        J = np.column_stack([(residual(fit.x + np.eye(9)[i]*steps[i]) -
-                              residual(fit.x - np.eye(9)[i]*steps[i])) *
-                             1 / (2*steps[i]) for i in range(9)])
+        def geometric_residual(x):
+            p = predicted(x); q = p / np.maximum(np.linalg.norm(p, axis=1), 1e-12)[:, None]
+            b = ((q-u) / angular_sigma_rad).ravel()
+            return np.r_[b, np.linalg.solve(chol, x[:3]-prior)] if prior is not None else b
+        J = np.column_stack([(geometric_residual(fit.x + np.eye(9)[i]*steps[i]) -
+                              geometric_residual(fit.x - np.eye(9)[i]*steps[i])) /
+                             (2*steps[i]) for i in range(9)])
     J *= scales
     singular = np.linalg.svd(J, compute_uv=False)
     threshold = singular[0] * 1e-8 if len(singular) and singular[0] else 0.

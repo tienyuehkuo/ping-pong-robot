@@ -120,3 +120,42 @@ def test_position_prior_does_not_replace_exact_flight_or_change_inputs():
     np.testing.assert_array_equal(obs, before_obs)
     np.testing.assert_array_equal(prior, before_prior)
     np.testing.assert_array_equal(cov, before_cov)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"min_range_m": 1.}, {"range_sigma_m": .1},
+    {"min_range_m": 0., "range_sigma_m": .1},
+    {"min_range_m": 1., "range_sigma_m": 0.},
+    {"min_range_m": np.nan, "range_sigma_m": .1},
+])
+def test_rejects_invalid_range_penalty(kwargs):
+    obs = observations(BallState([2., .2, 1.], [-3., 0., 1.], [0., 0., 0.]), np.linspace(0, .1, 7))
+    with pytest.raises(ValueError):
+        estimate(obs, **kwargs)
+
+
+def test_opt_in_range_penalty_sensitivity_matches_finite_difference():
+    state = BallState([1.2, -.5, 2.], [4., 1.5, .7], [0., 0., 30.])
+    times = np.linspace(0, .45, 10)
+    obs = observations(state, times)
+    common = dict(min_range_m=1.0, range_sigma_m=.1, max_nfev=35)
+    fd = estimate(obs, jacobian="finite_difference", **common)
+    sens = estimate(obs, jacobian="sensitivity", **common)
+    np.testing.assert_allclose(sens.position, fd.position, atol=2e-3)
+    assert np.min(np.sum(sens.predict(times) * directions(obs[:, 0], obs[:, 1]), axis=1)) >= 1-1e-6
+
+
+def test_range_penalty_with_prior_keeps_quadratic_terms_and_default_path():
+    state = BallState([1.2, -.5, 2.], [4., 1.5, .7], [0., 0., 0.])
+    times = np.linspace(0, .4, 9)
+    obs = observations(state, times)
+    plain = estimate(obs, aerodynamics=Aerodynamics(lift_slope=0), max_nfev=35)
+    default = estimate(obs, aerodynamics=Aerodynamics(lift_slope=0), min_range_m=None,
+                       range_sigma_m=None, max_nfev=35)
+    np.testing.assert_array_equal(plain.position, default.position)
+    prior = state.position + [.01, 0., 0.]
+    fit = estimate(obs, aerodynamics=Aerodynamics(lift_slope=0), initial_position=prior,
+                   initial_position_cov=np.eye(3)*.01, min_range_m=.5, range_sigma_m=.1,
+                   max_nfev=35)
+    assert np.isfinite(fit.position).all()
+    assert np.min(np.sum(fit.predict(times)*directions(obs[:, 0], obs[:, 1]), axis=1)) >= .5-1e-6
