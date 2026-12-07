@@ -68,13 +68,16 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              max_nfev: int = 100, initial_position=None,
              initial_position_cov=None, jacobian="finite_difference", trace=None,
              min_range_m=None, range_sigma_m=None, initial_state=None,
-             initialization="gravity") -> BearingAeroEstimate:
+             initialization="gravity", cache_trajectory=False) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
     supplies the full residual Jacobian; "finite_difference" preserves the
     baseline. Diagnostics use the selected geometric derivative, not robust-loss
     weighting. The explicit path supports built-in Aerodynamics only.
+    cache_trajectory=True shares a sensitivity rollout across residual/Jacobian
+    calls at exactly the same state. Rejected trial points also pay sensitivity
+    cost, so runtime benefit must be measured, not assumed.
 
     Uses geometric least squares then robust angular refinement, with broad
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
@@ -92,6 +95,10 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if not isinstance(cache_trajectory, bool):
+        raise TypeError("cache_trajectory must be bool")
+    if cache_trajectory and jacobian != "sensitivity":
+        raise ValueError("cache_trajectory requires sensitivity Jacobian")
     if initialization not in ("gravity", "staged"):
         raise ValueError("initialization must be gravity or staged")
     if initial_state is not None and not isinstance(initial_state, BallState):
@@ -216,7 +223,19 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     callbacks = {} if trace is None else {"callback": iteration_callback}
     record_iterate(x0, event="initial")
 
+    trajectory_cache = {}
+    def joint_prediction(x):
+        if not cache_trajectory or "x" not in trajectory_cache or not np.array_equal(x, trajectory_cache["x"]):
+            counts["sensitivity_rollouts"] += 1
+            p, dp = predict_position_sensitivities(
+                BallState(x[:3], x[3:6], x[6:9], epoch), times,
+                aerodynamics=aerodynamics, dt=dt)
+            trajectory_cache.update(x=x.copy(), positions=p, tangent=dp)
+        return trajectory_cache["positions"], trajectory_cache["tangent"]
+
     def predicted(x):
+        if cache_trajectory:
+            return joint_prediction(x)[0]
         counts["flight_rollouts"] += 1
         return np.asarray([s.position for s in predict_states(
             BallState(x[:3], x[3:6], x[6:9], epoch), times,
@@ -241,10 +260,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         prior_jac[:, :3] = np.linalg.solve(chol, np.eye(3))
 
     def explicit_jacobian(x):
-        counts["sensitivity_rollouts"] += 1
-        p, dp = predict_position_sensitivities(
-            BallState(x[:3], x[3:6], x[6:9], epoch), times,
-            aerodynamics=aerodynamics, dt=dt)
+        p, dp = joint_prediction(x)
         J = _bearing_jacobian(p, dp, angular_sigma_rad)
         parts = [J]
         if prior_jac is not None:
