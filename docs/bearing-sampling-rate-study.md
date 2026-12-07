@@ -16,3 +16,13 @@ All180unique input hashes, six30case groups, and source hashes at frozen commit 
 Use unchanged490c57f experiment module with SEED overridden to20261224,100newlaunches, same six conditions and600totalfits. No estimator or rate selection from validation. Report all conditions, failures, Wilson intervals and tail errors; do not pool with pilot. The purpose is to test whether added temporal samples materially improve the longer-window regime without curing the shorter-window information deficit. Do not claim goal achieved regardless of this replication: quantitative robot/device requirements remain open. If higher-rate tails remain inadequate, stop rate tuning rather than searching rates/seeds; next assess robustness of the frozen best estimator to stated physics/sensor-model uncertainty.
 
 This study does not model blur, exposure, correlated detection errors, dropped frames, or camera bandwidth. Its sampling-rate benefit is conditional on independent per-frame errors.
+
+## Independent replication completed
+
+All600planned fits completed using frozen source490c57f with recorded runtime seed20261224. Verified600unique case/condition rows and fingerprints, disjoint from pilot, six100case groups, and all recorded source hashes against the frozen commit. No exceptions/failures; non-converged or weak-spin returns remain in the scoring denominator. Artifacts and paired bootstrap summaries: docs/reports/bearing-sampling-rate-validation-20261207.
+
+Within10cm at300ms:13/19/18 of100 at60/120/240Hz. At500ms:63/65/62 of100. The pilot's monotonic500ms improvement did NOT replicate. Paired success-difference95% bootstrap intervals all include zero (exploratory, unadjusted comparisons); e.g.500ms120to240Hz:-3percentage points, interval[-14,+8]. More samples may reduce some errors but there is no established overall reliability improvement.
+
+At500ms, median errors6.81/7.15/7.41cm; p95errors38.0/31.3/26.3cm; worst errors2.97/3.20/4.43m. Legacy measured-total medians49.8/53.6/66.8ms, p95145/135/189ms; these include forecast and offline scoring, not pure estimator latency or hardware certification.300ms tail errors remain meter-scale.
+
+Conclusion: close the sampling-rate sweep; do not select240Hz or tune further rates/seeds from this evidence. Best solver is faster but still not a reliable all-shot estimator. Proceed with a bounded robustness diagnostic of the unchanged solver, not another rate grid.

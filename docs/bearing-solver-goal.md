@@ -55,3 +55,9 @@ success. No newmeasurements or unannouncedlaunchpriors. Activegoalnotcomplete.
 ## Progress: evidence reconciliation and sampling-rate replication
 
 Uncertainty600fit evidence verified and archived: accepted0/7/25 per100 at300ms37/500ms16/500ms61; accepted successes0/7/23. Abstention is not a complete solution. Sampling-rate180fit pilot verified: at500ms successes17/20/23 per30 at60/120/240Hz, but300ms6/9/8 and nonuniform tails. Frozen independent600fit replication seed20261224 follows unchanged solver; no further rate search if inadequate. See bearing-sampling-rate-study.md for protocol and timing-scope correction. Goal active, no publication or new sensor information.
+
+## Progress11:23UTC: rate gain did not replicate
+
+Independent600fit replication complete and reconciled.500ms success63/65/62 per100at60/120/240Hz,300ms13/19/18. No supported overall accuracy gain from doubling sample rate. Close rate sweep. See bearing-sampling-rate-study.md; keep goal active, solver defaults unchanged.
+
+Next finite milestone: freeze and test robustness of the selected solver at300ms37 and500ms61 under matched physics, ±10% drag coefficient, ±10% lift coefficient, and temporally correlated angle errors with unchanged marginal1mrad variance. Changes are hypothetical sensitivity scenarios, not measured hardware uncertainties. Use same launch cases across scenarios, no truth initialization, unchanged estimator/prior, independent seed20261226,30launches per condition; retain failures, report angular residual versus future error and total latency. No tuning on these outcomes; use them to decide whether a real-world validation path remains credible. Inspect existing physics APIs before implementing. Exact robot thresholds remain open; do not silently choose acceptance criteria.
