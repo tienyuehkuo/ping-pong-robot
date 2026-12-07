@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from time import perf_counter
 from typing import Sequence
 
 import numpy as np
@@ -65,7 +66,7 @@ class BearingAeroEstimate:
 def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              aerodynamics: Aerodynamics = Aerodynamics(), dt: float = 0.01,
              max_nfev: int = 100, initial_position=None,
-             initial_position_cov=None, jacobian="finite_difference") -> BearingAeroEstimate:
+             initial_position_cov=None, jacobian="finite_difference", trace=None) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -83,6 +84,11 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    started = perf_counter() if trace is not None else None
+    if trace is not None:
+        import inspect
+        if "callback" not in inspect.signature(least_squares).parameters:
+            raise RuntimeError("iteration tracing requires SciPy >= 1.16")
     if jacobian not in ("finite_difference", "sensitivity"):
         raise ValueError("jacobian must be finite_difference or sensitivity")
     if jacobian == "sensitivity" and type(aerodynamics) is not Aerodynamics:
@@ -140,6 +146,23 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     x0 = np.clip(x0, lower+1e-8, upper-1e-8)
 
     counts = dict(flight_rollouts=0, sensitivity_rollouts=0)
+    iteration = 0
+    stage = "linear"
+
+    def record_iterate(x, cost=None, event="iteration"):
+        if trace is not None:
+            trace.append(dict(iteration=iteration, elapsed_ms=(perf_counter()-started)*1000,
+                              stage=stage, event=event, x=np.asarray(x).tolist(),
+                              cost=None if cost is None else float(cost),
+                              evaluations=counts.copy()))
+
+    def iteration_callback(intermediate_result):
+        nonlocal iteration
+        iteration += 1
+        record_iterate(intermediate_result.x, intermediate_result.cost)
+
+    callbacks = {} if trace is None else {"callback": iteration_callback}
+    record_iterate(x0, event="initial")
 
     def predicted(x):
         counts["flight_rollouts"] += 1
@@ -184,12 +207,15 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     # tiny sensor sigma flattens large initialization errors and stalls depth/spin.
     fit = least_squares(residual, x0, jac=jac, bounds=(lower, upper), loss="linear",
                         x_scale=np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.]),
-                        max_nfev=int(max_nfev))
+                        max_nfev=int(max_nfev), **callbacks)
+    record_iterate(fit.x, fit.cost, event="stage_end")
     solver_nfev, solver_njev = fit.nfev, fit.njev
     if angular_sigma_rad >= 1e-5:
+        stage = "robust"
         refined = least_squares(residual, fit.x, jac=jac, bounds=(lower, upper),
                                 loss="soft_l1" if prior is None else robust_bearings_only,
-                                x_scale="jac", max_nfev=int(max_nfev))
+                                x_scale="jac", max_nfev=int(max_nfev), **callbacks)
+        record_iterate(refined.x, refined.cost, event="stage_end")
         solver_nfev += refined.nfev
         solver_njev += refined.njev
         fit = refined
