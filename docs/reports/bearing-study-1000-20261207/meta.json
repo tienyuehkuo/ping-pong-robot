@@ -1,0 +1,51 @@
+{
+  "config": {
+    "cases": 1000,
+    "trace_cases": 100,
+    "seed": 20261207,
+    "conditions": [
+      [
+        0.1,
+        7,
+        0.0
+      ],
+      [
+        0.1,
+        7,
+        0.001
+      ],
+      [
+        0.5,
+        16,
+        0.0
+      ],
+      [
+        0.5,
+        16,
+        0.001
+      ]
+    ],
+    "max_nfev_per_stage": 100,
+    "dt": 0.01,
+    "prediction_horizon_s": 0.2,
+    "protocol": "paired-bearing-study-v1",
+    "source_sha256": {
+      "bearing_study.py": "91e6c2594e2d4d52ab3dd50782d5a070ea22f346dd65b942134a6e48609c7f5b",
+      "bearing_aero.py": "ff1ee4c9b36f21d63478751bccc70f6c06cc71f4efb403e58031c9d3fcaabd31",
+      "flight_sensitivities.py": "aa2ba7cf57393d56ad52967c3997300d3cf40e7a19e1c4619c364c4fb58e08e5",
+      "forward_flight.py": "76929515ae12c628cacba494fa739172a5e298135d062be5352cc3def3b53f8c",
+      "ball_physics.py": "5a144ec018ff2985d5972b1c3cb75d9d666cf7a2eeec04ca4f72b7bf5c49b9fa"
+    }
+  },
+  "python": "3.13.5",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.41",
+  "thread_env": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "timing": "Sequential paired fits, alternating order, thread configuration recorded in thread_env. Untraced timing study separate from traced reruns. Times include seed and diagnostics; exclude future-error evaluation.",
+  "scope": "Matched synthetic dynamics; no external prior, image detection, independent MuJoCo or physical validation. All requested fits retained. Traces contain accepted iterates, not trial residual evaluations. Future errors computed offline and never used to select states."
+}
