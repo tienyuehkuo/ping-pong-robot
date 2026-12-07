@@ -15,6 +15,18 @@ from scipy.optimize import least_squares
 
 from ping_pong_sim.ball_physics import Aerodynamics
 from ping_pong_sim.forward_flight import BallState, GRAVITY, predict_states
+from ping_pong_sim.flight_sensitivities import predict_position_sensitivities
+
+
+def _bearing_jacobian(positions, position_jacobian, sigma):
+    """Derivative of normalized chord residuals, including the range guard."""
+    norms = np.linalg.norm(positions, axis=1)
+    safe = np.maximum(norms, 1e-12)
+    unit = positions / safe[:, None]
+    projection = np.broadcast_to(np.eye(3), (len(positions), 3, 3)).copy()
+    active = norms > 1e-12
+    projection[active] -= unit[active, :, None] * unit[active, None, :]
+    return ((projection @ position_jacobian) / safe[:, None, None] / sigma).reshape(-1, 9)
 
 
 def directions(theta: Sequence[float], phi: Sequence[float]) -> np.ndarray:
@@ -38,6 +50,7 @@ class BearingAeroEstimate:
     state_std: np.ndarray | None
     aerodynamics: Aerodynamics
     dt: float
+    evaluations: dict | None = None
 
     def predict(self, times: Sequence[float]) -> np.ndarray:
         """Predict positions at absolute timestamps, through the shared flight integrator."""
@@ -52,8 +65,13 @@ class BearingAeroEstimate:
 def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              aerodynamics: Aerodynamics = Aerodynamics(), dt: float = 0.01,
              max_nfev: int = 100, initial_position=None,
-             initial_position_cov=None) -> BearingAeroEstimate:
+             initial_position_cov=None, jacobian="finite_difference") -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
+
+    jacobian="sensitivity" propagates discrete RK4 state sensitivities and
+    supplies the full residual Jacobian; "finite_difference" preserves the
+    baseline. Diagnostics use the selected geometric derivative, not robust-loss
+    weighting. The explicit path supports built-in Aerodynamics only.
 
     Uses geometric least squares then robust angular refinement, with broad
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
@@ -65,6 +83,10 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if jacobian not in ("finite_difference", "sensitivity"):
+        raise ValueError("jacobian must be finite_difference or sensitivity")
+    if jacobian == "sensitivity" and type(aerodynamics) is not Aerodynamics:
+        raise TypeError("sensitivity Jacobian requires built-in Aerodynamics")
     obs = np.asarray(observations, dtype=float)
     if obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 5 or not np.isfinite(obs).all():
         raise ValueError("at least five finite (theta, phi, timestamp) observations required")
@@ -117,7 +139,10 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     upper = np.array([ 20.,  20., 20.,  80.,  80.,  50.,  3000.,  3000.,  3000.])
     x0 = np.clip(x0, lower+1e-8, upper-1e-8)
 
+    counts = dict(flight_rollouts=0, sensitivity_rollouts=0)
+
     def predicted(x):
+        counts["flight_rollouts"] += 1
         return np.asarray([s.position for s in predict_states(
             BallState(x[:3], x[3:6], x[6:9], epoch), times,
             aerodynamics=aerodynamics, dt=dt, gravity=GRAVITY)])
@@ -132,6 +157,21 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
             return bearing
         return np.r_[bearing, np.linalg.solve(chol, x[:3] - prior)]
 
+    prior_jac = None
+    if prior is not None:
+        prior_jac = np.zeros((3, 9))
+        prior_jac[:, :3] = np.linalg.solve(chol, np.eye(3))
+
+    def explicit_jacobian(x):
+        counts["sensitivity_rollouts"] += 1
+        p, dp = predict_position_sensitivities(
+            BallState(x[:3], x[3:6], x[6:9], epoch), times,
+            aerodynamics=aerodynamics, dt=dt)
+        J = _bearing_jacobian(p, dp, angular_sigma_rad)
+        return J if prior_jac is None else np.vstack((J, prior_jac))
+
+    jac = explicit_jacobian if jacobian == "sensitivity" else "2-point"
+
     def robust_bearings_only(z):
         # Gaussian position information stays quadratic, even during robust
         # bearing refinement. Do not silently downweight a trusted anchor.
@@ -142,13 +182,16 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
 
     # First solve the smooth geometric objective. Starting a robust loss at
     # tiny sensor sigma flattens large initialization errors and stalls depth/spin.
-    fit = least_squares(residual, x0, bounds=(lower, upper), loss="linear",
+    fit = least_squares(residual, x0, jac=jac, bounds=(lower, upper), loss="linear",
                         x_scale=np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.]),
                         max_nfev=int(max_nfev))
+    solver_nfev, solver_njev = fit.nfev, fit.njev
     if angular_sigma_rad >= 1e-5:
-        refined = least_squares(residual, fit.x, bounds=(lower, upper),
+        refined = least_squares(residual, fit.x, jac=jac, bounds=(lower, upper),
                                 loss="soft_l1" if prior is None else robust_bearings_only,
                                 x_scale="jac", max_nfev=int(max_nfev))
+        solver_nfev += refined.nfev
+        solver_njev += refined.njev
         fit = refined
     p = predicted(fit.x); norms = np.linalg.norm(p, axis=1)
     if np.any(norms < 1e-8) or np.any(np.sum(p*u, axis=1) <= 0):
@@ -159,9 +202,12 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     # Characteristic SI scales make conditioning independent of arbitrary units.
     scales = np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.])
     steps = 1e-5 * scales
-    J = np.column_stack([(residual(fit.x + np.eye(9)[i]*steps[i]) -
-                          residual(fit.x - np.eye(9)[i]*steps[i])) *
-                         1 / (2*steps[i]) for i in range(9)])
+    if jacobian == "sensitivity":
+        J = explicit_jacobian(fit.x)
+    else:
+        J = np.column_stack([(residual(fit.x + np.eye(9)[i]*steps[i]) -
+                              residual(fit.x - np.eye(9)[i]*steps[i])) *
+                             1 / (2*steps[i]) for i in range(9)])
     J *= scales
     singular = np.linalg.svd(J, compute_uv=False)
     threshold = singular[0] * 1e-8 if len(singular) and singular[0] else 0.
@@ -179,4 +225,5 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     elif status == "ok" and std is not None and np.linalg.norm(std[6:]) > max(20., np.linalg.norm(fit.x[6:])):
         status = "weak_spin"
     return BearingAeroEstimate(epoch, fit.x[:3].copy(), fit.x[3:6].copy(), fit.x[6:9].copy(),
-        status, float(np.sqrt(np.mean(angles**2))), rank, condition, std, aerodynamics, dt)
+        status, float(np.sqrt(np.mean(angles**2))), rank, condition, std, aerodynamics, dt,
+        dict(counts, solver_nfev=solver_nfev, solver_njev=solver_njev))
