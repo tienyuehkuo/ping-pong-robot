@@ -14,9 +14,14 @@ def test_independent_world_and_measurements(monkeypatch):
     monkeypatch.setattr(bearing_demo,'estimate',spy)
     model,data,truth,predicted,observer,report=bearing_demo.make_case()
     assert len(received)==1
-    np.testing.assert_allclose(truth,predicted,atol=1e-8)
+    # Independent MuJoCo explicit applied wrench vs predictor RK4: integration
+    # error and fit conditioning prevent a numerical-exact overlap claim.
+    np.testing.assert_allclose(truth,predicted,atol=.01)
     assert report['observed_until_s']==.5
-    assert report['future_200ms_error_m']<1e-8
+    assert report['future_200ms_error_m']<.01
+    assert report['estimated_initial_spin'] is not None
+    assert np.linalg.norm(report['initial_spin'])>0
+    assert report['flight_model']=='forward_flight.predict_states + Aerodynamics()'
     assert model.nbody==2 and model.ngeom==2
     assert data.ncon==0
 
@@ -47,7 +52,7 @@ def test_random_cases_are_reproducible_and_diverse():
     np.testing.assert_array_equal(a[3],b[3])
     assert not np.array_equal(a[2],c[2])
     exact=bearing_demo.make_case(0,16,42,True)
-    np.testing.assert_allclose(exact[2],exact[3],atol=1e-8)
+    np.testing.assert_allclose(exact[2],exact[3],atol=.03)
 
 
 def test_batch_keeps_all_results_and_statistics():
@@ -108,3 +113,19 @@ def test_http_batch_generation_and_versioning(monkeypatch):
         assert json.loads(get('/batch'))['version']==1
     finally:
         server.shutdown();server.server_close();worker.join()
+
+
+def test_world_uses_existing_aerodynamics_and_thin_shell():
+    from ping_pong_sim.forward_flight import BallState,predict_states
+    from ping_pong_sim.ball_physics import INERTIA,MASS,RADIUS
+    case=bearing_demo.make_case(0.,16,7)
+    model,_,truth,_,_,report=case
+    expected=predict_states(BallState(report['initial_position'],report['initial_velocity'],report['initial_spin']),report['times'])
+    np.testing.assert_allclose(truth,[s.position for s in expected],atol=.002)
+    assert model.body('ball').mass==MASS
+    np.testing.assert_allclose(model.body('ball').inertia,[INERTIA]*3)
+    assert model.geom('ball').size[0]==RADIUS
+    assert np.linalg.norm(np.array(report['truth_spins'][-1]))<np.linalg.norm(report['initial_spin'])
+    ballistic=np.array(report['initial_position'])+np.array(report['times'])[:,None]*report['initial_velocity']
+    ballistic[:,2]-=.5*9.81*np.array(report['times'])**2
+    assert np.linalg.norm(truth[-1]-ballistic[-1])>.1

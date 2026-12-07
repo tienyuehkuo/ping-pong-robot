@@ -1,0 +1,20 @@
+{
+  "phase": "tuning",
+  "seed": 20261208,
+  "cases": 50,
+  "selected": null,
+  "candidates": [
+    "zero",
+    "transverse",
+    "prior30",
+    "prior100",
+    "prior300"
+  ],
+  "selection_rule": "Per window on noisy tuning cases only: maximum <=10cm count; then smallest mean error clipped at20m, failed=20m; then fixed candidate order. No holdout retuning.",
+  "prior_assumption": "zero-mean Gaussian spin sigma 30/100/300 rad/s; not additional measured sensor data",
+  "source_sha256": {
+    "bearing_regularization_study.py": "4300ff14be54547be12829b7a4f9a7420ca299de492e718ac26f359edee795c4",
+    "bearing_aero.py": "c21510c469faa54708e3cfc518f34ad2994f488db0e32366c1638c181b3ba21e",
+    "bearing_reduced.py": "49fe07547e3fa56b1ab0d709d4c6c56075055e4f7adac446aa7cb6dde7cb38c8"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "seed": 20261226,
+  "cases": 30,
+  "conditions": [
+    [
+      0.3,
+      37
+    ],
+    [
+      0.5,
+      61
+    ]
+  ],
+  "scenarios": [
+    "matched",
+    "drag_low",
+    "drag_high",
+    "lift_low",
+    "lift_high",
+    "correlated"
+  ],
+  "noise_rad": 0.001,
+  "rho_correlated": 0.8,
+  "forecast_horizon_s": 0.2,
+  "truth_dt": 0.001,
+  "source_sha256": {
+    "bearing_robustness.py": "1f772e0b2bf38f9cea1b291f57801c3fa4c4223186f706379c6eb37ebe4b9436",
+    "bearing_aero.py": "7350c33ef1ff7b40264df4b9d2a9aaed62c0acfd84d7658cb1b1700d842d0e3d",
+    "adaptive_flight.py": "9ae1b1f6ada8491fed57e39cefcf1ba2d421e5d5130e335ee91dbaed83367df9",
+    "flight_sensitivities.py": "aa2ba7cf57393d56ad52967c3997300d3cf40e7a19e1c4619c364c4fb58e08e5",
+    "forward_flight.py": "76929515ae12c628cacba494fa739172a5e298135d062be5352cc3def3b53f8c",
+    "ball_physics.py": "5a144ec018ff2985d5972b1c3cb75d9d666cf7a2eeec04ca4f72b7bf5c49b9fa",
+    "bearing_study.py": "91e6c2594e2d4d52ab3dd50782d5a070ea22f346dd65b942134a6e48609c7f5b"
+  },
+  "python": "3.13.5",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "thread_env": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "scope": "Hypothetical +/-10% drag or lift slope and AR1 world-axis measurement noise. Not measured hardware uncertainty. Same case states and innovation seeds across scenarios. Unchanged nominal solver; no truth initialization. Fit clock excludes forecast and offline scoring; truth generator uses finer RK4 than previous studies. Free flight only; no bounce."
+}

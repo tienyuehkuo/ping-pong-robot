@@ -1,5 +1,13 @@
 # Bearing-only free-flight prototype
 
+This document describes the gravity-only baseline. The Docker demo now defaults
+to the shared aerodynamic flight predictor and nine-state position/velocity/spin
+estimation in `bearing_aero.py`; see [bearing-flight-demo.md](bearing-flight-demo.md).
+The aerodynamic estimator also supports a confidence-weighted initial position;
+see [position-prior API and paired benchmark](bearing-position-prior.md).
+An opt-in [explicit RK4 Jacobian experiment](bearing-jacobian.md) compares
+forward sensitivities with the unchanged finite-difference default.
+
 This is separate from the shot planner. No camera, table, MuJoCo, collision,
 drag or spin is used. A fixed observer is the origin; +Z points down along
 gravity, and +X defines arbitrary zero yaw.

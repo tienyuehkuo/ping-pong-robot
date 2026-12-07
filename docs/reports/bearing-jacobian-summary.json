@@ -1,0 +1,164 @@
+{
+  "seed": 20261207,
+  "cases_per_condition": 20,
+  "horizon_s": 0.2,
+  "max_nfev_per_stage": 100,
+  "scope": "Matched synthetic dynamics, no prior; no independent-world or real-camera validation. Fit time excludes future prediction but includes seed and diagnostics. Rollout counts exclude gravity seed; sensitivity rollouts do more work than ordinary rollouts.",
+  "summaries": [
+    {
+      "window_s": 0.1,
+      "noise_rad": 0,
+      "method": "finite_difference",
+      "requested": 20,
+      "returned": 20,
+      "failed": 0,
+      "statuses": {
+        "not_converged": 14,
+        "ok": 3,
+        "ill_conditioned": 3
+      },
+      "within_10cm": 3,
+      "median_error_m": 0.3164075999962538,
+      "p95_error_m": 1.755141336791016,
+      "median_fit_ms": 212.60324254399166,
+      "p95_fit_ms": 281.72723122988833,
+      "median_rollouts": 834.5
+    },
+    {
+      "window_s": 0.1,
+      "noise_rad": 0,
+      "method": "sensitivity",
+      "requested": 20,
+      "returned": 20,
+      "failed": 0,
+      "statuses": {
+        "not_converged": 14,
+        "ok": 3,
+        "ill_conditioned": 3
+      },
+      "within_10cm": 4,
+      "median_error_m": 0.30819505798885966,
+      "p95_error_m": 1.804706549779666,
+      "median_fit_ms": 135.36230445606634,
+      "p95_fit_ms": 218.43080423423092,
+      "median_rollouts": 182
+    },
+    {
+      "window_s": 0.1,
+      "noise_rad": 0.001,
+      "method": "finite_difference",
+      "requested": 20,
+      "returned": 20,
+      "failed": 0,
+      "statuses": {
+        "ill_conditioned": 5,
+        "not_converged": 9,
+        "spin_at_bound": 2,
+        "weak_spin": 4
+      },
+      "within_10cm": 0,
+      "median_error_m": 3.433936063975721,
+      "p95_error_m": 19.1190180524338,
+      "median_fit_ms": 385.6882599648088,
+      "p95_fit_ms": 513.4845883061644,
+      "median_rollouts": 1571
+    },
+    {
+      "window_s": 0.1,
+      "noise_rad": 0.001,
+      "method": "sensitivity",
+      "requested": 20,
+      "returned": 18,
+      "failed": 2,
+      "statuses": {
+        "failed": 2,
+        "ill_conditioned": 2,
+        "not_converged": 9,
+        "spin_at_bound": 2,
+        "weak_spin": 5
+      },
+      "within_10cm": 0,
+      "median_error_m": 3.1247560984907072,
+      "p95_error_m": 19.577994711411318,
+      "median_fit_ms": 233.91573852859437,
+      "p95_fit_ms": 310.0184095732402,
+      "median_rollouts": 344.5
+    },
+    {
+      "window_s": 0.5,
+      "noise_rad": 0,
+      "method": "finite_difference",
+      "requested": 20,
+      "returned": 20,
+      "failed": 0,
+      "statuses": {
+        "ok": 19,
+        "not_converged": 1
+      },
+      "within_10cm": 20,
+      "median_error_m": 2.847351432346988e-14,
+      "p95_error_m": 1.2395702406723142e-7,
+      "median_fit_ms": 314.41618246026337,
+      "p95_fit_ms": 630.0609454337973,
+      "median_rollouts": 342
+    },
+    {
+      "window_s": 0.5,
+      "noise_rad": 0,
+      "method": "sensitivity",
+      "requested": 20,
+      "returned": 20,
+      "failed": 0,
+      "statuses": {
+        "ok": 18,
+        "not_converged": 2
+      },
+      "within_10cm": 20,
+      "median_error_m": 2.8930758494018966e-14,
+      "p95_error_m": 8.281445230522543e-8,
+      "median_fit_ms": 267.9338419693522,
+      "p95_fit_ms": 527.6065409590957,
+      "median_rollouts": 73
+    },
+    {
+      "window_s": 0.5,
+      "noise_rad": 0.001,
+      "method": "finite_difference",
+      "requested": 20,
+      "returned": 20,
+      "failed": 0,
+      "statuses": {
+        "not_converged": 2,
+        "weak_spin": 12,
+        "ok": 5,
+        "ill_conditioned": 1
+      },
+      "within_10cm": 11,
+      "median_error_m": 0.0775659559424905,
+      "p95_error_m": 0.35951302860989626,
+      "median_fit_ms": 463.79096299642697,
+      "p95_fit_ms": 1052.4130277161023,
+      "median_rollouts": 634
+    },
+    {
+      "window_s": 0.5,
+      "noise_rad": 0.001,
+      "method": "sensitivity",
+      "requested": 20,
+      "returned": 20,
+      "failed": 0,
+      "statuses": {
+        "not_converged": 3,
+        "weak_spin": 11,
+        "ok": 5,
+        "ill_conditioned": 1
+      },
+      "within_10cm": 11,
+      "median_error_m": 0.07756105315199735,
+      "p95_error_m": 0.3595266227143973,
+      "median_fit_ms": 354.5528174727224,
+      "p95_fit_ms": 842.5477423530539,
+      "median_rollouts": 144
+    }
+  ]
+}

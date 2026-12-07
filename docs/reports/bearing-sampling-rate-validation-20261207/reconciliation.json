@@ -1,0 +1,82 @@
+{
+  "rows": 600,
+  "unique_inputs": 600,
+  "disjoint_pilot_inputs": true,
+  "verified_source_commit": "490c57f",
+  "runtime_seed_override": 20261224,
+  "timing_scope": "Legacy fit_ms includes fit, forecast and offline error scoring; not fit-only.",
+  "paired_comparisons": [
+    {
+      "window_s": 0.3,
+      "from_hz": 60,
+      "to_hz": 120,
+      "success_difference": 0.06,
+      "paired_bootstrap95": [
+        -0.03,
+        0.16
+      ],
+      "improved": 15,
+      "worsened": 9
+    },
+    {
+      "window_s": 0.3,
+      "from_hz": 120,
+      "to_hz": 240,
+      "success_difference": -0.01,
+      "paired_bootstrap95": [
+        -0.09,
+        0.07
+      ],
+      "improved": 7,
+      "worsened": 8
+    },
+    {
+      "window_s": 0.3,
+      "from_hz": 60,
+      "to_hz": 240,
+      "success_difference": 0.05,
+      "paired_bootstrap95": [
+        -0.05,
+        0.15
+      ],
+      "improved": 16,
+      "worsened": 11
+    },
+    {
+      "window_s": 0.5,
+      "from_hz": 60,
+      "to_hz": 120,
+      "success_difference": 0.02,
+      "paired_bootstrap95": [
+        -0.1,
+        0.14
+      ],
+      "improved": 19,
+      "worsened": 17
+    },
+    {
+      "window_s": 0.5,
+      "from_hz": 120,
+      "to_hz": 240,
+      "success_difference": -0.03,
+      "paired_bootstrap95": [
+        -0.14,
+        0.08
+      ],
+      "improved": 14,
+      "worsened": 17
+    },
+    {
+      "window_s": 0.5,
+      "from_hz": 60,
+      "to_hz": 240,
+      "success_difference": -0.01,
+      "paired_bootstrap95": [
+        -0.12,
+        0.1
+      ],
+      "improved": 15,
+      "worsened": 16
+    }
+  ]
+}

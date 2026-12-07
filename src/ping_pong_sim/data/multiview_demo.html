@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two-view aerodynamic solver · 30 Hz</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui;background:#101820;color:#e9f0f6}body{max-width:1400px;margin:24px auto;padding:0 18px}h1{font-size:25px}p{line-height:1.5}.muted{color:#aebdca}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:18px 0}label{display:grid;gap:5px}input,select,button,a.button{font:inherit;padding:8px;border:1px solid #506274;border-radius:6px;background:#1a2936;color:inherit}input{width:105px}button{cursor:pointer}button:disabled{opacity:.4;cursor:wait}.views{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:#17232e;border:1px solid #354757;border-radius:8px;overflow:hidden}.panel h2,.panel p{margin:12px}h2{font-size:18px}canvas{width:100%;height:auto;display:block;background:#111}#scrub{flex:1;width:auto;min-width:180px}#status{min-height:24px;color:#93d7ed}#summary{white-space:pre-wrap;padding:12px;background:#17232e;border-radius:8px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #354757}tr{cursor:pointer}tr.selected{background:#244054}.tablewrap{overflow:auto}.orange{color:#ff913d}.cyan{color:#4cd9ef}a{color:#8edcff}@media(max-width:850px){.views{grid-template-columns:1fr}}
+</style></head><body>
+<h1>Monocular vs two-view aerodynamic estimation</h1>
+<p class="muted">30 Hz per camera · asynchronous capture · gravity, drag, Magnus lift and spin decay. Native MuJoCo free-flight replay, not an image-based tracker or a robot rally.</p>
+<div class="controls">
+<label>Observation window<select id="window"><option value="0.1">100 ms</option><option value="0.2" selected>200 ms</option><option value="0.3">300 ms</option><option value="0.5">500 ms</option></select></label>
+<label>Camera separation (m)<input id="baseline" type="number" min="0.05" max="1.5" step="0.01" value="1.2"></label>
+<label>Angular noise (rad)<input id="noise" type="number" min="0" max="0.01" step="0.0001" value="0.001"></label>
+<label>Seed<input id="seed" type="number" min="0" max="2147480000" value="20261231"></label>
+<label>Cases<input id="size" type="number" min="1" max="30" value="3"></label>
+<button id="generate">Generate batch</button><button id="newSeeds">New seeds</button>
+</div>
+<p id="status" role="status">Loading batch…</p>
+<div class="views">
+<section class="panel"><h2>Old optimized monocular · camera 0</h2><canvas id="mono" width="640" height="420"></canvas><p id="monoMetrics"></p></section>
+<section class="panel"><h2>New two-view · cameras 0 + 1</h2><canvas id="two" width="640" height="420"></canvas><p id="twoMetrics"></p></section>
+</div>
+<div class="controls">
+<button id="pause">Pause</button><button id="replay">Replay</button>
+<input id="scrub" aria-label="Replay frame" type="range" min="0" max="30" value="0">
+<span id="time">0 ms</span>
+<label>Playback speed<select id="speed"><option value="0.1">0.1×</option><option value="0.25" selected>0.25×</option><option value="1">1×</option><option value="2">2×</option></select></label>
+<label>Shared camera<select id="camera"><option value="overview">Overview</option><option value="side">Side</option></select></label>
+</div>
+<p><span class="orange">Orange: independently stepped MuJoCo reference.</span> <span class="cyan">Cyan: fitted/predicted path.</span> Blue/green cubes: observer positions. Both panels share the same time and viewing camera.</p>
+<p class="muted">Batch fit, then replay: full paths are visible even before the observation window ends. This is not a claim that the estimate was available early. Forecast error is measured at window end + 200 ms. Large estimates may extend outside the reference-framed view; failures remain in the table.</p>
+<div class="controls"><button id="prev">Previous case</button><select id="caseSelect" aria-label="Selected case"></select><button id="next">Next case</button><a id="download" class="button" href="./batch" download="two-view-demo.json">Download full JSON</a></div>
+<div id="summary"></div>
+<div class="tablewrap"><table><thead><tr><th>Case</th><th>Frames 0 / 1</th><th>Old status</th><th>Old error / fit</th><th>Two-view status</th><th>Two-view error / fit</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="muted">Settings: 7 ms phase difference, ±0.5 ms capture jitter, 10% random dropped frames, known 23 ms source-clock offset. Spin prior σ=100 rad/s for both solvers. Cameras are fixed and calibrated. CPU timing excludes simulation, rendering and transfer. Rare long fits remain possible; no hard real-time guarantee. This local server shares one batch across browser tabs.</p>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), names=['mono','two'];
+let batch,index=0,images={mono:[],two:[]},playing=false,current=0,last=0,elapsed=0,token=0;
+const seen=new Set();window.demoStats={ready:false,paused:true,currentFrame:0,caseIndex:0,camera:'overview',distinctFrames:0};
+const num=(v,scale=1)=>v==null?'—':(v*scale).toFixed(2);
+function busy(value){for(const id of ['generate','newSeeds','prev','next','caseSelect','camera','replay','pause','scrub'])$(id).disabled=value;}
+function showError(error){demoStats.error=String(error);$('status').textContent=String(error);busy(false);}
+async function getJSON(path,options){const r=await fetch(path,options);if(!r.ok)throw Error(await r.text());return r.json();}
+function renderTable(){
+ $('rows').replaceChildren();$('caseSelect').replaceChildren();
+ batch.cases.forEach((c,i)=>{
+  const option=document.createElement('option');option.value=i;option.textContent='Case '+i;$('caseSelect').append(option);
+  const row=document.createElement('tr');row.dataset.index=i;row.onclick=()=>selectCase(i).catch(showError);
+  const values=[i,c.counts.join(' / '),c.methods.mono.status,num(c.methods.mono.future_error_m,100)+' cm / '+num(c.methods.mono.fit_ms)+' ms',c.methods.two.status,num(c.methods.two.future_error_m,100)+' cm / '+num(c.methods.two.fit_ms)+' ms'];
+  for(const value of values){const td=document.createElement('td');td.textContent=value;row.append(td);}$('rows').append(row);
+ });
+ $('summary').textContent=names.map(name=>{const s=batch.summary[name];return (name==='mono'?'Old monocular':'Two-view')+': within 10 cm '+s.within_10cm+'/'+s.requested+', failed '+s.failed+', median/p95 error '+num(s.median_error_m,100)+'/'+num(s.p95_error_m,100)+' cm; returned-fit median/p95 '+num(s.median_fit_ms)+'/'+num(s.p95_fit_ms)+' ms; attempted max '+num(s.max_fit_ms)+' ms.';}).join(String.fromCharCode(10));
+}
+function draw(frame){
+ current=frame;demoStats.currentFrame=frame;seen.add(frame);demoStats.distinctFrames=seen.size;
+ for(const name of names){const img=images[name][frame];if(img)$(name).getContext('2d').drawImage(img,0,0);}
+ $('scrub').value=frame;
+ const c=batch.cases[index], t=c.times[frame];$('time').textContent=(t*1000).toFixed(0)+' ms · '+(t<=c.window_s?'observed interval':'forecast interval');
+}
+function pause(value){playing=!value;demoStats.paused=value;$('pause').textContent=value?'Play':'Pause';last=0;}
+async function selectCase(i){
+ const mine=++token;index=i;demoStats.caseIndex=i;demoStats.ready=false;delete demoStats.error;pause(true);busy(true);
+ for(const name of names)for(const img of images[name])img.close();images={mono:[],two:[]};
+ const view=$('camera').value;demoStats.camera=view;$('status').textContent='Rendering/buffering native frames… first view can take several seconds.';
+ const c=batch.cases[i];$('caseSelect').value=i;
+ document.querySelectorAll('#rows tr').forEach(row=>row.classList.toggle('selected',Number(row.dataset.index)===i));
+ for(const name of names){const m=c.methods[name];$(name+'Metrics').textContent=m.status+' · target error '+num(m.future_error_m,100)+' cm · fit '+num(m.fit_ms)+' ms · spin error '+num(m.spin_error_rad_s)+' rad/s'+(m.failure?' · '+m.failure:'');}
+ for(let frame=0;frame<31;frame++){
+  await Promise.all(names.map(async name=>{
+   const r=await fetch('./frame/'+name+'/'+view+'/'+frame+'?case='+i+'&version='+batch.version);
+   if(!r.ok)throw Error('Frame load failed: '+r.status+'; reload after a batch change.');
+   const img=await createImageBitmap(await r.blob());if(mine!==token){img.close();return;}images[name][frame]=img;
+  }));
+  if(mine!==token)return;
+  $('status').textContent='Buffered paired frames '+(frame+1)+'/31';
+ }
+ elapsed=0;seen.clear();draw(0);demoStats.ready=true;busy(false);$('status').textContent='Ready · case '+i+' · '+c.counts.join('/')+' captured rays · both sources 30 Hz';pause(false);
+}
+async function load(){batch=await getJSON('./batch');for(const [k,v] of Object.entries(batch.settings))$(k).value=v;renderTable();await selectCase(0);}
+async function generate(newSeeds=false){
+ pause(true);busy(true);demoStats.ready=false;$('status').textContent='Simulating independent flights and fitting both solvers…';
+ if(newSeeds)$('seed').value=(Number($('seed').value)+Number($('size').value))%2147480001;
+ const settings={};for(const id of ['noise','window','baseline','seed','size'])settings[id]=Number($(id).value);
+ batch=await getJSON('./generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings)});
+ renderTable();await selectCase(0);
+}
+$('generate').onclick=()=>generate().catch(showError);$('newSeeds').onclick=()=>generate(true).catch(showError);
+$('prev').onclick=()=>selectCase((index+batch.cases.length-1)%batch.cases.length).catch(showError);
+$('next').onclick=()=>selectCase((index+1)%batch.cases.length).catch(showError);
+$('caseSelect').onchange=()=>selectCase(Number($('caseSelect').value)).catch(showError);
+$('camera').onchange=()=>selectCase(index).catch(showError);
+$('pause').onclick=()=>pause(playing);
+$('replay').onclick=()=>{elapsed=0;draw(0);pause(false);};
+$('scrub').oninput=()=>{pause(true);current=Number($('scrub').value);elapsed=batch.cases[index].times[current];draw(current);};
+function animate(now){
+ if(playing&&demoStats.ready){if(last)elapsed+=(now-last)/1000*Number($('speed').value);const duration=batch.cases[index].target_s;if(elapsed>duration)elapsed%=duration;draw(Math.min(30,Math.floor(elapsed/duration*30)));last=now;}
+ requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);load().catch(showError);
+</script></body></html>

@@ -1,0 +1,166 @@
+"""Calibrated asynchronous multi-view free-flight estimation; SI, world +Z up.
+
+Fits rays at their capture timestamps, not triangulated matched frame pairs.
+Known clock offsets are supported; unknown clock drift/offset is not inferred.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+import math
+import numpy as np
+from scipy.optimize import least_squares
+from .adaptive_flight import position_sensitivities
+from .ball_physics import Aerodynamics
+from .bearing_aero import BearingAeroEstimate, directions, _bearing_jacobian
+from .forward_flight import BallState, GRAVITY
+
+
+@dataclass(frozen=True)
+class Observer:
+    """Fixed calibrated pose; R maps local vectors to world vectors.
+
+    timestamp_world = timestamp_local + clock_offset_s.
+    Local angles use theta from local -Z, phi from local +X toward +Y.
+    Camera pixels require an intrinsics/distortion adapter before this API.
+    """
+    position: np.ndarray
+    rotation_to_world: np.ndarray = field(default_factory=lambda: np.eye(3))
+    clock_offset_s: float = 0.
+
+    def __post_init__(self):
+        p = np.array(self.position, dtype=float, copy=True)
+        r = np.array(self.rotation_to_world, dtype=float, copy=True)
+        if p.shape != (3,) or not np.isfinite(p).all():
+            raise ValueError("observer position must be a finite 3-vector")
+        if (r.shape != (3, 3) or not np.isfinite(r).all()
+                or not np.allclose(r.T @ r, np.eye(3), atol=1e-10, rtol=0)
+                or not np.isclose(np.linalg.det(r), 1., atol=1e-10, rtol=0)):
+            raise ValueError("rotation_to_world must be a proper orthonormal 3x3 rotation")
+        if not math.isfinite(self.clock_offset_s):
+            raise ValueError("clock_offset_s must be finite")
+        p.setflags(write=False)
+        r.setflags(write=False)
+        object.__setattr__(self, "position", p)
+        object.__setattr__(self, "rotation_to_world", r)
+
+
+def _prepare(streams, observers, sigmas):
+    if len(streams) != len(observers) or len(observers) < 2:
+        raise ValueError("at least two corresponding streams and observers required")
+    sigma = np.asarray(sigmas, dtype=float)
+    if sigma.ndim == 0:
+        sigma = np.full(len(observers), float(sigma))
+    if sigma.shape != (len(observers),) or not np.isfinite(sigma).all() or np.any(sigma <= 0):
+        raise ValueError("angular_sigma_rad must be positive, scalar or per observer")
+    origins, rays, times, noise = [], [], [], []
+    for obs, camera, s in zip(streams, observers, sigma):
+        if not isinstance(camera, Observer):
+            raise TypeError("observers must contain Observer instances")
+        obs = np.asarray(obs, dtype=float)
+        if (obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 2
+                or not np.isfinite(obs).all() or np.any(np.diff(obs[:, 2]) <= 0)):
+            raise ValueError("each stream needs >=2 finite theta/phi/time rows with increasing timestamps")
+        rays.append(directions(obs[:, 0], obs[:, 1]) @ camera.rotation_to_world.T)
+        times.append(obs[:, 2] + camera.clock_offset_s)
+        origins.append(np.broadcast_to(camera.position, (len(obs), 3)))
+        noise.append(np.full(len(obs), s))
+    if max(np.linalg.norm(c.position - observers[0].position) for c in observers) < 1e-8:
+        raise ValueError("distinct observer positions required")
+    t = np.concatenate(times)
+    if not np.isfinite(t).all():
+        raise ValueError("corrected timestamps must be finite")
+    order = np.argsort(t, kind="stable")
+    return (np.concatenate(origins)[order], np.concatenate(rays)[order],
+            t[order], np.concatenate(noise)[order])
+
+
+def _seed(origins, rays, elapsed, sigma):
+    # Project p0 + v0*t + gravity*t²/2 - camera_position onto each ray's
+    # tangent plane. This uses every asynchronous ray, not fictitious pairs.
+    a = np.cross(rays, np.eye(3)[np.argmin(np.abs(rays), axis=1)])
+    a /= np.linalg.norm(a, axis=1)[:, None]
+    tangent = np.stack((a, np.cross(rays, a)), axis=1) / sigma[:, None, None]
+    matrix = np.concatenate((tangent, tangent * elapsed[:, None, None]), axis=2).reshape(-1, 6)
+    rhs = np.einsum("nij,nj->ni", tangent, origins - .5*elapsed[:, None]**2*GRAVITY).ravel()
+    x, _, rank, _ = np.linalg.lstsq(matrix, rhs, rcond=None)
+    if rank < 6:
+        raise ValueError("unobservable multi-view position/velocity seed")
+    return np.r_[x, np.zeros(3)]
+
+
+def estimate(streams, observers, *, angular_sigma_rad=1e-3,
+             aerodynamics=Aerodynamics(), spin_sigma_rad_s=None,
+             max_nfev=100, integration_rtol=1e-7, integration_atol=1e-9,
+             prediction_dt=.001):
+    """Estimate world-frame state at earliest corrected timestamp.
+
+    streams[k] contains Nx3 (theta, phi, local capture timestamp) rows.
+    Simultaneous timestamps across observers are allowed; frame rates and start
+    times need not match. Noise is independent isotropic tangent noise, with a
+    scalar or per-observer marginal sigma. Gaussian likelihood; no outlier or
+    correlated-noise model. Optional spin prior is explicit, not sensor data.
+    Scope: fixed poses, calibrated clocks, one associated ball, no intervening
+    impacts. Does not certify spin identifiability or interception reliability.
+    """
+    if type(aerodynamics) is not Aerodynamics:
+        raise TypeError("built-in Aerodynamics required")
+    if isinstance(max_nfev, bool) or not isinstance(max_nfev, (int, np.integer)) or max_nfev < 1:
+        raise ValueError("max_nfev must be a positive integer")
+    for name, value in (("integration_rtol", integration_rtol),
+                        ("integration_atol", integration_atol), ("prediction_dt", prediction_dt)):
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(name + " must be positive finite")
+    if spin_sigma_rad_s is not None and (not math.isfinite(spin_sigma_rad_s) or spin_sigma_rad_s <= 0):
+        raise ValueError("spin_sigma_rad_s must be positive finite")
+    origins, rays, times, sigma = _prepare(streams, observers, angular_sigma_rad)
+    epoch = float(times[0])
+    # Relative integration times avoid losing precision with Unix timestamps.
+    elapsed = times - epoch
+    x0 = _seed(origins, rays, elapsed, sigma)
+    cache = [None, None, None]
+    rollouts = 0
+    def joint(x):
+        nonlocal rollouts
+        if cache[0] is None or not np.array_equal(cache[0], x):
+            p, dp = position_sensitivities(BallState.from_vector(x, 0.), elapsed,
+                aerodynamics=aerodynamics, rtol=integration_rtol, atol=integration_atol)
+            cache[:] = [x.copy(), p, dp]
+            rollouts += 1
+        return cache[1], cache[2]
+    def residual(x):
+        p, _ = joint(x)
+        delta = p - origins
+        q = delta / np.maximum(np.linalg.norm(delta, axis=1), 1e-12)[:, None]
+        b = ((q-rays) / sigma[:, None]).ravel()
+        return np.r_[b, x[6:]/spin_sigma_rad_s] if spin_sigma_rad_s is not None else b
+    def geometry_jac(x):
+        p, dp = joint(x)
+        j = _bearing_jacobian(p-origins, dp, 1.).reshape(-1, 3, 9)
+        return (j / sigma[:, None, None]).reshape(-1, 9)
+    def jac(x):
+        j = geometry_jac(x)
+        if spin_sigma_rad_s is not None:
+            j = np.vstack((j, np.column_stack((np.zeros((3, 6)), np.eye(3)/spin_sigma_rad_s))))
+        return j
+    scales = np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.])
+    fit = least_squares(residual, x0, jac=jac, x_scale=scales, max_nfev=max_nfev,
+                        ftol=1e-9, xtol=1e-9, gtol=1e-9)
+    p, _ = joint(fit.x)
+    delta = p - origins
+    norms = np.linalg.norm(delta, axis=1)
+    if np.any(norms < 1e-8) or np.any(np.sum(delta*rays, axis=1) <= 0):
+        raise ValueError("fit does not place observations on positive-range rays")
+    q = delta / norms[:, None]
+    angles = np.arctan2(np.linalg.norm(np.cross(q, rays), axis=1), np.sum(q*rays, axis=1))
+    # Geometry-only local covariance: prior must not conceal non-observability.
+    _, singular, vh = np.linalg.svd(geometry_jac(fit.x)*scales, full_matrices=False)
+    threshold = singular[0]*1e-8
+    rank = int(np.sum(singular > threshold))
+    condition = float(singular[0]/singular[-1]) if rank == 9 else float("inf")
+    std = scales*np.sqrt(np.sum((vh.T/singular)**2, axis=1)) if rank == 9 else None
+    status = "not_converged" if not fit.success else ("ill_conditioned" if rank < 9 else "ok")
+    if status == "ok" and np.linalg.norm(std[6:]) > max(20., np.linalg.norm(fit.x[6:])):
+        status = "weak_spin"
+    return BearingAeroEstimate(epoch, fit.x[:3].copy(), fit.x[3:6].copy(), fit.x[6:].copy(),
+        status, float(np.sqrt(np.mean(angles**2))), rank, condition, std, aerodynamics,
+        prediction_dt, dict(solver_nfev=fit.nfev, solver_njev=fit.njev,
+                            sensitivity_rollouts=rollouts, observations=len(times)))

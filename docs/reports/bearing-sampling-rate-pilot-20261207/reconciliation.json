@@ -1,0 +1,16 @@
+[
+  {
+    "folder": "reports/bearing-uncertainty-20261207",
+    "source_commit": "bddb382",
+    "rows": 600,
+    "unique_inputs": 600,
+    "verified_source_hashes": true
+  },
+  {
+    "folder": "docs/reports/bearing-sampling-rate-pilot-20261207",
+    "source_commit": "490c57f",
+    "rows": 180,
+    "unique_inputs": 180,
+    "verified_source_hashes": true
+  }
+]
