@@ -1,0 +1,70 @@
+{
+  "seed": 20261218,
+  "profile": "conditioning",
+  "cases": 30,
+  "conditions": [
+    [
+      0.1,
+      13,
+      0.001
+    ],
+    [
+      0.3,
+      37,
+      0.001
+    ],
+    [
+      0.5,
+      16,
+      0.001
+    ],
+    [
+      0.5,
+      61,
+      0.001
+    ],
+    [
+      0.5,
+      16,
+      0.0
+    ],
+    [
+      0.1,
+      13,
+      0.0
+    ]
+  ],
+  "variants": [
+    "rk4",
+    "adaptive_loose_shared",
+    "jac_scaled"
+  ],
+  "variant_options": {
+    "rk4": {
+      "integration": "rk4"
+    },
+    "adaptive_loose_shared": {
+      "integration": "adaptive",
+      "cache_trajectory": true,
+      "integration_rtol": 1e-05,
+      "integration_atol": 1e-07
+    },
+    "jac_scaled": {
+      "integration": "adaptive",
+      "cache_trajectory": true,
+      "integration_rtol": 1e-05,
+      "integration_atol": 1e-07,
+      "first_stage_scale": "jac"
+    }
+  },
+  "prior_sigma_rad_s": 100,
+  "max_nfev_per_stage": 100,
+  "protocol": "Numerical-backend pilot only. Paired identical observations and spin prior. Initialization is gravity except explicitly labeled gravity_linear variant. Rotating method order. Forecast errors evaluated with common original RK4 prediction. No truth seeds. Adaptive sensitivity is continuous-ODE, not exact discrete-RK4 derivative. Failure-inclusive success rates; not a device/real-time certificate.",
+  "source_sha256": {
+    "bearing_adaptive_study.py": "5fc96cbe775444130975b49dd2aef4dc25e81bcfd089127679e5f1a3f954c3b7",
+    "bearing_aero.py": "7350c33ef1ff7b40264df4b9d2a9aaed62c0acfd84d7658cb1b1700d842d0e3d",
+    "adaptive_flight.py": "9ae1b1f6ada8491fed57e39cefcf1ba2d421e5d5130e335ee91dbaed83367df9",
+    "flight_sensitivities.py": "aa2ba7cf57393d56ad52967c3997300d3cf40e7a19e1c4619c364c4fb58e08e5",
+    "forward_flight.py": "76929515ae12c628cacba494fa739172a5e298135d062be5352cc3def3b53f8c"
+  }
+}
