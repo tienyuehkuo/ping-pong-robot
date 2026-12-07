@@ -63,13 +63,28 @@ class BearingAeroEstimate:
         return np.asarray([s.position for s in states])
 
 
+def _linear_gravity_seed(u, t):
+    """Linear gravity-only ray seed in this module's +Z-up frame."""
+    axis=np.eye(3)[np.argmin(np.abs(u),axis=1)]
+    a=np.cross(u,axis);a/=np.linalg.norm(a,axis=1)[:,None]
+    tangent=np.stack((a,np.cross(u,a)),axis=1)
+    matrix=np.concatenate((tangent,tangent*t[:,None,None]),axis=2).reshape(-1,6)
+    rhs=-np.einsum("nij,nj->ni",tangent,.5*t[:,None]**2*GRAVITY).ravel()
+    x,_,rank,_=np.linalg.lstsq(matrix,rhs,rcond=None)
+    if rank<6:raise ValueError("unobservable linear gravity seed")
+    p=x[:3]+t[:,None]*x[3:]+.5*t[:,None]**2*GRAVITY
+    if np.any(np.sum(p*u,axis=1)<=0):raise ValueError("negative-range gravity seed")
+    return x[:3],x[3:]
+
+
 def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              aerodynamics: Aerodynamics = Aerodynamics(), dt: float = 0.01,
              max_nfev: int = 100, initial_position=None,
              initial_position_cov=None, jacobian="finite_difference", trace=None,
              min_range_m=None, range_sigma_m=None, initial_state=None,
              initialization="gravity", cache_trajectory=False,
-             spin_sigma_rad_s=None, integration="rk4") -> BearingAeroEstimate:
+             spin_sigma_rad_s=None, integration="rk4",
+             integration_rtol=1e-8, integration_atol=1e-10) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -82,8 +97,10 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
 
     integration="adaptive" optionally uses a continuous RK45 dense-output ODE
     and variational Jacobian, not the discrete RK4 derivative. dt controls the
-    original backend and returned forecast; adaptive fit tolerances are fixed
-    at rtol=1e-8, atol=1e-10. This numerical experiment is not the default.
+    original backend and returned forecast; adaptive fit tolerances are controlled
+    by integration_rtol/atol (default1e-8/1e-10). This experiment is not default.
+    initialization="gravity_linear" skips gravity-only nonlinear refinement;
+    it supplies a linear ray/gravity seed before the same aerodynamic objective.
 
     Uses geometric least squares then robust angular refinement, with broad
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
@@ -106,25 +123,29 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     """
     if integration not in ("rk4", "adaptive"):
         raise ValueError("integration must be rk4 or adaptive")
+    if not (math.isfinite(integration_rtol) and integration_rtol > 0
+            and math.isfinite(integration_atol) and integration_atol > 0):
+        raise ValueError("integration tolerances must be positive and finite")
     sensitivity_prediction = predict_position_sensitivities
     if integration == "adaptive":
         if type(aerodynamics) is not Aerodynamics:
             raise TypeError("adaptive integration requires built-in Aerodynamics")
         from .adaptive_flight import position_prediction, position_sensitivities
         def sensitivity_prediction(initial, times, *, aerodynamics, dt):
-            return position_sensitivities(initial, times, aerodynamics=aerodynamics)
+            return position_sensitivities(initial, times, aerodynamics=aerodynamics,
+                                          rtol=integration_rtol, atol=integration_atol)
     if spin_sigma_rad_s is not None and (not math.isfinite(spin_sigma_rad_s) or spin_sigma_rad_s <= 0):
         raise ValueError("spin_sigma_rad_s must be positive and finite")
     if not isinstance(cache_trajectory, bool):
         raise TypeError("cache_trajectory must be bool")
     if cache_trajectory and jacobian != "sensitivity":
         raise ValueError("cache_trajectory requires sensitivity Jacobian")
-    if initialization not in ("gravity", "staged"):
-        raise ValueError("initialization must be gravity or staged")
+    if initialization not in ("gravity", "staged", "gravity_linear"):
+        raise ValueError("initialization must be gravity, gravity_linear or staged")
     if initial_state is not None and not isinstance(initial_state, BallState):
         raise TypeError("initial_state must be a BallState optimizer seed, not a prior")
     if initial_state is not None and initialization != "gravity":
-        raise ValueError("initial_state and staged initialization cannot be combined")
+        raise ValueError("initial_state requires gravity initialization")
     if (min_range_m is None) != (range_sigma_m is None):
         raise ValueError("min_range_m and range_sigma_m must be supplied together")
     if min_range_m is not None and (not math.isfinite(min_range_m) or min_range_m <= 0
@@ -179,9 +200,12 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         # its downward-Z coordinates are reflected to this module's +Z-up frame.
         from ping_pong_sim.bearing_flight import estimate as gravity_estimate
         try:
-            seed = gravity_estimate(obs, gravity=9.81, angular_sigma_rad=angular_sigma_rad)
-            p0, v0 = seed.position.copy(), seed.velocity.copy()
-            p0[2] *= -1; v0[2] *= -1
+            if initialization == "gravity_linear":
+                p0, v0 = _linear_gravity_seed(u, times-epoch)
+            else:
+                seed = gravity_estimate(obs, gravity=9.81, angular_sigma_rad=angular_sigma_rad)
+                p0, v0 = seed.position.copy(), seed.velocity.copy()
+                p0[2] *= -1; v0[2] *= -1
         except (ValueError, np.linalg.LinAlgError):
             ranges = np.full(len(obs), 2.0)
             points = ranges[:, None] * u
@@ -260,7 +284,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         if integration == "adaptive" and not cache_trajectory:
             counts["flight_rollouts"] += 1
             return position_prediction(BallState(x[:3],x[3:6],x[6:9],epoch),
-                                       times,aerodynamics=aerodynamics)
+                                       times,aerodynamics=aerodynamics,
+                                       rtol=integration_rtol,atol=integration_atol)
         if cache_trajectory:
             return joint_prediction(x)[0]
         counts["flight_rollouts"] += 1

@@ -17,24 +17,48 @@ def success(row):
     return row["status"]!="failed" and row.get("future_error_m") is not None and row["future_error_m"]<=.1
 
 
-def run(output,cases=30):
+def select_speed(summary,variants):
+    """Prespecified per-condition accuracy gates, then aggregate median time."""
+    keys=[(w,n,noise) for w,n,noise in CONDITIONS]
+    groups={(r["window_s"],r["count"],r["noise_rad"],r["method"]):r for r in summary}
+    eligible=[]
+    for method in variants:
+        passes=True
+        for key in keys:
+            base=groups[key+("rk4",)];candidate=groups[key+(method,)]
+            if candidate["within_10cm"]<base["within_10cm"]:passes=False
+            if candidate["statuses"].get("failed",0)>base["statuses"].get("failed",0):passes=False
+            bp=base["future_error_m_returned"].get("p95");cp=candidate["future_error_m_returned"].get("p95")
+            if method!="rk4" and (bp is None or cp is None or cp>max(bp*1.1,bp+.01)):passes=False
+        if passes:eligible.append(method)
+    chosen=min(eligible,key=lambda method:sum(groups[key+(method,)]["fit_ms"]["median"] for key in keys))
+    return dict(method=chosen,options=variants[chosen],eligible=eligible,
+                rule="Every condition: success>=rk4, failed<=rk4, p95error<=max(1.1baseline,baseline+.01m); then minimum sum median fit times, fixed-order tie-break")
+
+
+def run(output,cases=30,profile="baseline"):
+    variants={"rk4":dict(integration="rk4"),"adaptive":dict(integration="adaptive")}
+    if profile=="speed":
+        variants.update(adaptive_shared=dict(integration="adaptive",cache_trajectory=True),
+                        adaptive_loose_shared=dict(integration="adaptive",cache_trajectory=True,integration_rtol=1e-5,integration_atol=1e-7),
+                        linear_loose_shared=dict(integration="adaptive",cache_trajectory=True,integration_rtol=1e-5,integration_atol=1e-7,initialization="gravity_linear"))
     output=Path(output);output.mkdir(parents=True,exist_ok=False)
     paths=[Path(__file__)]+[Path(__file__).parents[1]/name for name in ["bearing_aero.py","adaptive_flight.py","flight_sensitivities.py","forward_flight.py"]]
-    meta=dict(seed=20261212,cases=cases,conditions=CONDITIONS,variants=["rk4","adaptive"],
+    meta=dict(seed=20261213 if profile=="speed" else 20261212,profile=profile,cases=cases,conditions=CONDITIONS,variants=list(variants),variant_options=variants,
               prior_sigma_rad_s=100,max_nfev_per_stage=100,
-              protocol="Numerical-backend pilot only. Paired identical observations, spin prior and initialization. Alternating method order. Forecast errors evaluated with common original RK4 prediction. No truth seeds. Adaptive sensitivity is continuous-ODE, not exact discrete-RK4 derivative. Failure-inclusive success rates; not a device/real-time certificate.",
+              protocol="Numerical-backend pilot only. Paired identical observations and spin prior. Initialization is gravity except explicitly labeled gravity_linear variant. Rotating method order. Forecast errors evaluated with common original RK4 prediction. No truth seeds. Adaptive sensitivity is continuous-ODE, not exact discrete-RK4 derivative. Failure-inclusive success rates; not a device/real-time certificate.",
               source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in paths})
     (output/"meta.json").write_text(json.dumps(meta,indent=2));rows=[]
     with (output/"metrics.jsonl").open("w") as stream:
         for case in range(cases):
             for window,count,noise in CONDITIONS:
                 _,obs,target,_,fingerprint=make_case(meta["seed"],case,window,count,noise)
-                methods=meta["variants"][::1 if case%2==0 else -1]
+                order=meta["variants"];shift=case%len(order);methods=order[shift:]+order[:shift]
                 for method in methods:
                     row=dict(case=case,window_s=window,count=count,noise_rad=noise,method=method,input_sha256=fingerprint)
                     started=perf_counter()
                     try:
-                        fit=estimate(obs,jacobian="sensitivity",integration=method,spin_sigma_rad_s=100,
+                        fit=estimate(obs,jacobian="sensitivity",**variants[method],spin_sigma_rad_s=100,
                                      angular_sigma_rad=max(noise,1e-6),max_nfev=100)
                         elapsed=(perf_counter()-started)*1000
                         row.update(status=fit.status,evaluations=fit.evaluations,angular_rms_rad=fit.angular_rms_rad,
@@ -43,7 +67,7 @@ def run(output,cases=30):
                         elapsed=(perf_counter()-started)*1000
                         row.update(status="failed",failure=str(exc),future_error_m=None)
                     row["fit_ms"]=elapsed;rows.append(row);stream.write(json.dumps(row)+chr(10));stream.flush()
-            print(json.dumps(dict(completed=len(rows),expected=cases*len(CONDITIONS)*2)),flush=True)
+            print(json.dumps(dict(completed=len(rows),expected=cases*len(CONDITIONS)*len(variants))),flush=True)
     summary=[]
     for w,n,noise in CONDITIONS:
         base={r["case"]:r for r in rows if (r["window_s"],r["count"],r["noise_rad"],r["method"])==(w,n,noise,"rk4")}
@@ -55,10 +79,12 @@ def run(output,cases=30):
                                 fit_ms=quantiles([r["fit_ms"] for r in group]),future_error_m_returned=quantiles([r["future_error_m"] for r in group]),
                                 paired_success_difference95=bootstrap_ci([int(success(r))-int(success(base[r["case"]])) for r in group],"mean"),
                                 paired_speedup95=bootstrap_ci([base[r["case"]]["fit_ms"]/r["fit_ms"] for r in group],"median")))
-    (output/"summary.json").write_text(json.dumps(summary,indent=2));print(json.dumps(summary),flush=True)
+    (output/"summary.json").write_text(json.dumps(summary,indent=2))
+    if profile=="speed":(output/"selection.json").write_text(json.dumps(select_speed(summary,variants),indent=2))
+    print(json.dumps(summary),flush=True)
 
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--output",required=True);p.add_argument("--cases",type=int,default=30);args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--output",required=True);p.add_argument("--cases",type=int,default=30);p.add_argument("--profile",choices=["baseline","speed"],default="baseline");args=p.parse_args()
     if args.cases<1:p.error("positive cases required")
-    run(args.output,args.cases)
+    run(args.output,args.cases,args.profile)
