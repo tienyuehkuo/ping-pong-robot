@@ -40,3 +40,30 @@ Use `--profile validation --selection <committed selection.json> --cases 100`.
 The selection bytes and source hashes are recorded in metadata. Do not retune on
 this holdout. Report per-condition success, failure, error tails, and paired
 speedup; a speed gain alone is not a real-time or accuracy certificate.
+
+## Independent holdout result
+
+Seed20261214:100launches,1000fits;1000unique rows,500paired input hashes,
+frozen selection hash and all recorded source hashes verified. Each pair kept
+the same10cm success classification. No defaults changed.
+
+Condition | successes /100 (both) | median RK4 -> selected ms | selected p95 ms
+---|---|---|---
+100ms,13,1mrad |1|53.9 ->36.7|197.3
+300ms,37,1mrad |20|110.3 ->40.3|107.3
+500ms,16,1mrad |60|147.4 ->47.5|99.1
+500ms,61,1mrad |65|219.2 ->59.0|138.9
+500ms,16,clean |98|223.0 ->105.1|260.3
+
+Paired median speedup95% intervals:500ms16noisy[3.03,3.34],500ms61noisy
+[3.47,3.93]. Noisy500ms61median forecast error6.85cm,p9528.59cm.
+Clean errors remain very small typically, but worst error rose15.17->18.35cm.
+This passes the frozen tuning gates on holdout as well, not a formal
+noninferiority or real-time guarantee. Prediction error, especially early,
+is now the main unresolved issue; speedup does not supply missing information.
+
+Next diagnostic (not solver tuning): independently seeded precision envelope,
+50launches at seed20261215; windows100/300/500ms at120Hz, tangent noise
+0/0.1/0.3/1mrad; same frozen selected solver and prior100. All predictions
+scored200ms beyond observations with common RK4. This varies assumed sensor
+precision explicitly, not a claimed camera upgrade or a new measurement.

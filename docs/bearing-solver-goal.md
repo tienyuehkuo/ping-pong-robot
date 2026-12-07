@@ -25,3 +25,12 @@ Constructive ambiguity study complete (150 condition/case pairs), documented in 
 ## Continuation
 
 Resume this goal from the same worktree. Check native goal state and running processes before starting duplicate work. Reconcile completed experiment artifacts and tests. If running under the saved continuation automation, use next_check to rearm that same job while the goal remains active. End autonomous pursuit only on success, evidenced dead end, cancellation, or an external blocker. Explain results plainly to Joseph.
+
+## Progress10:52UTC
+
+Frozen adaptive/shared/looser integration validated on100newlaunches/1000fits.
+Same success classification in every pair, noisy500ms fits roughly3–4x faster;
+median47.5ms(16bearings),59ms(61bearings),p9599/139ms. Still only60/65%
+within10cm and early windows1/20%. Not solved. Next precision-envelope
+diagnostic separates achievable sensor precision from optimization limits;
+no algorithm retuning on validation data.
