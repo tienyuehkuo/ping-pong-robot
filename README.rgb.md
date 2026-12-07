@@ -32,8 +32,19 @@ floor Z=-0.76 m. Both calibrated sensors are on the **+X end** at
 (2.25, -0.6, 0.85) and (2.25, +0.6, 0.85) m, aimed over the table.
 The overview shows their dark camera bodies and the full table.
 
-Choose **Incoming toward cameras** or **Outgoing away from cameras**. Even launch
-IDs are incoming, odd IDs outgoing; Next launch advances by two. These are
+Choose **Incoming toward cameras** or **Outgoing away from cameras**, plus an
+explicit **Flight type**: standard drive, fast low drive, high slow lob, wide
+diagonals in either direction, high descending flight, strong topspin, or strong
+sidespin. Nominal longitudinal speeds range from 3 to 9 m/s, launch heights from
+0.25 to 1.25 m above the table, lateral speeds from -2.8 to +2.8 m/s and spin up
+to 240 rad/s. Each family has seeded position/velocity variation, not a different
+name for the same path. Initial parameters are shown on screen and in JSON.
+
+Even launch IDs are incoming, odd IDs outgoing; Next launch advances by two and
+cycles the eight flight families. Case IDs 0/1 are standard, 2/3 fast, 4/5 lob,
+6/7 diagonal left-to-right, 8/9 reverse diagonal, 10/11 descending, 12/13 topspin,
+14/15 sidespin. Larger IDs repeat these families with new seeded perturbations.
+Switching Flight type selects that family directly, preserving direction. These are
 separate free-flight launches, not an incoming-to-outgoing racket strike. Actual
 MuJoCo stepping uses gravity, drag, Magnus force and spin decay in the table/net
 scene; any contact in this flight window fails generation instead of fitting
@@ -68,6 +79,24 @@ world overview; a visible overview ball is NOT evidence of a sensor detection.
   forecast and timing. Export accuracy is simulator-only scoring after fitting;
   no-ball images deliberately have no accuracy score.
 
+Hard cases are not resampled until the solver succeeds. Fast, high or wide
+flights can leave a camera view, produce too few detections, or give poor fits.
+The gallery is for investigating those failures, not claiming reliable tracking
+across this entire range. The full world path remains diagnostic only.
+
+Reproduce all sixteen clean family/direction cases with:
+
+```sh
+MUJOCO_GL=osmesa python -m ping_pong_sim.experiments.rgb_flight_gallery
+```
+
+It writes per-case outcomes and a contact sheet under reports/rgb-flight-gallery/.
+The frozen seed-20261207 run covered all sixteen clean family/direction cases: all
+returned 450 ms forecasts within 10 cm; fifteen retained weak_spin status and one
+was ok. Six images were rejected in the descending outgoing case. This small
+synthetic gallery is not evidence of real-camera robustness or accurate spin.
+All outcomes are archived in docs/reports/rgb-flight-gallery-20261207.json.
+
 ## Timing interpretation
 
 This is **offline generation followed by buffered replay**, not a paced streaming
@@ -85,6 +114,13 @@ white balls, real lighting/backgrounds, motion exposure and reliable clutter
 rejection remain unvalidated. The accepted numerical solver is unchanged.
 
 ## Verification
+
+Expanded-gallery revision: 49 source tests and 49 installed-wheel tests passed
+with native rendering. All eight families in both directions were stepped in
+the native table scene for three fixed seeds (48 launches) without table/net
+contact. Chromium verified direct family selection, materially higher lob paths,
+wide-diagonal parameters, all prior controls/stress modes and JSON export with
+no page errors. This is functional coverage, not a tracking-accuracy guarantee.
 
 Native rendering, API/invalid-input checks, per-arrival prefix processing, timing
 fields, no-ball/ambiguous modes and unchanged solver regressions have automated

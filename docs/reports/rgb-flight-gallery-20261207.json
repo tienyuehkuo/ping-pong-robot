@@ -1,0 +1,677 @@
+{
+  "seed": 20261207,
+  "rows": [
+    {
+      "case": 0,
+      "flight": {
+        "family": 0,
+        "name": "Standard drive",
+        "position_m": [
+          -1.0035233332167068,
+          -0.0022147586878017433,
+          0.3670654870263519
+        ],
+        "velocity_m_s": [
+          5.022905911147469,
+          -0.051284044255904646,
+          1.9185078550019383
+        ],
+        "spin_rad_s": [
+          0,
+          25,
+          0
+        ],
+        "speed_m_s": 5.377070413816391,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 17,
+      "retained": [
+        9,
+        8
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.002813567748768859,
+      "rejected": 0
+    },
+    {
+      "case": 1,
+      "flight": {
+        "family": 0,
+        "name": "Standard drive",
+        "position_m": [
+          1.0035233332167068,
+          -0.0022147586878017433,
+          0.3670654870263519
+        ],
+        "velocity_m_s": [
+          -5.022905911147469,
+          -0.051284044255904646,
+          1.9185078550019383
+        ],
+        "spin_rad_s": [
+          0,
+          -25,
+          0
+        ],
+        "speed_m_s": 5.377070413816391,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 15,
+      "retained": [
+        6,
+        9
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.00459560182971276,
+      "rejected": 0
+    },
+    {
+      "case": 2,
+      "flight": {
+        "family": 1,
+        "name": "Fast low drive",
+        "position_m": [
+          -1.191901891918852,
+          0.0026942517829943516,
+          0.24140306329993116
+        ],
+        "velocity_m_s": [
+          8.86615882670678,
+          0.014052098758864345,
+          2.3729528407339355
+        ],
+        "spin_rad_s": [
+          0,
+          45,
+          0
+        ],
+        "speed_m_s": 9.178228314125626,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 16,
+      "retained": [
+        8,
+        8
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.0013104405888541386,
+      "rejected": 0
+    },
+    {
+      "case": 3,
+      "flight": {
+        "family": 1,
+        "name": "Fast low drive",
+        "position_m": [
+          1.191901891918852,
+          0.0026942517829943516,
+          0.24140306329993116
+        ],
+        "velocity_m_s": [
+          -8.86615882670678,
+          0.014052098758864345,
+          2.3729528407339355
+        ],
+        "spin_rad_s": [
+          0,
+          -45,
+          0
+        ],
+        "speed_m_s": 9.178228314125626,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 14,
+      "retained": [
+        7,
+        7
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.0030109437460854307,
+      "rejected": 0
+    },
+    {
+      "case": 4,
+      "flight": {
+        "family": 2,
+        "name": "High slow lob",
+        "position_m": [
+          -1.1789832268025746,
+          -0.02656218429654056,
+          0.4743243219379746
+        ],
+        "velocity_m_s": [
+          3.0006807595855616,
+          0.10028101752967294,
+          4.267469908499583
+        ],
+        "spin_rad_s": [
+          0,
+          -25,
+          0
+        ],
+        "speed_m_s": 5.217800372127436,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 17,
+      "retained": [
+        10,
+        7
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.004310323362272841,
+      "rejected": 0
+    },
+    {
+      "case": 5,
+      "flight": {
+        "family": 2,
+        "name": "High slow lob",
+        "position_m": [
+          1.1789832268025746,
+          -0.02656218429654056,
+          0.4743243219379746
+        ],
+        "velocity_m_s": [
+          -3.0006807595855616,
+          0.10028101752967294,
+          4.267469908499583
+        ],
+        "spin_rad_s": [
+          0,
+          25,
+          0
+        ],
+        "speed_m_s": 5.217800372127436,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 19,
+      "retained": [
+        10,
+        9
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.0019343892566455233,
+      "rejected": 0
+    },
+    {
+      "case": 6,
+      "flight": {
+        "family": 3,
+        "name": "Wide diagonal left to right",
+        "position_m": [
+          -1.1632748805771074,
+          -0.5839145931756076,
+          0.4607582504556531
+        ],
+        "velocity_m_s": [
+          5.531246099510694,
+          2.837915221278376,
+          2.5423453795646145
+        ],
+        "spin_rad_s": [
+          0,
+          20,
+          0
+        ],
+        "speed_m_s": 6.716544218979676,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 15,
+      "retained": [
+        7,
+        8
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.0028209462076689384,
+      "rejected": 0
+    },
+    {
+      "case": 7,
+      "flight": {
+        "family": 3,
+        "name": "Wide diagonal left to right",
+        "position_m": [
+          1.1632748805771074,
+          -0.5839145931756076,
+          0.4607582504556531
+        ],
+        "velocity_m_s": [
+          -5.531246099510694,
+          -2.762084778721624,
+          2.5423453795646145
+        ],
+        "spin_rad_s": [
+          0,
+          -20,
+          0
+        ],
+        "speed_m_s": 6.684857198713484,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 17,
+      "retained": [
+        8,
+        9
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.0011398674952905576,
+      "rejected": 0
+    },
+    {
+      "case": 8,
+      "flight": {
+        "family": 4,
+        "name": "Wide diagonal right to left",
+        "position_m": [
+          -1.1510509299599818,
+          0.615003868157117,
+          0.4479881405513233
+        ],
+        "velocity_m_s": [
+          5.660630906988563,
+          -2.738270902573851,
+          2.550784546692062
+        ],
+        "spin_rad_s": [
+          0,
+          20,
+          0
+        ],
+        "speed_m_s": 6.7858213655149955,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 16,
+      "retained": [
+        7,
+        9
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.0024284218538583122,
+      "rejected": 0
+    },
+    {
+      "case": 9,
+      "flight": {
+        "family": 4,
+        "name": "Wide diagonal right to left",
+        "position_m": [
+          1.1510509299599818,
+          0.615003868157117,
+          0.4479881405513233
+        ],
+        "velocity_m_s": [
+          -5.660630906988563,
+          2.8617290974261484,
+          2.550784546692062
+        ],
+        "spin_rad_s": [
+          0,
+          -20,
+          0
+        ],
+        "speed_m_s": 6.8365735201087885,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 18,
+      "retained": [
+        10,
+        8
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.0009643492977461089,
+      "rejected": 0
+    },
+    {
+      "case": 10,
+      "flight": {
+        "family": 5,
+        "name": "High descending flight",
+        "position_m": [
+          -1.176602961937109,
+          -0.22844184778985782,
+          1.2701487039342048
+        ],
+        "velocity_m_s": [
+          4.362715913881218,
+          0.8885746305703488,
+          -0.09832126837568833
+        ],
+        "spin_rad_s": [
+          0,
+          -30,
+          0
+        ],
+        "speed_m_s": 4.453371991102997,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 18,
+      "retained": [
+        9,
+        9
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.002316491770959293,
+      "rejected": 0
+    },
+    {
+      "case": 11,
+      "flight": {
+        "family": 5,
+        "name": "High descending flight",
+        "position_m": [
+          1.176602961937109,
+          -0.22844184778985782,
+          1.2701487039342048
+        ],
+        "velocity_m_s": [
+          -4.362715913881218,
+          -0.7114253694296513,
+          -0.09832126837568833
+        ],
+        "spin_rad_s": [
+          0,
+          30,
+          0
+        ],
+        "speed_m_s": 4.42143452663449,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 19,
+      "retained": [
+        7,
+        6
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.003154849668497024,
+      "rejected": 6
+    },
+    {
+      "case": 12,
+      "flight": {
+        "family": 6,
+        "name": "Strong topspin",
+        "position_m": [
+          -1.0673573920883217,
+          0.24855534597687748,
+          0.6618904665206748
+        ],
+        "velocity_m_s": [
+          6.645117498645598,
+          -0.35397853743637037,
+          2.3541012596978583
+        ],
+        "spin_rad_s": [
+          0,
+          220,
+          0
+        ],
+        "speed_m_s": 7.058659937741905,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 17,
+      "retained": [
+        9,
+        8
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.003309329330340789,
+      "rejected": 0
+    },
+    {
+      "case": 13,
+      "flight": {
+        "family": 6,
+        "name": "Strong topspin",
+        "position_m": [
+          1.0673573920883217,
+          0.24855534597687748,
+          0.6618904665206748
+        ],
+        "velocity_m_s": [
+          -6.645117498645598,
+          0.4460214625636297,
+          2.3541012596978583
+        ],
+        "spin_rad_s": [
+          0,
+          -220,
+          0
+        ],
+        "speed_m_s": 7.063873898703485,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 18,
+      "retained": [
+        10,
+        8
+      ],
+      "status": "ok",
+      "forecast_error_m": 0.002345860057663333,
+      "rejected": 0
+    },
+    {
+      "case": 14,
+      "flight": {
+        "family": 7,
+        "name": "Strong sidespin",
+        "position_m": [
+          -1.1231167232489545,
+          -0.3444748257470797,
+          0.560269375123985
+        ],
+        "velocity_m_s": [
+          5.380247117934547,
+          0.45433985285116907,
+          2.2992282878607155
+        ],
+        "spin_rad_s": [
+          0,
+          0,
+          240
+        ],
+        "speed_m_s": 5.868554717443703,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "incoming",
+      "frames": 17,
+      "retained": [
+        8,
+        9
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.007626140522782081,
+      "rejected": 0
+    },
+    {
+      "case": 15,
+      "flight": {
+        "family": 7,
+        "name": "Strong sidespin",
+        "position_m": [
+          1.1231167232489545,
+          -0.3444748257470797,
+          0.560269375123985
+        ],
+        "velocity_m_s": [
+          -5.380247117934547,
+          -0.5456601471488309,
+          2.2992282878607155
+        ],
+        "spin_rad_s": [
+          0,
+          0,
+          -240
+        ],
+        "speed_m_s": 5.876330042290715,
+        "families": [
+          "Standard drive",
+          "Fast low drive",
+          "High slow lob",
+          "Wide diagonal left to right",
+          "Wide diagonal right to left",
+          "High descending flight",
+          "Strong topspin",
+          "Strong sidespin"
+        ]
+      },
+      "direction": "outgoing",
+      "frames": 17,
+      "retained": [
+        9,
+        8
+      ],
+      "status": "weak_spin",
+      "forecast_error_m": 0.006250712624379571,
+      "rejected": 0
+    }
+  ]
+}

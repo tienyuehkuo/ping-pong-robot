@@ -84,3 +84,20 @@ def test_native_per_arrival_pipeline_and_no_ball(monkeypatch):
     clutter, _ = demo.make_batch(mode='distractor_only')
     assert all(e['forecast_error_m'] is None for e in clutter['events'])
     assert all(e['detection']['status'] == 'detected' for e in clutter['events'])
+
+
+def test_flight_family_diversity_and_repeatability():
+    from ping_pong_sim.rgb_table_scene import launch, flight_info, FLIGHT_FAMILIES
+    states = [launch(20261207, 2*i) for i in range(8)]
+    assert len(FLIGHT_FAMILIES) == 8
+    assert len({flight_info(20261207, 2*i)['name'] for i in range(8)}) == 8
+    speeds = [np.linalg.norm(v) for _, v, _ in states]
+    assert max(speeds)-min(speeds) > 4
+    assert np.ptp([p[2] for p, _, _ in states]) > .9
+    assert np.ptp([v[1] for _, v, _ in states]) > 5
+    assert max(np.linalg.norm(s) for _, _, s in states) >= 240
+    for i in range(8):
+        for a, b in zip(states[i], launch(20261207, 2*i)):
+            np.testing.assert_array_equal(a, b)
+        assert launch(20261207, 2*i)[1][0] > 0
+        assert launch(20261207, 2*i+1)[1][0] < 0

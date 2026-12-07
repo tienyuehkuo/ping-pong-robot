@@ -35,13 +35,34 @@ def scene_xml():
 </worldbody></mujoco>'''
 
 
+FLIGHT_FAMILIES = (
+    ('Standard drive', .35, 4.8, 2., 0., 0., (0., 25., 0.)),
+    ('Fast low drive', .25, 9., 2.3, 0., 0., (0., 45., 0.)),
+    ('High slow lob', .45, 3., 4.2, 0., 0., (0., -25., 0.)),
+    ('Wide diagonal left to right', .45, 5.8, 2.5, -.60, 2.8, (0., 20., 0.)),
+    ('Wide diagonal right to left', .45, 5.8, 2.5, .60, -2.8, (0., 20., 0.)),
+    ('High descending flight', 1.25, 4.2, -.2, -.25, .8, (0., -30., 0.)),
+    ('Strong topspin', .65, 6.5, 2.4, .25, -.4, (0., 220., 0.)),
+    ('Strong sidespin', .55, 5.5, 2.4, -.30, .5, (0., 0., 240.)),
+)
+
+
+def flight_info(seed, index):
+    p, v, spin = launch(seed, index)
+    return dict(family=index//2 % len(FLIGHT_FAMILIES),
+                name=FLIGHT_FAMILIES[index//2 % len(FLIGHT_FAMILIES)][0],
+                position_m=p.tolist(), velocity_m_s=v.tolist(), spin_rad_s=spin.tolist(),
+                speed_m_s=float(np.linalg.norm(v)), families=[s[0] for s in FLIGHT_FAMILIES])
+
+
 def launch(seed, index):
     rng = np.random.default_rng([seed, index//2, 920])
-    incoming = index % 2 == 0
-    sign = 1 if incoming else -1
-    return (np.array([-sign*1.1, rng.uniform(-.15, .15), .35]),
-            np.array([sign*rng.uniform(4.5, 5.0), rng.uniform(-.15, .15), 2.0]),
-            np.array([0., sign*25., 0.]))
+    sign = 1 if index % 2 == 0 else -1
+    _, z, speed, vz, y, vy, spin = FLIGHT_FAMILIES[index//2 % len(FLIGHT_FAMILIES)]
+    # No acceptance filtering: hard/out-of-view cases remain in the gallery.
+    return (np.array([-sign*rng.uniform(1.0, 1.2), y+rng.uniform(-.05, .05), z+rng.uniform(-.025, .025)]),
+            np.array([sign*speed*rng.uniform(.95, 1.05), sign*vy+rng.uniform(-.12, .12), vz+rng.uniform(-.12, .12)]),
+            sign*np.array(spin, dtype=float))
 
 
 def simulate(seed, index, times):

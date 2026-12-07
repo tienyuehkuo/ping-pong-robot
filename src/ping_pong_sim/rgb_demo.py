@@ -13,7 +13,7 @@ from PIL import Image
 from .camera_bearing import frame_to_bearing, solver_stream
 from .multiview_bearing import estimate
 from .experiments.rgb_bearing_audit import MODES, degrade, summary
-from .rgb_table_scene import render_case, overview_frames
+from .rgb_table_scene import render_case, overview_frames, flight_info
 
 
 def png(image):
@@ -102,7 +102,7 @@ def make_batch(seed=20261207, case=0, mode='clean'):
                         cx=c.cx, cy=c.cy, distortion=c.distortion,
                         position=c.observer.position.tolist(), rotation_to_world=c.observer.rotation_to_world.tolist(),
                         clock_offset_s=c.observer.clock_offset_s) for c in cameras]
-    result = dict(settings=dict(seed=seed, case=case, mode=mode), events=events,
+    result = dict(settings=dict(seed=seed, case=case, mode=mode), flight=flight_info(seed, case), events=events,
                   calibration=calibrations, modes=list(MODES),
                   scene=dict(table_length_m=2.74, table_width_m=1.525, table_surface_z_m=0.,
                              floor_z_m=-.76, net_height_m=.1525, camera_side='+X',
