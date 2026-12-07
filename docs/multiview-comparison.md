@@ -95,4 +95,79 @@ hypothetical sensitivity settings, not measured calibration tolerances.
 
 Repeat unchanged with seed20270101 in a new directory. Sensitivity uses
 --profile stress --cases 50 --seed 20270102. Raw artifacts remain locally in
-ignored reports/. Curated findings and verification will be added below.
+ignored reports/. Curated results: [full numerical report](reports/multiview-comparison-20261207.md).
+
+## Verified outcome
+
+All 5,650 requested rows completed and were reconciled: unique keys, source
+hashes, per-case input/launch hashes, common targets, stored success counts;
+one launch per scenario was independently regenerated to check the hashes.
+60 focused tests passed. Both seeds used the frozen protocol unchanged.
+
+Primary paired result (200 launches/window, old camera0 30 Hz vs two30):
+
+- 100 ms: old API cannot accept <5 frames; two30 140/200 within10cm, 14
+  insufficient-stream failures, returned median/p95 error7.34/14.03cm.
+- 200 ms: 11/200 vs199/200; median/p95 errors37.24/215.42cm vs2.57/6.18cm.
+  Returned median/p95 fit24.40/112.28ms vs8.96/13.52ms; joint-returned paired
+  median speed ratio2.63x (bootstrap95 2.49–2.83).
+- 300 ms: 47/200 vs200/200; errors19.79/63.20cm vs1.35/3.13cm;
+  fit31.56/137.25ms vs11.68/19.31ms; paired speed ratio2.75x (2.59–2.99).
+- 500 ms: 75/200 vs200/200; errors15.23/56.24cm vs0.65/1.81cm;
+  fit60.82/179.18ms vs15.32/23.13ms; paired speed ratio3.86x (3.63–4.13).
+
+This revises the earlier unpaired 4–6x suggestion to a supported ~2.6–3.9x
+primary comparison across200–500ms. It remains a complete-package comparison.
+The tighter/single-stage monocular ablation is faster than the normal old
+solver in some conditions but remains much less accurate (15/38/72 per200 at
+200/300/500ms). A60Hz monocular control also remains far behind two30
+(26/54/84 per200); improvement is not merely doubling aggregate sample rate.
+Both independent runs show the same qualitative result; two30 hits99/100 and
+100/100 at200ms, and100/100 in both runs at300/500ms. Wilson95 for199/200
+is97.22–99.91%, not a claim of true99.5% population reliability.
+
+### Geometry and calibration
+
+Sensitivity seed20270102,50launches/condition at200ms:
+nominal1.2mbaseline50/50;40cmbaseline50/50;12cmbaseline33/50
+(p95 forecast16.62cm). A12cmbaseline at100ms reaches only7/50.
+Baselines are numerical layouts, not optical field-of-view validated hardware.
+At200/300ms all50 estimates meet10cm in the tested single-error scenarios
+(clock+1/+5ms,yaw+1/+5mrad,position+1cm,drag/lift+10%,AR1rho.8).
+These bounded one-at-a-time results do not guarantee robustness to combined
+errors, other directions, worse calibration, real images or outliers.
+
+### Reproducible latency tail (not hard real time)
+
+200ms two30 p99=18.53ms but maximum=340.50ms (seed20261231 case37,
+45functionevaluations, correct forecast2.45cmerror). A post-hoc diagnostic,
+without changing data/options or replacing original timing, replayed that
+same input five times:347.72,356.15,370.78,344.64,325.25ms, always45evaluations.
+Raw repeats:reports/multiview-stress-20270102/slow-fit-replay.json.
+Thus the expensive case is reproducible. Across main runs199/200 two30fits
+at each200/300/500ms window finish within33.3ms; not all do. The model does
+not yet support a hard deadline or bounded-latency guarantee. Before live
+control, add and validate a deadline/fallback policy; do not simply drop this
+outlier or replace it with an average.
+
+### State and uncertainty caveats
+
+At200ms, new solver median initial-position error0.49cm andvelocityerror
+0.082m/s vsold48.9cm and1.86m/s. Median spin error remains81.9rad/s,
+with all200fits flaggedweak_spin. At300ms median spinerror53.4rad/s;
+at500ms15.5rad/s. Neither local covariance nor favorable point errors imply
+calibrated safe-to-act confidence or reliable outgoing spin control.
+
+An independent read-only audit found no conclusion-invalidating pairing,
+frame/time-transform or truth-leakage defect. It noted accuracy hits include
+returned non-converged estimates; the report explicitly shows counts without
+explicitnot_converged and all status flags. Primary mono0_30 andtwo30 accuracy
+counts do not change when excluding explicitnot_converged; the matchedmono
+500ms count changes72to71. Ill_conditioned can mask optimizer non-convergence
+in the old API, so the status-derived count is not a formal convergence proof.
+
+**Decision:** Two-view geometry is a strong improvement for these synthetic
+200–300ms windows, not proof that the full robot can rally in real time.
+Keep30Hz/camera as baseline; baseline width, real-image calibration, spin
+uncertainty and the reproducible slow-fit tail remain important engineering
+limits. No solver retuning/default changes or publication in this comparison.
