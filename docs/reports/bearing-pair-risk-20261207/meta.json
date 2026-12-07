@@ -1,0 +1,16 @@
+{
+  "trials_per_pair": 50000,
+  "sigma_rad": 0.001,
+  "seed": 20261220,
+  "pairs_sha256": "a3d7efc993c7c09eaee1123dafeb6c9fc47c17e4a489665afed222e8458782c4",
+  "pair_count": 150,
+  "eligible_pairs": 78,
+  "per_pair_alpha": 0.000641025641025641,
+  "confidence": "Bonferroni one-sided exact binomial lower bounds, family confidence >=95% conditional on frozen pairs and exact sensor/model",
+  "scope": "Offline two-point prior lower bounds, NOT population failure rates or hardware proof. Pair state known only for diagnostic. Any estimator, unlimited computation, under independent normalized tangent Gaussian bearings.",
+  "source_sha256": {
+    "bearing_pair_risk.py": "13cfad74dbe768775e151536e7e5754facca3b3a92e27261037b9e7903e21e37",
+    "forward_flight.py": "76929515ae12c628cacba494fa739172a5e298135d062be5352cc3def3b53f8c",
+    "ball_physics.py": "5a144ec018ff2985d5972b1c3cb75d9d666cf7a2eeec04ca4f72b7bf5c49b9fa"
+  }
+}

@@ -38,3 +38,16 @@ median47.5ms(16bearings),59ms(61bearings),p9599/139ms. Still only60/65%
 within10cm and early windows1/20%. Not solved. Next precision-envelope
 diagnostic separates achievable sensor precision from optimization limits;
 no algorithm retuning on validation data.
+
+## Progress11:13UTC: information limit, not tuning
+
+Gaussian-only replacement rejected on independentholdout;Jacobianrescaling
+rejected on exactshortarcs. Exactnormalizedsensormodel ambiguity test completed
+3.9milliontrialson78fixedpairs with independentlyreviewed mathematicalreduction.
+100ms7example has1.356mforecastseparation and>=32.9% conditionalfailurelowerbound
+for ANY10cm pointforecaster under equalprior onthatpair; worstfoundpair>=49.1%.
+See bearing-pair-risk-study.md for precise conditional/nonpopulation caveats.
+No uniformshort-windowcure via numericaltuning. Next finiteoperationalmilestone:
+evaluate localforecastuncertainty and disjoint calibration/abstention on longer
+windows; report acceptedcoverage versus10cmrisk, not selectiveaccuracy asoverall
+success. No newmeasurements or unannouncedlaunchpriors. Activegoalnotcomplete.
