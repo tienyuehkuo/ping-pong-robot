@@ -69,7 +69,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              initial_position_cov=None, jacobian="finite_difference", trace=None,
              min_range_m=None, range_sigma_m=None, initial_state=None,
              initialization="gravity", cache_trajectory=False,
-             spin_sigma_rad_s=None) -> BearingAeroEstimate:
+             spin_sigma_rad_s=None, integration="rk4") -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -79,6 +79,11 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     cache_trajectory=True shares a sensitivity rollout across residual/Jacobian
     calls at exactly the same state. Rejected trial points also pay sensitivity
     cost, so runtime benefit must be measured, not assumed.
+
+    integration="adaptive" optionally uses a continuous RK45 dense-output ODE
+    and variational Jacobian, not the discrete RK4 derivative. dt controls the
+    original backend and returned forecast; adaptive fit tolerances are fixed
+    at rtol=1e-8, atol=1e-10. This numerical experiment is not the default.
 
     Uses geometric least squares then robust angular refinement, with broad
     finite state bounds. Each stage is bounded by max_nfev evaluations. Local
@@ -99,6 +104,15 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if integration not in ("rk4", "adaptive"):
+        raise ValueError("integration must be rk4 or adaptive")
+    sensitivity_prediction = predict_position_sensitivities
+    if integration == "adaptive":
+        if type(aerodynamics) is not Aerodynamics:
+            raise TypeError("adaptive integration requires built-in Aerodynamics")
+        from .adaptive_flight import position_prediction, position_sensitivities
+        def sensitivity_prediction(initial, times, *, aerodynamics, dt):
+            return position_sensitivities(initial, times, aerodynamics=aerodynamics)
     if spin_sigma_rad_s is not None and (not math.isfinite(spin_sigma_rad_s) or spin_sigma_rad_s <= 0):
         raise ValueError("spin_sigma_rad_s must be positive and finite")
     if not isinstance(cache_trajectory, bool):
@@ -193,7 +207,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         def drag_objective(pv):
             if "x" not in cached or not np.array_equal(pv, cached["x"]):
                 state = BallState(pv[:3], pv[3:], np.zeros(3), epoch)
-                positions, tangent = predict_position_sensitivities(
+                positions, tangent = sensitivity_prediction(
                     state, times, aerodynamics=aerodynamics, dt=dt)
                 counts["sensitivity_rollouts"] += 1
                 r = ((positions/np.maximum(np.linalg.norm(positions, axis=1), 1e-12)[:,None]-u)/angular_sigma_rad).ravel()
@@ -236,13 +250,17 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     def joint_prediction(x):
         if not cache_trajectory or "x" not in trajectory_cache or not np.array_equal(x, trajectory_cache["x"]):
             counts["sensitivity_rollouts"] += 1
-            p, dp = predict_position_sensitivities(
+            p, dp = sensitivity_prediction(
                 BallState(x[:3], x[3:6], x[6:9], epoch), times,
                 aerodynamics=aerodynamics, dt=dt)
             trajectory_cache.update(x=x.copy(), positions=p, tangent=dp)
         return trajectory_cache["positions"], trajectory_cache["tangent"]
 
     def predicted(x):
+        if integration == "adaptive" and not cache_trajectory:
+            counts["flight_rollouts"] += 1
+            return position_prediction(BallState(x[:3],x[3:6],x[6:9],epoch),
+                                       times,aerodynamics=aerodynamics)
         if cache_trajectory:
             return joint_prediction(x)[0]
         counts["flight_rollouts"] += 1

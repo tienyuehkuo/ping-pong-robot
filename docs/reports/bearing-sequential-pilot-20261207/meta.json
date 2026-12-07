@@ -1,0 +1,24 @@
+{
+  "seed": 20261211,
+  "cases": 50,
+  "sigma_rad": 0.001,
+  "sample_rate_hz": 120,
+  "prior_sigma_rad_s": 100,
+  "checkpoints": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5
+  ],
+  "variants": {
+    "cold100": 100,
+    "warm5": 5,
+    "warm15": 15
+  },
+  "protocol": "Pilot only. No ground-truth seed. Same observation prefix at each checkpoint. Warm starts use only previous fit at same first-observation epoch. Budgets per optimization stage, not deadlines. Prediction is 200ms beyond current observation. Desktop CPU timing.",
+  "source_sha256": {
+    "bearing_sequential.py": "e5671f1d7a82d2a9836c9d7e92656eb61b7acd8a8b732475f925855bd82a4191",
+    "bearing_aero.py": "3117c63263cfd99bc9f0f06c48e76f3334b12903945c62c11ec7009976ff92c2"
+  }
+}

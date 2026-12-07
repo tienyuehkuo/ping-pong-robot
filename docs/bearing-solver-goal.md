@@ -18,6 +18,10 @@ See bearing-regularization-study.md: prior100 improves independent noisy 500 ms 
 2. Investigate sample-rate/window tradeoffs and budgeted, sequential warm-started updates; do not initialize with ground truth.
 3. Investigate faster kernels only after profiling. Preserve baseline and independent holdouts; freeze choices before final validation.
 
+## Latest progress (10:33 UTC)
+
+Constructive ambiguity study complete (150 condition/case pairs), documented in bearing-ambiguity-study.md. Simple warm5/warm15 sequential pilot complete (750 fits), rejected: faster but much worse tail errors. See bearing-sequential-study.md. Warm-start initialization overhead removed and covered by tests. Next: adaptive dense-output flight integration with continuous sensitivities, separately validated before any paired solver experiment. Default remains original RK4.
+
 ## Continuation
 
 Resume this goal from the same worktree. Check native goal state and running processes before starting duplicate work. Reconcile completed experiment artifacts and tests. If running under the saved continuation automation, use next_check to rearm that same job while the goal remains active. End autonomous pursuit only on success, evidenced dead end, cancellation, or an external blocker. Explain results plainly to Joseph.
