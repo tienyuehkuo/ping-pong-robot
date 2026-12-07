@@ -85,7 +85,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              initialization="gravity", cache_trajectory=False,
              spin_sigma_rad_s=None, integration="rk4",
              integration_rtol=1e-8, integration_atol=1e-10,
-             robust_refinement=True) -> BearingAeroEstimate:
+             robust_refinement=True, first_stage_scale="physical") -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -103,6 +103,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     initialization="gravity_linear" skips gravity-only nonlinear refinement;
     it supplies a linear ray/gravity seed before the same aerodynamic objective.
 
+    first_stage_scale="jac" optionally rescales the initial trust region using
+    Jacobian column norms instead of fixed SI scales; objective/bounds unchanged.
     robust_refinement=False skips the robust stage, retaining Gaussian least
     squares and any specified quadratic priors. It assumes outlier-free bearings.
     Uses geometric least squares then robust angular refinement, with broad
@@ -124,6 +126,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if first_stage_scale not in ("physical", "jac"):
+        raise ValueError("first_stage_scale must be physical or jac")
     if not isinstance(robust_refinement, bool):
         raise TypeError("robust_refinement must be bool")
     if integration not in ("rk4", "adaptive"):
@@ -350,7 +354,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     # First solve the smooth geometric objective. Starting a robust loss at
     # tiny sensor sigma flattens large initialization errors and stalls depth/spin.
     fit = least_squares(residual, x0, jac=jac, bounds=(lower, upper), loss="linear",
-                        x_scale=np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.]),
+                        x_scale="jac" if first_stage_scale == "jac" else np.array([5., 5., 5., 10., 10., 10., 100., 100., 100.]),
                         max_nfev=int(max_nfev), **callbacks)
     record_iterate(fit.x, fit.cost, event="stage_end")
     solver_nfev, solver_njev = fit.nfev, fit.njev

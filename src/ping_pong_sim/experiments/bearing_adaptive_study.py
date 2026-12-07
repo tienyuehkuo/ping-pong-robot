@@ -37,6 +37,7 @@ def select_speed(summary,variants):
 
 
 def run(output,cases=30,profile="baseline",selection_path=None):
+    conditions = CONDITIONS + [(.1,13,0.)] if profile == "conditioning" else CONDITIONS
     variants={"rk4":dict(integration="rk4"),"adaptive":dict(integration="adaptive")}
     if profile=="speed":
         variants.update(adaptive_shared=dict(integration="adaptive",cache_trajectory=True),
@@ -46,6 +47,10 @@ def run(output,cases=30,profile="baseline",selection_path=None):
         selected = dict(integration="adaptive", cache_trajectory=True, integration_rtol=1e-5, integration_atol=1e-7)
         variants = {"rk4": dict(integration="rk4"), "adaptive_loose_shared": selected,
                     "gaussian_only": dict(selected, robust_refinement=False)}
+    if profile == "conditioning":
+        selected = dict(integration="adaptive", cache_trajectory=True, integration_rtol=1e-5, integration_atol=1e-7)
+        variants = {"rk4": dict(integration="rk4"), "adaptive_loose_shared": selected,
+                    "jac_scaled": dict(selected, first_stage_scale="jac")}
     selection = None
     if profile == "validation":
         if selection_path is None:
@@ -57,7 +62,7 @@ def run(output,cases=30,profile="baseline",selection_path=None):
         variants = {"rk4": dict(integration="rk4"), selection["method"]: selection["options"]}
     output=Path(output);output.mkdir(parents=True,exist_ok=False)
     paths=[Path(__file__)]+[Path(__file__).parents[1]/name for name in ["bearing_aero.py","adaptive_flight.py","flight_sensitivities.py","forward_flight.py"]]
-    meta=dict(seed=20261217 if profile=="likelihood_validation" else (20261216 if profile=="likelihood" else (20261214 if profile=="validation" else (20261213 if profile=="speed" else 20261212))),profile=profile,cases=cases,conditions=CONDITIONS,variants=list(variants),variant_options=variants,
+    meta=dict(seed=20261218 if profile=="conditioning" else 20261217 if profile=="likelihood_validation" else (20261216 if profile=="likelihood" else (20261214 if profile=="validation" else (20261213 if profile=="speed" else 20261212))),profile=profile,cases=cases,conditions=conditions,variants=list(variants),variant_options=variants,
               prior_sigma_rad_s=100,max_nfev_per_stage=100,
               protocol="Numerical-backend pilot only. Paired identical observations and spin prior. Initialization is gravity except explicitly labeled gravity_linear variant. Rotating method order. Forecast errors evaluated with common original RK4 prediction. No truth seeds. Adaptive sensitivity is continuous-ODE, not exact discrete-RK4 derivative. Failure-inclusive success rates; not a device/real-time certificate.",
               source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in paths})
@@ -69,7 +74,7 @@ def run(output,cases=30,profile="baseline",selection_path=None):
     (output/"meta.json").write_text(json.dumps(meta,indent=2));rows=[]
     with (output/"metrics.jsonl").open("w") as stream:
         for case in range(cases):
-            for window,count,noise in CONDITIONS:
+            for window,count,noise in conditions:
                 _,obs,target,_,fingerprint=make_case(meta["seed"],case,window,count,noise)
                 order=meta["variants"];shift=case%len(order);methods=order[shift:]+order[:shift]
                 for method in methods:
@@ -85,9 +90,9 @@ def run(output,cases=30,profile="baseline",selection_path=None):
                         elapsed=(perf_counter()-started)*1000
                         row.update(status="failed",failure=str(exc),future_error_m=None)
                     row["fit_ms"]=elapsed;rows.append(row);stream.write(json.dumps(row)+chr(10));stream.flush()
-            print(json.dumps(dict(completed=len(rows),expected=cases*len(CONDITIONS)*len(variants))),flush=True)
+            print(json.dumps(dict(completed=len(rows),expected=cases*len(conditions)*len(variants))),flush=True)
     summary=[]
-    for w,n,noise in CONDITIONS:
+    for w,n,noise in conditions:
         base={r["case"]:r for r in rows if (r["window_s"],r["count"],r["noise_rad"],r["method"])==(w,n,noise,"rk4")}
         for method in meta["variants"]:
             group=[r for r in rows if (r["window_s"],r["count"],r["noise_rad"],r["method"])==(w,n,noise,method)]
@@ -103,6 +108,6 @@ def run(output,cases=30,profile="baseline",selection_path=None):
 
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--output",required=True);p.add_argument("--cases",type=int,default=30);p.add_argument("--profile",choices=["baseline","speed","validation","likelihood","likelihood_validation"],default="baseline");p.add_argument("--selection");args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--output",required=True);p.add_argument("--cases",type=int,default=30);p.add_argument("--profile",choices=["baseline","speed","validation","likelihood","likelihood_validation","conditioning"],default="baseline");p.add_argument("--selection");args=p.parse_args()
     if args.cases<1:p.error("positive cases required")
     run(args.output,args.cases,args.profile,args.selection)
