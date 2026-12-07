@@ -49,3 +49,18 @@ Generation uses independent per-case random streams so resume/batching does not
 change inputs. Thread environment settings and Python/NumPy/SciPy versions are
 stored. Do not compare absolute timing to the earlier 20-case run as though the
 host/thread configuration or sample distribution were identical.
+
+## Report interpretation
+
+The report stratifies inference by window/noise condition. Paired speedup is
+finite-difference time divided by sensitivity time; values above one favor
+sensitivities. Both all-outcome and jointly returned comparisons are retained
+to expose fast-failure effects. Success uses every requested fit as denominator;
+warning statuses are not failures when their held-out prediction meets 10 cm.
+
+Convergence plots show median and p10-p90 current-iterate errors over the
+predetermined traced cohort, including invalid-range states. Finished traces
+hold their terminal state; before initialization no estimate is available.
+Threshold fractions use all traced requests, are not cumulative best-so-far,
+and never count failed terminal fits as hits. Angular-fit thresholds do not
+imply accurate physical prediction. No held-out truth selects an iterate.
