@@ -1,0 +1,18 @@
+{
+  "cases": 100,
+  "seed": 20261207,
+  "floors_m": [
+    null,
+    0.25,
+    0.5
+  ],
+  "range_sigma_m": 0.001,
+  "jacobian": "sensitivity",
+  "max_nfev": 100,
+  "dt": 0.01,
+  "scope": "Exploratory assumed exclusion distances, not calibrated hardware bounds. No position prior. Truth only for offline scoring.",
+  "source_sha256": {
+    "bearing_range_study.py": "766dbf53379cfd28b75ed887dbed2267d66311af0517185626afe933a7d661c8",
+    "bearing_aero.py": "56827d9848e7af98ced8f22359e5729db64e252cb84676c93084c659bc3fcd2d"
+  }
+}
