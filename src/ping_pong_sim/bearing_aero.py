@@ -19,6 +19,19 @@ from ping_pong_sim.forward_flight import BallState, GRAVITY, predict_states
 from ping_pong_sim.flight_sensitivities import predict_position_sensitivities
 
 
+def _ar1_whiten(values, rho):
+    """Stationary AR1 innovation transform along time; preserves all chord axes.
+
+    This separable chord-noise approximation is not the exact covariance of
+    tangent-projected noise when the viewing direction changes.
+    """
+    if rho == 0:
+        return values
+    out = np.array(values, copy=True)
+    out[1:] = (values[1:] - rho * values[:-1]) / np.sqrt(1 - rho*rho)
+    return out
+
+
 def _bearing_jacobian(positions, position_jacobian, sigma):
     """Derivative of normalized chord residuals, including the range guard."""
     norms = np.linalg.norm(positions, axis=1)
@@ -85,7 +98,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
              initialization="gravity", cache_trajectory=False,
              spin_sigma_rad_s=None, integration="rk4",
              integration_rtol=1e-8, integration_atol=1e-10,
-             robust_refinement=True, first_stage_scale="physical") -> BearingAeroEstimate:
+             robust_refinement=True, first_stage_scale="physical",
+             bearing_ar1_rho=0.) -> BearingAeroEstimate:
     """Fit initial position, velocity and spin to Nx3 (theta, phi, timestamp).
 
     jacobian="sensitivity" propagates discrete RK4 state sensitivities and
@@ -103,6 +117,11 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     initialization="gravity_linear" skips gravity-only nonlinear refinement;
     it supplies a linear ray/gravity seed before the same aerodynamic objective.
 
+    bearing_ar1_rho optionally applies stationary AR1 innovations to the full
+    sign-sensitive chord residual and Jacobian, without weighting priors. Zero
+    exactly preserves the original objective. Nonzero is an approximate
+    separable noise model, not exact moving-tangent covariance or inferred
+    camera calibration. Index-based correlation assumes appropriate sampling.
     first_stage_scale="jac" optionally rescales the initial trust region using
     Jacobian column norms instead of fixed SI scales; objective/bounds unchanged.
     robust_refinement=False skips the robust stage, retaining Gaussian least
@@ -126,6 +145,8 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     or neither. Covariance must be symmetric positive definite; this is a soft
     constraint, not fixed truth. Diagnostics include the prior information.
     """
+    if not math.isfinite(bearing_ar1_rho) or not 0 <= bearing_ar1_rho < .99:
+        raise ValueError("bearing_ar1_rho must be finite in [0,.99)")
     if first_stage_scale not in ("physical", "jac"):
         raise ValueError("first_stage_scale must be physical or jac")
     if not isinstance(robust_refinement, bool):
@@ -244,7 +265,9 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
                     state, times, aerodynamics=aerodynamics, dt=dt)
                 counts["sensitivity_rollouts"] += 1
                 r = ((positions/np.maximum(np.linalg.norm(positions, axis=1), 1e-12)[:,None]-u)/angular_sigma_rad).ravel()
+                r = _ar1_whiten(r.reshape(len(obs),3), bearing_ar1_rho).ravel()
                 j = _bearing_jacobian(positions, tangent, angular_sigma_rad)[:, :6]
+                j = _ar1_whiten(j.reshape(len(obs),3,6), bearing_ar1_rho).reshape(-1,6)
                 if prior is not None:
                     r = np.r_[r, np.linalg.solve(chol, pv[:3]-prior)]
                     j = np.vstack((j, np.column_stack((np.linalg.solve(chol,np.eye(3)),np.zeros((3,3))))))
@@ -307,7 +330,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         norm = np.maximum(np.linalg.norm(p, axis=1), 1e-12)
         q = p / norm[:, None]
         # Chord residual is sign-sensitive and locally equivalent to angular residual.
-        bearing = ((q-u) / angular_sigma_rad).ravel()
+        bearing = _ar1_whiten((q-u) / angular_sigma_rad, bearing_ar1_rho).ravel()
         parts = [bearing]
         if prior is not None:
             parts.append(np.linalg.solve(chol, x[:3] - prior))
@@ -325,6 +348,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     def explicit_jacobian(x):
         p, dp = joint_prediction(x)
         J = _bearing_jacobian(p, dp, angular_sigma_rad)
+        J = _ar1_whiten(J.reshape(len(obs),3,9), bearing_ar1_rho).reshape(-1,9)
         parts = [J]
         if prior_jac is not None:
             parts.append(prior_jac)
@@ -385,7 +409,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     else:
         def geometric_residual(x):
             p = predicted(x); q = p / np.maximum(np.linalg.norm(p, axis=1), 1e-12)[:, None]
-            b = ((q-u) / angular_sigma_rad).ravel()
+            b = _ar1_whiten((q-u) / angular_sigma_rad, bearing_ar1_rho).ravel()
             return np.r_[b, np.linalg.solve(chol, x[:3]-prior)] if prior is not None else b
         J = np.column_stack([(geometric_residual(fit.x + np.eye(9)[i]*steps[i]) -
                               geometric_residual(fit.x - np.eye(9)[i]*steps[i])) /
