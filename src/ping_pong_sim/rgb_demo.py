@@ -12,7 +12,8 @@ import numpy as np
 from PIL import Image
 from .camera_bearing import frame_to_bearing, solver_stream
 from .multiview_bearing import estimate
-from .experiments.rgb_bearing_audit import MODES, degrade, render_case, summary
+from .experiments.rgb_bearing_audit import MODES, degrade, summary
+from .rgb_table_scene import render_case, overview_frames
 
 
 def png(image):
@@ -67,7 +68,7 @@ def make_batch(seed=20261207, case=0, mode='clean'):
                      detection_wall_ms=wall_ms, detection_cpu_ms=cpu_ms,
                      retained=[len(s) for s in streams], fit_wall_ms=None, fit_cpu_ms=None,
                      solver_status='waiting_for_detections', error=None, forecast=None,
-                     forecast_error_m=None, paths=[[], []], centers=[None, None])
+                     forecast_error_m=None, paths=[[], []], centers=[None, None], solved_path_world=[])
         for i in range(2):
             if records[i]:
                 event['centers'][i] = records[i][-1].detection.center
@@ -85,7 +86,8 @@ def make_batch(seed=20261207, case=0, mode='clean'):
                 event['forecast'] = forecast.tolist()
                 if mode not in ('blank', 'distractor_only'):
                     event['forecast_error_m'] = float(np.linalg.norm(forecast-future_truth))
-                path = fit.predict(np.linspace(max(fit.epoch, 1+t), 1.45, 25))
+                path = fit.predict(np.linspace(fit.epoch, 1.45, 61))
+                event['solved_path_world'] = path.tolist()
                 event['paths'] = [project(path, c) for c in cameras]
             except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
                 event.update(fit_cpu_ms=(process_time()-cpu)*1000,
@@ -93,12 +95,20 @@ def make_batch(seed=20261207, case=0, mode='clean'):
                              solver_status='fit_failed', error=str(exc))
             fit_times.append(event['fit_wall_ms'])
         events.append(event)
+    views, truth_path = overview_frames(seed, case, events)
+    for i, image in enumerate(views):
+        assets[(2, i, False)] = png(image)
     calibrations = [dict(width=c.width, height=c.height, fx=c.fx, fy=c.fy,
                         cx=c.cx, cy=c.cy, distortion=c.distortion,
                         position=c.observer.position.tolist(), rotation_to_world=c.observer.rotation_to_world.tolist(),
                         clock_offset_s=c.observer.clock_offset_s) for c in cameras]
     result = dict(settings=dict(seed=seed, case=case, mode=mode), events=events,
                   calibration=calibrations, modes=list(MODES),
+                  scene=dict(table_length_m=2.74, table_width_m=1.525, table_surface_z_m=0.,
+                             floor_z_m=-.76, net_height_m=.1525, camera_side='+X',
+                             direction='incoming' if case % 2 == 0 else 'outgoing',
+                             overview_truth_path=truth_path,
+                             note='Incoming and outgoing are separate free flights, not a racket strike. Yellow full actual path is diagnostic, never solver input. Cyan is the current RGB-derived fit; unstable early fits may be off-screen.'),
                   capture=dict(fps_per_camera=30, phase_s=.007, jitter_s=.0005,
                                drop_probability=.1, window_s=.3, forecast_s=.45),
                   summary=dict(frames=len(events), detection_wall_ms=summary(detection_times),

@@ -50,7 +50,7 @@ def test_http_routes_and_revision(monkeypatch):
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER') != '1', reason='native rendering opt-in')
 def test_native_per_arrival_pipeline_and_no_ball(monkeypatch):
-    from ping_pong_sim.experiments.rgb_bearing_audit import render_case
+    from ping_pong_sim.rgb_table_scene import render_case
     captured = render_case(20261207, 0)
     monkeypatch.setattr(demo, 'render_case', lambda *args: captured)
     original = demo.estimate
@@ -68,7 +68,12 @@ def test_native_per_arrival_pipeline_and_no_ball(monkeypatch):
     final = batch['events'][-1]
     assert final['forecast_error_m'] < .1
     assert final['solver_status'] in ('ok', 'weak_spin', 'ill_conditioned')
-    assert len(assets) == 2*len(batch['events'])
+    assert len(assets) == 3*len(batch['events'])
+    assert batch['scene']['direction'] == 'incoming'
+    assert batch['scene']['camera_side'] == '+X'
+    assert all(c['position'][0] > 1.37 for c in batch['calibration'])
+    assert assets[(2, 0, False)] != assets[(2, len(batch['events'])-1, False)]
+    assert len(final['solved_path_world']) == 61
     assert all(v[0] == 137 and v[1:4] == b'PNG' for v in assets.values())
     assert assets[(0, 0, False)] != assets[(0, 0, True)]
     json.dumps(batch, allow_nan=False)

@@ -24,6 +24,30 @@ docker build -f Dockerfile.rgb -t ping-pong-rgb .
 docker run --rm --init -p 127.0.0.1:8774:8080 ping-pong-rgb
 ```
 
+## Table scene and flight direction
+
+The revised viewer uses a regulation-size native MuJoCo table (2.74 × 1.525 m),
+white boundary/center lines, legs, floor, and a 15.25 cm net. Table surface is Z=0,
+floor Z=-0.76 m. Both calibrated sensors are on the **+X end** at
+(2.25, -0.6, 0.85) and (2.25, +0.6, 0.85) m, aimed over the table.
+The overview shows their dark camera bodies and the full table.
+
+Choose **Incoming toward cameras** or **Outgoing away from cameras**. Even launch
+IDs are incoming, odd IDs outgoing; Next launch advances by two. These are
+separate free-flight launches, not an incoming-to-outgoing racket strike. Actual
+MuJoCo stepping uses gravity, drag, Magnus force and spin decay in the table/net
+scene; any contact in this flight window fails generation instead of fitting
+across a bounce with a collision-free solver. No bounce/racket realism is claimed.
+
+The native 3D overview animates the independently simulated ball. The **yellow**
+full path is diagnostic actual-flight data (including future positions), never
+solver input. The **cyan** full path is the current fit from RGB-derived bearings;
+it remains visible while paused. Extreme early estimates outside the 5 m overview
+bounds are clipped for display, not corrected. Both camera panels retain their
+actual captured RGB images, with detection/path overlays added only afterward.
+The mask and empty/distractor stress modes affect sensor input, not the diagnostic
+world overview; a visible overview ball is NOT evidence of a sensor detection.
+
 ## What you can test
 
 - Both actual native MuJoCo RGB camera views, captured asynchronously at 30 Hz
@@ -55,8 +79,8 @@ not isolate stages from other process threads. No hard real-time deadline,
 queue behavior, dropped-late-image policy or target-hardware speed is certified.
 The next-arrival gap is shown for comparison, not proof of successful scheduling.
 
-This simple synthetic free-flight scene is not real footage, a table/racket/arm
-rally or a physical camera model. Known calibration and clock offsets are required;
+This native table free-flight scene is not real footage, an arm/racket rally
+or an experimentally validated physical camera model. Known calibration and clock offsets are required;
 white balls, real lighting/backgrounds, motion exposure and reliable clutter
 rejection remain unvalidated. The accepted numerical solver is unchanged.
 
@@ -71,7 +95,9 @@ Verified locally: 48 tests passed from source and the same 48 passed against an
 installed wheel outside the checkout, with native rendering enabled. Chromium
 verified distinct animated camera frames, pause/scrub/replay/speed, mask/overlay
 toggles, next launch, regeneration, ambiguous/missing/lone-clutter modes and JSON
-download, with no page errors. Evidence is retained locally in reports/rgb-demo/.
+download, with no page errors. The revised native-table scene also passed the
+same 48 source and 48 installed-wheel tests; Chromium verified animated 3D
+overview frames, both incoming/outgoing choices and same-side camera calibration. Evidence is retained locally in reports/rgb-demo/.
 
 **Docker build/run itself is unverified on the development host because Docker is
 not installed.** macOS, Windows, ARM and your computer's performance are likewise
