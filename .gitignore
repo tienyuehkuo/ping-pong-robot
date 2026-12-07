@@ -10,3 +10,6 @@ dist/
 /reports/
 
 node_modules/
+
+# Local test scratch artifacts; never publish as source
+/.openclaw/tmp/
