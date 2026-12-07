@@ -1,0 +1,25 @@
+# Forecast uncertainty and abstention diagnostic
+
+Frozen estimator: selected adaptive/shared1e-5/1e-7, gravityinitializer, robust
+refinement, prior100,100evaluations/stage. No extra measurements or inferredtruth
+seed. Build correlated9state linearized information from bearingJacobians plus
+quadraticspinprior, propagate to200msfuture via fullforwardstate sensitivities.
+RMSforecastscale is a heuristic localposterior scale, NOT observability or a
+valid nonlinear confidenceinterval by itself. Degenerateinformation abstains.
+
+Freeze seeds20261221calibration and20261222independentvalidation,100launches
+per split; windows300ms37,500ms16,500ms61;1mradnoise,600totalfits.
+Finish all calibration and save quantiles before validation. Offlinecalibration
+score=pointfutureerror/localforecastscale; percondition95% splitconformal
+quantile rankceil((n+1)*.95). No retuning on these splits. No guaranteeunder
+physics/noise/distribution shift. Marginalexchangeabilitycoverage is not
+conditionalcoverage after accepting only radius<=10cm.
+
+Testset output: totalpoint successes includingfailuredenominator, numberaccepted,
+acceptedpoint successes withbinomialinterval, abstentions, predictionset
+coverage, radiusdistribution, fit+uncertainty+pointforecast fullCPUlatencypercentiles. Failed
+fits or undefinedscales returnfull-space sets and NEVERacceptedpointforecasts;
+scorezero forfullspacefallbackpreserves setcoverageinterpretation but must
+not inflate claimedpoint-success. Returncoverageisnotrobotshotcoverage.
+Originalpointestimator unchanged. This onlytests reliabilityselection, not
+fullgoalcompletion or a user-agreed latency/accuracythreshold.
