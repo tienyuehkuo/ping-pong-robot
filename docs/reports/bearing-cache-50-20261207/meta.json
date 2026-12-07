@@ -1,0 +1,21 @@
+{
+  "cases": 50,
+  "seed": 20261207,
+  "variants": [
+    "baseline",
+    "cached"
+  ],
+  "diagnostic": "Perturbed truth is used ONLY for diagnostic initialization, never the staged variant. No truth selects final fits.",
+  "perturbation_std": {
+    "position_m": 0.01,
+    "velocity_m_s": 0.1,
+    "spin_rad_s": 5.0
+  },
+  "max_nfev": 100,
+  "drag_seed_max_nfev": 30,
+  "dt": 0.01,
+  "source_sha256": {
+    "bearing_initialization_study.py": "fbf5e930d92742fd1fb381016e19a8ec13106662a4ff43b354eff39d63efc7b8",
+    "bearing_aero.py": "07606e5f6ad6ca2d66647497d6834c4dedfac0e050e4d9a59c0a1d40d851e3e5"
+  }
+}

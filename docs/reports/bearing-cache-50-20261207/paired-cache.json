@@ -1,0 +1,38 @@
+[
+  {
+    "window_s": 0.1,
+    "noise_rad": 0.0,
+    "median_paired_speedup": 1.0023725900799993,
+    "bootstrap95": [
+      0.9658793315657674,
+      1.0485508545701028
+    ]
+  },
+  {
+    "window_s": 0.1,
+    "noise_rad": 0.001,
+    "median_paired_speedup": 1.00695736840999,
+    "bootstrap95": [
+      0.9600107021130048,
+      1.026343364298878
+    ]
+  },
+  {
+    "window_s": 0.5,
+    "noise_rad": 0.0,
+    "median_paired_speedup": 1.0343099029317615,
+    "bootstrap95": [
+      1.001000409655799,
+      1.062447998134381
+    ]
+  },
+  {
+    "window_s": 0.5,
+    "noise_rad": 0.001,
+    "median_paired_speedup": 0.920296046847694,
+    "bootstrap95": [
+      0.8693476666828427,
+      1.0179937321433665
+    ]
+  }
+]
