@@ -67,9 +67,9 @@ curated reports and small reproducibility fixtures in Git. Preserve raw runs
 locally or in release artifacts; do not delete them during cleanup. Document new
 entrypoints in docs and keep the Docker demo runnable from an installed wheel.
 
-### Organization after the 2026-12-08 cleanup
+### Canonical-only organization (Joseph, 2026-12-08)
 
-- Add browser/server/render integration under `ping_pong_sim.demos`, not beside core algorithm modules. Keep intra-demo imports canonical. Legacy flat demo modules are compatibility aliases, not duplicate implementations; preserve import identity when maintaining them.
-- Maintain Docker recipes under `docker/` and Compose definitions under `docker/compose/`. Preserve root compatibility entrypoints and repository-root build context. Root Compose includes require v2.20+.
-- Keep `README.md` short with one recommended demo. Put detailed guides in `docs/demos/`, catalog all viewers there, and link research evidence from `docs/research-index.md`. Former root demo READMEs are redirects, not parallel guides.
-- Before publishing structural changes, test installed-wheel imports and old/canonical CLI paths, validate Compose configuration, and run native/browser regression. Do not claim Docker execution from configuration validation alone.
+- Browser/server/render integration lives only under `ping_pong_sim.demos`. Use canonical imports and CLI paths; do not add flat forwarding modules, sys.modules aliases or compatibility copies. Core modules remain at their existing non-demo paths.
+- Docker recipes live only under `docker/`; Compose definitions live only under `docker/compose/`. Launch those paths directly and keep repository-root build context. Do not add root symlinks or include wrappers.
+- `README.md` is the only root README. Detailed guides belong in `docs/demos/`, with one catalog and a research index. Update links instead of leaving redirect READMEs.
+- Update all code, test, console, Docker and documentation references together when moving files. Verify installed-wheel imports and canonical CLI entrypoints, Compose configurations and native/browser regression. Configuration validation is not Docker build/run proof.

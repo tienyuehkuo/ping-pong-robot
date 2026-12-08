@@ -8,8 +8,8 @@ import socket
 import struct
 from types import SimpleNamespace
 import pytest
-from ping_pong_sim.rgb_demo import handler
-from ping_pong_sim import closed_loop_demo as closed
+from ping_pong_sim.demos.rgb_demo import handler
+from ping_pong_sim.demos import closed_loop_demo as closed
 from ping_pong_sim.virtual_time import TimingConfig
 
 

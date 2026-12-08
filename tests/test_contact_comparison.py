@@ -8,7 +8,7 @@ from urllib.request import urlopen
 import numpy as np
 import pytest
 
-import ping_pong_sim.contact_comparison as comparison
+import ping_pong_sim.demos.contact_comparison as comparison
 from ping_pong_sim.ball_physics import TIMESTEP, MASS, INERTIA
 
 

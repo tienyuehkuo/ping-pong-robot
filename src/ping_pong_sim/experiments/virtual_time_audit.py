@@ -3,7 +3,7 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
-from ..timing_demo import make_batch
+from ..demos.timing_demo import make_batch
 from ..virtual_time import TimingConfig
 
 

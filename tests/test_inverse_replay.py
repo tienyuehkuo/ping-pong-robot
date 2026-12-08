@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from ping_pong_sim.ball_physics import TIMESTEP
-from ping_pong_sim.demo_server import DemoStreamState
-from ping_pong_sim.inverse_replay import InverseShotReplay, export_replay
+from ping_pong_sim.demos.demo_server import DemoStreamState
+from ping_pong_sim.demos.inverse_replay import InverseShotReplay, export_replay
 from ping_pong_sim.inverse_shot import SearchConfig
 
 CONFIG = SearchConfig(starts=1, max_evaluations=180, wall_time_s=15,
@@ -82,7 +82,7 @@ def test_inverse_http_viewer_frame_and_metrics():
     import threading
     import urllib.request
     from http.server import ThreadingHTTPServer
-    from ping_pong_sim.demo_server import make_handler
+    from ping_pong_sim.demos.demo_server import make_handler
     demo = InverseShotReplay(seed=7, search_config=CONFIG)
     state = DemoStreamState(demo, width=480, height=300, fps=10)
     state.playback_speed = .25
@@ -112,7 +112,7 @@ def test_inverse_http_viewer_frame_and_metrics():
 
 def test_scale_presets_keep_same_six_target_values():
     from dataclasses import replace
-    from ping_pong_sim.inverse_replay import SCALE_PRESETS, GOAL_NAMES
+    from ping_pong_sim.demos.inverse_replay import SCALE_PRESETS, GOAL_NAMES
     goals = []
     scales = []
     for preset in SCALE_PRESETS:
@@ -129,7 +129,7 @@ def test_scale_presets_keep_same_six_target_values():
 
 
 def test_all_objective_actual_metrics_and_vector_arrows():
-    from ping_pong_sim.inverse_replay import GOAL_NAMES
+    from ping_pong_sim.demos.inverse_replay import GOAL_NAMES
     from ping_pong_sim.inverse_shot import score_state
     demo = InverseShotReplay(seed=7, search_config=CONFIG)
     assert demo.result.candidate is not None
@@ -154,7 +154,7 @@ def test_all_objective_actual_metrics_and_vector_arrows():
 
 @pytest.mark.skipif(os.environ.get('TEST_RENDER') != '1', reason='Opt-in all-objective worker clip')
 def test_all_objective_precomputed_clip_has_world_metrics():
-    from ping_pong_sim.inverse_replay import render_clip
+    from ping_pong_sim.demos.inverse_replay import render_clip
     clip = render_clip(seed=7, preset='velocity_first', width=320, height=240, fps=10)
     assert len(clip['frames']) == len(clip['statuses']) > 20
     assert all(jpeg.startswith(bytes([255, 216])) for jpeg in clip['frames'])
@@ -169,7 +169,7 @@ def test_all_objective_precomputed_clip_has_world_metrics():
 
 @pytest.mark.parametrize('fps', [0, -1, 1.5, True])
 def test_worker_clip_rejects_invalid_fps_before_solving(fps):
-    from ping_pong_sim.inverse_replay import render_clip
+    from ping_pong_sim.demos.inverse_replay import render_clip
     with pytest.raises(ValueError, match='positive integer'):
         render_clip(fps=fps)
 

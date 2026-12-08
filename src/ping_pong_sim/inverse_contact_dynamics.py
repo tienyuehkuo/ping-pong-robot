@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from ping_pong_sim.ball_physics import MASS, INERTIA, RADIUS, TIMESTEP, CONTACT_SOLIMP
-from ping_pong_sim.contact_comparison import STIFFNESS, DAMPING
+from ping_pong_sim.demos.contact_comparison import STIFFNESS, DAMPING
 
 CONTACT = np.array([0., 0., 1.2])
 RACKET_RADIUS = .12

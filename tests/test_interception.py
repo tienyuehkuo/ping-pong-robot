@@ -3,7 +3,7 @@ import json
 import os
 import numpy as np
 import pytest
-from ping_pong_sim.interception_demo import make_case, Renderer
+from ping_pong_sim.demos.interception_demo import make_case, Renderer
 from ping_pong_sim.interception_dynamics import execute
 from ping_pong_sim.forward_flight import BallState, predict_states
 from ping_pong_sim.surface_contact import SurfaceContact
@@ -91,7 +91,7 @@ def test_environment_contacts_are_actually_stepped(initial,obstacle):
 
 
 def test_no_flight_solution_is_explicit_and_does_not_fake_a_hit(monkeypatch):
-    import ping_pong_sim.interception_demo as module
+    import ping_pong_sim.demos.interception_demo as module
     from ping_pong_sim.inverse_shot import SearchResult
     def no_solution(*args,**kwargs):
         return SearchResult('no_valid_candidate',None,'evaluation_budget',1,0.,0,0,'test no solution')

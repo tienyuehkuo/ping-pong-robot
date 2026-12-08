@@ -48,4 +48,4 @@ python -m ping_pong_sim.experiments.virtual_time_audit --output reports/virtual-
 
 Full compact summary: [JSON](virtual-time-20261208.json). Raw frames and full
 traces are generated locally under ignored `reports/`, not committed. See
-[demo instructions](../../README.timing.md) for all timing assumptions and limits.
+[demo instructions](../demos/timing.md) for all timing assumptions and limits.

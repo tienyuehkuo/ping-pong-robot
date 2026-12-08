@@ -9,8 +9,8 @@ MuJoCo is a comparison simulator, **not experimental physical ground truth**.
 
 Use the updated PR #11 checkout until it is merged. From the repository root:
 
-    docker build -t ping-pong-demo .
-    docker run --rm -p 127.0.0.1:8080:8080 --entrypoint python ping-pong-demo -m ping_pong_sim.contact_comparison --host 0.0.0.0 --port 8080
+    docker build -f docker/Dockerfile -t ping-pong-demo .
+    docker run --rm -p 127.0.0.1:8080:8080 --entrypoint python ping-pong-demo -m ping_pong_sim.demos.contact_comparison --host 0.0.0.0 --port 8080
 
 Open **http://localhost:8080**. This starts the interactive viewer, not the GIF
 exporter. Override the Docker ENTRYPOINT as shown; the existing default still
@@ -19,7 +19,7 @@ rendering worker. Docker itself has not been run on the development host.
 
 Local installed-environment alternative, after selecting a working renderer:
 
-    PYTHONPATH=src .venv/bin/python -m ping_pong_sim.contact_comparison --port 8080
+    PYTHONPATH=src .venv/bin/python -m ping_pong_sim.demos.contact_comparison --port 8080
 
 No external JS/CDN or browser WebGL is needed. A spawned server worker uses
 MuJoCo's OpenGL renderer; Docker already supplies CPU OSMesa. Local headless

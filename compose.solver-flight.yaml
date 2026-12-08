@@ -1,3 +1,0 @@
-# Compatibility entrypoint; maintained configuration lives under docker/compose/.
-include:
-  - path: docker/compose/compose.solver-flight.yaml

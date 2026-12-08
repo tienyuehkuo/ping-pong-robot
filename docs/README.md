@@ -4,8 +4,8 @@
 
 - [Recommended physical-return demo](demos/closed-loop.md)
 - [Demo catalog](demos/README.md): choose a viewer by purpose, not by newest filename.
-- [Repository architecture and compatibility policy](repository-layout.md)
-- [Cleanup verification and compatibility limits](cleanup-validation.md)
+- [Repository architecture and canonical paths](repository-layout.md)
+- [Cleanup verification and migration notes](cleanup-validation.md)
 - [Requirements](requirements.md) and [engineering plan](engineering-plan.md): goals, not completion claims.
 
 ## Pipeline

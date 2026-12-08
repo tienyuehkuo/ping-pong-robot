@@ -6,12 +6,12 @@ outgoing observations, use [the closed-loop demo](closed-loop.md), port8776.**
 From the repository root with Docker running:
 
 ```sh
-docker compose -f compose.timing.yaml up --build
+docker compose -f docker/compose/compose.timing.yaml up --build
 ```
 
 Open **http://localhost:8775**. Stop with Ctrl+C, then
 ```sh
-docker compose -f compose.timing.yaml down
+docker compose -f docker/compose/compose.timing.yaml down
 ```
 
 The service is localhost-only, uses CPU OSMesa and a non-root user, and needs no
@@ -104,7 +104,7 @@ Native launch (project installed; OSMesa available):
 
 ```sh
 MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 \
-python -m ping_pong_sim.timing_demo --port 8775
+python -m ping_pong_sim.demos.timing_demo --port 8775
 ```
 
 ## Development verification (2026-12-08)

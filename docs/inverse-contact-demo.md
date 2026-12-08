@@ -3,16 +3,16 @@
 Install dependencies, then run:
 
 ```bash
-python -m ping_pong_sim.inverse_contact_demo --host 0.0.0.0 --port 8765
+python -m ping_pong_sim.demos.inverse_contact_demo --host 0.0.0.0 --port 8765
 ```
 
 Open http://localhost:8765. The default CLI binding without --host is loopback.
 The existing Dockerfile selects CPU-only OSMesa, so its entrypoint must be overridden:
 
 ```bash
-docker build -t ping-pong-robot .
+docker build -f docker/Dockerfile -t ping-pong-robot .
 docker run --rm -p 127.0.0.1:8765:8765 --entrypoint python ping-pong-robot \
-  -m ping_pong_sim.inverse_contact_demo --host 0.0.0.0 --port 8765
+  -m ping_pong_sim.demos.inverse_contact_demo --host 0.0.0.0 --port 8765
 ```
 
 Docker execution must be checked on a host with an accessible Docker daemon; do

@@ -76,7 +76,7 @@ def summary(rows):
 
 def main():
     ROOT.mkdir(parents=True,exist_ok=True)
-    world=['src/ping_pong_sim/ball_physics.py','src/ping_pong_sim/inverse_contact_dynamics.py','src/ping_pong_sim/contact_comparison.py']
+    world=['src/ping_pong_sim/ball_physics.py','src/ping_pong_sim/inverse_contact_dynamics.py','src/ping_pong_sim/demos/contact_comparison.py']
     hashes={p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in world}
     targets=dict(placement_budget_m=.1,flight_horizon_s=.5,velocity_median_target=.2,velocity_p95_target=.4,warning='Approximate linearized displacement budget, not landing guarantee',common_domain='3-12m/s,0-60rev/s,0-60deg; synthetic coverage, not measured match distribution',calibration_count=36,validation_count=12,test_count=1000)
     (ROOT/'preregistered-targets.json').write_text(json.dumps(targets,indent=2))

@@ -5,7 +5,7 @@ from importlib.resources import files
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
-from ..interception_demo import make_case, Renderer
+from ..demos.interception_demo import make_case, Renderer
 from ..calibrated_contact import CalibratedContactLaw
 from .convergence_backprop import font
 

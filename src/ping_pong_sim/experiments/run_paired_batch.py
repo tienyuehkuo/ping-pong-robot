@@ -11,8 +11,8 @@ import time
 import traceback
 import numpy as np
 from ping_pong_sim.experiments.run_interception_batch import scenario
-from ping_pong_sim.interception_demo import serial
-from ping_pong_sim.solver_comparison import make_comparison, DEFAULT_SCALES
+from ping_pong_sim.demos.interception_demo import serial
+from ping_pong_sim.demos.solver_comparison import make_comparison, DEFAULT_SCALES
 
 ROOT = Path('reports/paired-solvers-2026-12-01')
 

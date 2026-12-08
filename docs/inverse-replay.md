@@ -14,13 +14,13 @@ position hit is no longer evidence of satisfying the whole request.
 
 With dependencies and CPU OSMesa installed:
 
-    MUJOCO_GL=osmesa python -m ping_pong_sim.inverse_replay --port 8080 --seed 7
+    MUJOCO_GL=osmesa python -m ping_pong_sim.demos.inverse_replay --port 8080 --seed 7
 
 Open http://localhost:8080. With Docker:
 
-    docker build -t ping-pong-demo .
+    docker build -f docker/Dockerfile -t ping-pong-demo .
     docker run --rm -p 127.0.0.1:8080:8080 --entrypoint python ping-pong-demo \
-      -m ping_pong_sim.inverse_replay --host 0.0.0.0 --port 8080 --seed 7
+      -m ping_pong_sim.demos.inverse_replay --host 0.0.0.0 --port 8080 --seed 7
 
 Docker itself remains unverified on this development host (Docker absent).
 
@@ -77,7 +77,7 @@ uncertainties. This all-objective demo intentionally reports best_effort unless
 explicit acceptance tolerances exist; a small combined score is not success.
 The old position/time-only experiment is available explicitly:
 
-    MUJOCO_GL=osmesa python -m ping_pong_sim.inverse_replay --objectives position_time
+    MUJOCO_GL=osmesa python -m ping_pong_sim.demos.inverse_replay --objectives position_time
 
 That legacy mode retains its slower live stepping and 0.25x default playback.
 
@@ -166,7 +166,7 @@ accuracy or final engineering acceptance is claimed.
 
 ## Export the tradeoff demonstration
 
-    MUJOCO_GL=osmesa python -m ping_pong_sim.inverse_replay \
+    MUJOCO_GL=osmesa python -m ping_pong_sim.demos.inverse_replay \
       --export-gif results/scale-comparison.gif --seed 7 \
       --compare-scales position_first velocity_first spin_first
 

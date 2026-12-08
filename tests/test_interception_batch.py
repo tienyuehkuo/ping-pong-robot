@@ -2,7 +2,7 @@
 from pathlib import Path
 from collections import Counter
 import numpy as np
-from ping_pong_sim.interception_demo import make_case
+from ping_pong_sim.demos.interception_demo import make_case
 from ping_pong_sim.experiments import run_interception_batch as batch
 
 def test_factorial_sampling_and_physical_units():

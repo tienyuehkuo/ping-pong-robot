@@ -1,7 +1,7 @@
 import os
 import numpy as np
 import pytest
-from ping_pong_sim import bearing_demo
+from ping_pong_sim.demos import bearing_demo
 
 
 def test_independent_world_and_measurements(monkeypatch):

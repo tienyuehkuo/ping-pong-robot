@@ -11,7 +11,7 @@ from ping_pong_sim.experiments.run_paired_batch import metrics
 from ping_pong_sim.calibrated_contact import CalibratedContactLaw
 from ping_pong_sim.surface_contact import ContactLaw
 from ping_pong_sim.forward_flight import predict_states
-from ping_pong_sim.interception_demo import state_target,serial
+from ping_pong_sim.demos.interception_demo import state_target,serial
 from ping_pong_sim.inverse_shot import PositionGoal,ScalarGoal
 from ping_pong_sim.direct_contact import search_direct_contact,DirectContactConfig
 from ping_pong_sim.interception_dynamics import execute

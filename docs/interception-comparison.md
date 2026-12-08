@@ -3,14 +3,14 @@
 Run from the repository root:
 
 ```sh
-docker compose -f compose.interception-comparison.yaml up --build
+docker compose -f docker/compose/compose.interception-comparison.yaml up --build
 ```
 
 Open http://localhost:8770. Stop any other demo using port 8770 first.
 For a source checkout:
 
 ```sh
-PYTHONPATH=src python -m ping_pong_sim.interception_demo --compare-solvers --port 8770
+PYTHONPATH=src python -m ping_pong_sim.demos.interception_demo --compare-solvers --port 8770
 ```
 
 The familiar incoming-ball demo scene, camera presets, full paths, pause,

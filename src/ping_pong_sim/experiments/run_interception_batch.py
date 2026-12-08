@@ -6,7 +6,7 @@ from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor,as_completed
 import numpy as np
 from ping_pong_sim.forward_flight import BallState,predict_states
-from ping_pong_sim.interception_demo import make_case,serial
+from ping_pong_sim.demos.interception_demo import make_case,serial
 ROOT=Path('reports/interception-batch-2026-12-01')
 
 def scenario(i):

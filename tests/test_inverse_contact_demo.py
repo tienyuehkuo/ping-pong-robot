@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
-from ping_pong_sim.inverse_contact_demo import make_case, _state, _paddle_center
+from ping_pong_sim.demos.inverse_contact_demo import make_case, _state, _paddle_center
 from ping_pong_sim.ball_physics import RADIUS
-from ping_pong_sim.inverse_contact_demo import CONTACT
+from ping_pong_sim.demos.inverse_contact_demo import CONTACT
 
 
 def test_seeded_case_and_both_target_modes():
@@ -71,7 +71,7 @@ def test_native_renderer_full_paths_and_contact(tmp_path):
     import os
     if os.environ.get('TEST_NATIVE_RENDER')!='1':
         pytest.skip('set TEST_NATIVE_RENDER=1 with a supported graphics backend')
-    from ping_pong_sim.inverse_contact_demo import Renderer
+    from ping_pong_sim.demos.inverse_contact_demo import Renderer
     from PIL import Image
     renderer=Renderer()
     try:
@@ -112,7 +112,7 @@ def test_demo_records_contact_and_replays_independent_states():
 
 
 def test_playback_uses_buffered_native_frames_not_sparse_polling():
-    from ping_pong_sim.inverse_contact_demo import HTML
+    from ping_pong_sim.demos.inverse_contact_demo import HTML
     assert 'requestAnimationFrame(animate)' in HTML
     assert 'setInterval' not in HTML
     assert "api('/clip?camera='" in HTML

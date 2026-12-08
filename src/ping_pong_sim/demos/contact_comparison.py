@@ -18,7 +18,7 @@ import time
 import numpy as np
 
 from ping_pong_sim.ball_physics import MASS, INERTIA, RADIUS, TIMESTEP, CONTACT_SOLIMP
-from ping_pong_sim.contact_demo import sample_cases
+from ping_pong_sim.demos.contact_demo import sample_cases
 from ping_pong_sim.surface_contact import ContactLaw, SurfaceContact, predict_contact
 
 STIFFNESS = 1e8
@@ -210,7 +210,7 @@ def _cached_simulation(seed, friction, dt):
 @lru_cache(maxsize=2)
 def render_worker(seed, friction, dt, camera):
     # Spawn worker owns OpenGL context; camera changes reuse identical dynamics.
-    from ping_pong_sim.contact_scene import render_scene_clip
+    from ping_pong_sim.demos.contact_scene import render_scene_clip
     return render_scene_clip(_cached_simulation(seed, friction, dt), camera)
 
 

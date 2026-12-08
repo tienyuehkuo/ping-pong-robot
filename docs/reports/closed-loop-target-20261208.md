@@ -37,7 +37,7 @@ Curated machine-readable evidence: `closed-loop-target-20261208.json`. Host load
 
 ## Container status
 
-The user previously confirmed a Mac Docker image build and server startup. This target revision has **not** been rebuilt/run on that Mac or in Docker on the development host (no Docker runtime). Installed-wheel/native/browser verification is not container execution proof. The Dockerfile retains tests, now including target adapter tests. Run `docker compose -f compose.closed-loop.yaml up --build`, then http://localhost:8776.
+The user previously confirmed a Mac Docker image build and server startup. This target revision has **not** been rebuilt/run on that Mac or in Docker on the development host (no Docker runtime). Installed-wheel/native/browser verification is not container execution proof. The Dockerfile retains tests, now including target adapter tests. Run `docker compose -f docker/compose/compose.closed-loop.yaml up --build`, then http://localhost:8776.
 
 ## Contact-resolution regression
 

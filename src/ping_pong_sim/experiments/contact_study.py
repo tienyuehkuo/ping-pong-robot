@@ -7,7 +7,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import numpy as np
 from ping_pong_sim.inverse_contact_dynamics import build_interaction
 from ping_pong_sim.surface_contact import SurfaceContact, ContactLaw, predict_contact
-from ping_pong_sim.contact_comparison import REFERENCE_E
+from ping_pong_sim.demos.contact_comparison import REFERENCE_E
 from ping_pong_sim.ball_physics import TIMESTEP
 
 ROOT=Path('reports/contact-study-2026-12-01')

@@ -2,7 +2,7 @@ import json
 import os
 import numpy as np
 import pytest
-from ping_pong_sim.solver_comparison import make_comparison,generate_scenario,ComparisonRenderer,DEFAULT_SCALES
+from ping_pong_sim.demos.solver_comparison import make_comparison,generate_scenario,ComparisonRenderer,DEFAULT_SCALES
 from ping_pong_sim.forward_flight import BallState
 from ping_pong_sim.inverse_shot import score_state
 
@@ -33,7 +33,7 @@ def test_reweighting_preserves_original_shot(comparison):
 
 
 def test_all_controller_plans_finish_before_any_world_execution(monkeypatch,comparison):
-    import ping_pong_sim.solver_comparison as module
+    import ping_pong_sim.demos.solver_comparison as module
     sequence=[]
     for name in ('search_shot','search_contact','search_direct_contact'):
         real=getattr(module,name)

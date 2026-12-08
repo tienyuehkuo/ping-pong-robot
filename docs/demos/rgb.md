@@ -3,12 +3,12 @@
 With Docker Desktop (or Docker Engine + Compose) running, from this directory:
 
 ```sh
-docker compose -f compose.rgb.yaml up --build
+docker compose -f docker/compose/compose.rgb.yaml up --build
 ```
 
 Open **http://localhost:8774**. Stop with Ctrl+C, then
 ```sh
-docker compose -f compose.rgb.yaml down
+docker compose -f docker/compose/compose.rgb.yaml down
 ```
 
 No GPU is required: native MuJoCo rendering uses CPU OSMesa. The build installs
@@ -20,7 +20,7 @@ not a public server. The Compose port binds to **127.0.0.1**, not all interfaces
 Alternative without Compose:
 
 ```sh
-docker build -f Dockerfile.rgb -t ping-pong-rgb .
+docker build -f docker/Dockerfile.rgb -t ping-pong-rgb .
 docker run --rm --init -p 127.0.0.1:8774:8080 ping-pong-rgb
 ```
 
@@ -142,9 +142,9 @@ unverified; local native tests are not a claim that those executions passed.
 For a native installed-Python launch with OSMesa available:
 
 ```sh
-MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 python -m ping_pong_sim.rgb_demo --port 8774
+MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 python -m ping_pong_sim.demos.rgb_demo --port 8774
 ```
 
 See docs/rgb-bearing-pipeline.md for detector/calibration conventions, and
-README.multiview.md for the earlier ideal-bearing old/new solver viewer (separate
+[multiview guide](multiview.md) for the earlier ideal-bearing old/new solver viewer (separate
 service on port 8773, not the RGB demo).

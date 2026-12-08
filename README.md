@@ -5,7 +5,7 @@ Camera-based table-tennis estimation and return planning, evaluated in an indepe
 ## Start here: camera-driven physical return
 
 ```sh
-docker compose -f compose.closed-loop.yaml up --build
+docker compose -f docker/compose/compose.closed-loop.yaml up --build
 ```
 
 Open http://localhost:8776. The pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
@@ -33,9 +33,9 @@ Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also nee
 ## Where things live
 
 - `src/ping_pong_sim/`: core physics, observation, estimation, planning and timing modules.
-- `src/ping_pong_sim/demos/`: canonical browser demos, rendering and scene integration. Flat demo module names remain compatibility entrypoints.
+- `src/ping_pong_sim/demos/`: canonical browser demos, rendering and scene integration. Use these canonical module paths; former flat demo module paths have been removed.
 - `src/ping_pong_sim/experiments/`: offline research commands, invoked with `python -m`.
-- `docker/`: maintained Dockerfiles and Compose configurations. Root Dockerfile aliases and Compose entrypoints preserve existing commands. Compose entrypoints require Docker Compose v2.20+ (`include`).
+- `docker/`: the only Dockerfiles and Compose configurations. Launch directly from `docker/compose/`; keep repository root as the Docker build context.
 - `docs/`: guides, design notes and indexed research evidence.
 - `tests/` and `tools/validation/`: numerical, native-render and optional browser checks.
 - `reports/`, `results/`: ignored generated artifacts; no historical results were deleted by this cleanup.

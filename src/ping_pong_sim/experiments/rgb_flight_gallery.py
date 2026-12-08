@@ -4,7 +4,7 @@ import io
 import json
 from pathlib import Path
 from PIL import Image, ImageDraw
-from ..rgb_demo import make_batch
+from ..demos.rgb_demo import make_batch
 
 
 def main():

@@ -5,11 +5,11 @@ now collides with the ball in continuously stepped MuJoCo. It is not a point
 marker, outgoing-state substitution, or a playback of the requested trajectory.
 
 ```sh
-docker compose -f compose.closed-loop.yaml up --build
+docker compose -f docker/compose/compose.closed-loop.yaml up --build
 ```
 
 Open **http://localhost:8776**. Stop with Ctrl+C, then
-`docker compose -f compose.closed-loop.yaml down`. Localhost-only, CPU OSMesa,
+`docker compose -f docker/compose/compose.closed-loop.yaml down`. Localhost-only, CPU OSMesa,
 non-root image; no GPU required. **Actual Docker build/run is unverified** on
 the development host because Docker is unavailable. First generation may take
 a minute or more; generation speed is not the modeled real-time clock. Joseph
@@ -143,14 +143,14 @@ crossings, missing views, delayed old captures, and immutable pre-impact fits.
   post-separation state for scoring, separately labeled from camera estimates.
   Full yellow trajectories include future diagnostic states, never planner input.
 
-The original point-only demo (`compose.timing.yaml`, port 8775) remains available
+The original point-only demo (`docker/compose/compose.timing.yaml`, port 8775) remains available
 as a diagnostic baseline, **not completion of physical closed-loop execution**.
 
 Native launch after installing the project and OSMesa:
 
 ```sh
 MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 \
-python -m ping_pong_sim.closed_loop_demo --port 8776
+python -m ping_pong_sim.demos.closed_loop_demo --port 8776
 ```
 
 Functional RGB-to-contact build tests inject fixed modeled detection/solve costs

@@ -118,7 +118,7 @@ def test_bad_new_frame_cannot_rewrite_clean_fit(sequence):
 @pytest.mark.parametrize('rebounding',[False,True])
 def test_native_rgb_bounce_confirmation_not_contact_oracle(rebounding):
     import mujoco as m
-    from ping_pong_sim.rgb_table_scene import scene_xml
+    from ping_pong_sim.demos.rgb_table_scene import scene_xml
     from ping_pong_sim.ball_physics import Aerodynamics
     from ping_pong_sim.camera_bearing import CameraCalibration,frame_to_bearing
     # Separate test-only rebound fixture; production scene remains unchanged.

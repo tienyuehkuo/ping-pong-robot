@@ -12,7 +12,7 @@ dependencies = ["mujoco==3.3.7", "numpy>=2,<3", "pillow>=11,<14", "scipy>=1.14,<
 test = ["pytest>=8,<9"]
 
 [project.scripts]
-ping-pong-demo = "ping_pong_sim.demo_server:main"
+ping-pong-demo = "ping_pong_sim.demos.demo_server:main"
 ping-pong-playground = "ping_pong_sim.playground:main"
 
 [tool.setuptools]

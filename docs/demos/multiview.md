@@ -5,7 +5,7 @@
 Install and start Docker Desktop (macOS/Windows) or Docker Engine with Compose
 v2 (Linux). Unpack this source bundle and open a terminal in its folder:
 
-    docker compose -f compose.multiview.yaml up --build
+    docker compose -f docker/compose/compose.multiview.yaml up --build
 
 When the log says Ready, open **http://localhost:8773**.
 The first build downloads Python/MuJoCo/SciPy and Mesa, builds a Python wheel,
@@ -14,14 +14,14 @@ minutes. No host Python, GPU, X server or camera hardware is required.
 
 Stop: Ctrl-C, then:
 
-    docker compose -f compose.multiview.yaml down
+    docker compose -f docker/compose/compose.multiview.yaml down
 
 Equivalent commands without Compose:
 
-    docker build -f Dockerfile.multiview -t ping-pong-two-view .
+    docker build -f docker/Dockerfile.multiview -t ping-pong-two-view .
     docker run --rm --init -p 127.0.0.1:8773:8080 ping-pong-two-view
 
-If port 8773 is occupied, change the host-side port in compose.multiview.yaml
+If port 8773 is occupied, change the host-side port in docker/compose/compose.multiview.yaml
 (e.g. 127.0.0.1:8774:8080), then visit that port. Use docker compose logs for
 build/server errors. Building needs internet; the running viewer has no CDN
 or internet dependency. Linux containers run on both Intel/AMD and Apple
@@ -77,8 +77,8 @@ regeneration replaces it. Reload other tabs after changing the batch.
 
 ## Files and tests
 
-- Dockerfile.multiview, compose.multiview.yaml
-- src/ping_pong_sim/multiview_demo.py and data/multiview_demo.html
+- docker/Dockerfile.multiview, docker/compose/compose.multiview.yaml
+- src/ping_pong_sim/demos/multiview_demo.py and data/multiview_demo.html
 - docs/multiview-bearing.md — solver coordinates and timing contract
 - docs/multiview-comparison.md and docs/reports/multiview-comparison-20261207.md
   — frozen 5,650-fit comparison, limitations and reproducible latency outlier
@@ -86,7 +86,7 @@ regeneration replaces it. Reload other tabs after changing the batch.
 Optional developer run:
 
     MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH=src \
-      python -m ping_pong_sim.multiview_demo --port 8773
+      python -m ping_pong_sim.demos.multiview_demo --port 8773
 
 This needs the package's Python dependencies and system Mesa OSMesa library.
 Native renderer tests:

@@ -10,7 +10,7 @@ Rows are classified by corrected capture timestamp; arrival order cannot move de
 
 ## Fresh installed-wheel regression
 
-2026-12-08: 101 passed in 231.50 s, including native rendering. The selected suite matches Dockerfile.closed-loop; Docker itself was not available/executed here.
+2026-12-08: 101 passed in 231.50 s, including native rendering. The selected suite matches docker/Dockerfile.closed-loop; Docker itself was not available/executed here.
 
 Coverage includes prediction-not-confirmation, quarantine, distinct post-fit and byte-unchanged frozen pre-fit, uninterrupted-flight rejection, off-table rejection, post-view occlusion, delayed old captures with clock offsets, bad-frame protection, and causal invalidation of earlier plans.
 
