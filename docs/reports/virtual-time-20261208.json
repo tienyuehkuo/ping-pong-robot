@@ -1,0 +1,341 @@
+{
+  "seed": 20261207,
+  "rows": [
+    {
+      "case": 0,
+      "scenario": "default",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 5,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 0,
+        "hit_time_s": 0.45,
+        "queue_policy": "latest"
+      },
+      "deadline_s": 0.45,
+      "plan_available": true,
+      "compensated_contact_error_m": 0.0028137213823986773,
+      "ignored_contact_error_m": 0.37929568944478065,
+      "active_update": "1:7",
+      "observation_age_ms": 176.76975464667467,
+      "scheduler": {
+        "captures": 17,
+        "delivered": 17,
+        "stale_dropped": 0,
+        "queue_dropped": 0,
+        "detections_completed": 17,
+        "solves_completed": 14,
+        "updates_eligible": 14,
+        "updates_activated": 14,
+        "updates_expired": 0,
+        "worker_busy_s": 0.28542753506917506,
+        "usable_updates_by_deadline": 14
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 23.10923148097936,
+      "diagnostic_truth_contact_point": [
+        0.9656728693284227,
+        -0.022297147554070453,
+        0.17337578953011376
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    },
+    {
+      "case": 0,
+      "scenario": "loaded_latest",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 5,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 80,
+        "hit_time_s": 0.45,
+        "queue_policy": "latest"
+      },
+      "deadline_s": 0.45,
+      "plan_available": true,
+      "compensated_contact_error_m": 0.012253127334637464,
+      "ignored_contact_error_m": 0.6969775175611338,
+      "active_update": "0:7",
+      "observation_age_ms": 216.65330003161722,
+      "scheduler": {
+        "captures": 17,
+        "delivered": 17,
+        "stale_dropped": 0,
+        "queue_dropped": 9,
+        "detections_completed": 8,
+        "solves_completed": 5,
+        "updates_eligible": 3,
+        "updates_activated": 3,
+        "updates_expired": 2,
+        "worker_busy_s": 0.5318831589305775,
+        "usable_updates_by_deadline": 3
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 20.4097571070306,
+      "diagnostic_truth_contact_point": [
+        0.9656728693284227,
+        -0.022297147554070453,
+        0.17337578953011376
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    },
+    {
+      "case": 0,
+      "scenario": "loaded_fifo",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 5,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 80,
+        "hit_time_s": 0.45,
+        "queue_policy": "fifo"
+      },
+      "deadline_s": 0.45,
+      "plan_available": true,
+      "compensated_contact_error_m": 0.03633550238895963,
+      "ignored_contact_error_m": 1.2805936840084138,
+      "active_update": "1:2",
+      "observation_age_ms": 376.67433588075426,
+      "scheduler": {
+        "captures": 17,
+        "delivered": 17,
+        "stale_dropped": 0,
+        "queue_dropped": 0,
+        "detections_completed": 17,
+        "solves_completed": 14,
+        "updates_eligible": 3,
+        "updates_activated": 3,
+        "updates_expired": 11,
+        "worker_busy_s": 1.47715179075487,
+        "usable_updates_by_deadline": 3
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 20.190526122925803,
+      "diagnostic_truth_contact_point": [
+        0.9656728693284227,
+        -0.022297147554070453,
+        0.17337578953011376
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    },
+    {
+      "case": 0,
+      "scenario": "expired",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 500,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 0,
+        "hit_time_s": 0.45,
+        "queue_policy": "latest"
+      },
+      "deadline_s": 0.45,
+      "plan_available": false,
+      "compensated_contact_error_m": null,
+      "ignored_contact_error_m": null,
+      "active_update": null,
+      "observation_age_ms": null,
+      "scheduler": {
+        "captures": 17,
+        "delivered": 17,
+        "stale_dropped": 0,
+        "queue_dropped": 0,
+        "detections_completed": 17,
+        "solves_completed": 14,
+        "updates_eligible": 0,
+        "updates_activated": 0,
+        "updates_expired": 14,
+        "worker_busy_s": 0.2574392701499164,
+        "usable_updates_by_deadline": 0
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 16.73228078300599,
+      "diagnostic_truth_contact_point": [
+        0.9656728693284227,
+        -0.022297147554070453,
+        0.17337578953011376
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    },
+    {
+      "case": 6,
+      "scenario": "default",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 5,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 0,
+        "hit_time_s": 0.45,
+        "queue_policy": "latest"
+      },
+      "deadline_s": 0.45,
+      "plan_available": true,
+      "compensated_contact_error_m": 0.0035916213986006656,
+      "ignored_contact_error_m": 0.36168653211490687,
+      "active_update": "1:7",
+      "observation_age_ms": 176.59520963821973,
+      "scheduler": {
+        "captures": 15,
+        "delivered": 15,
+        "stale_dropped": 0,
+        "queue_dropped": 1,
+        "detections_completed": 14,
+        "solves_completed": 11,
+        "updates_eligible": 11,
+        "updates_activated": 11,
+        "updates_expired": 0,
+        "worker_busy_s": 0.22408084466587752,
+        "usable_updates_by_deadline": 11
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 22.996018288074993,
+      "diagnostic_truth_contact_point": [
+        0.9458888518401273,
+        0.4956249938845235,
+        0.5027497414038773
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    },
+    {
+      "case": 6,
+      "scenario": "loaded_latest",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 5,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 80,
+        "hit_time_s": 0.45,
+        "queue_policy": "latest"
+      },
+      "deadline_s": 0.45,
+      "plan_available": true,
+      "compensated_contact_error_m": 0.019976944221831914,
+      "ignored_contact_error_m": 0.851935849930483,
+      "active_update": "0:6",
+      "observation_age_ms": 183.47987031540015,
+      "scheduler": {
+        "captures": 15,
+        "delivered": 15,
+        "stale_dropped": 0,
+        "queue_dropped": 8,
+        "detections_completed": 7,
+        "solves_completed": 4,
+        "updates_eligible": 3,
+        "updates_activated": 3,
+        "updates_expired": 1,
+        "worker_busy_s": 0.4165575249865651,
+        "usable_updates_by_deadline": 3
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 22.09796008793637,
+      "diagnostic_truth_contact_point": [
+        0.9458888518401273,
+        0.4956249938845235,
+        0.5027497414038773
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    },
+    {
+      "case": 6,
+      "scenario": "loaded_fifo",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 5,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 80,
+        "hit_time_s": 0.45,
+        "queue_policy": "fifo"
+      },
+      "deadline_s": 0.45,
+      "plan_available": true,
+      "compensated_contact_error_m": 0.021614372516762573,
+      "ignored_contact_error_m": 1.5404831729406616,
+      "active_update": "0:2",
+      "observation_age_ms": 317.1052121217902,
+      "scheduler": {
+        "captures": 15,
+        "delivered": 15,
+        "stale_dropped": 0,
+        "queue_dropped": 0,
+        "detections_completed": 15,
+        "solves_completed": 12,
+        "updates_eligible": 3,
+        "updates_activated": 3,
+        "updates_expired": 9,
+        "worker_busy_s": 1.2266516510071233,
+        "usable_updates_by_deadline": 3
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 17.178057932993397,
+      "diagnostic_truth_contact_point": [
+        0.9458888518401273,
+        0.4956249938845235,
+        0.5027497414038773
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    },
+    {
+      "case": 6,
+      "scenario": "expired",
+      "config": {
+        "delivery_ms": 20,
+        "jitter_ms": 5,
+        "command_ms": 500,
+        "reaction_ms": 10,
+        "detection_extra_ms": 0,
+        "solver_extra_ms": 0,
+        "hit_time_s": 0.45,
+        "queue_policy": "latest"
+      },
+      "deadline_s": 0.45,
+      "plan_available": false,
+      "compensated_contact_error_m": null,
+      "ignored_contact_error_m": null,
+      "active_update": null,
+      "observation_age_ms": null,
+      "scheduler": {
+        "captures": 15,
+        "delivered": 15,
+        "stale_dropped": 0,
+        "queue_dropped": 1,
+        "detections_completed": 14,
+        "solves_completed": 11,
+        "updates_eligible": 0,
+        "updates_activated": 0,
+        "updates_expired": 11,
+        "worker_busy_s": 0.23844589991495013,
+        "usable_updates_by_deadline": 0
+      },
+      "solve_errors": [],
+      "offline_generation_wall_s": 18.646578349056654,
+      "diagnostic_truth_contact_point": [
+        0.9458888518401273,
+        0.4956249938845235,
+        0.5027497414038773
+      ],
+      "policy": "same fitted states and activation times; only timestamp compensation differs",
+      "execution": "Ideal contact point at fixed deadline; no physical racket/contact or return flight"
+    }
+  ]
+}

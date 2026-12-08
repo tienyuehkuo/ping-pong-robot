@@ -134,7 +134,7 @@ class Demo:
             return batch
 
 
-def handler(demo):
+def handler(demo, page_asset='rgb_demo.html', generate_query=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -152,12 +152,15 @@ def handler(demo):
             url = urlsplit(self.path); query = parse_qs(url.query)
             try:
                 if url.path == '/':
-                    self.send(200, files('ping_pong_sim.data').joinpath('rgb_demo.html').read_bytes(), 'text/html; charset=utf-8')
+                    self.send(200, files('ping_pong_sim.data').joinpath(page_asset).read_bytes(), 'text/html; charset=utf-8')
                 elif url.path == '/health':
                     self.send(200, b'ok', 'text/plain')
                 elif url.path == '/generate':
-                    batch = demo.generate(int(query.get('seed', ['20261207'])[0]),
-                                          int(query.get('case', ['0'])[0]), query.get('mode', ['clean'])[0])
+                    if generate_query is None:
+                        batch = demo.generate(int(query.get('seed', ['20261207'])[0]),
+                                              int(query.get('case', ['0'])[0]), query.get('mode', ['clean'])[0])
+                    else:
+                        batch = generate_query(demo, query)
                     self.send(200, json.dumps(batch, allow_nan=False).encode(), 'application/json')
                 elif url.path == '/batch':
                     with demo.lock:

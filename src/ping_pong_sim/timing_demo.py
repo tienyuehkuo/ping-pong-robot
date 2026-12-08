@@ -1,0 +1,188 @@
+"""Virtual-real-time RGB point-interception demo, without racket dynamics."""
+import argparse
+from dataclasses import asdict
+from http.server import ThreadingHTTPServer
+from threading import RLock
+from time import perf_counter, process_time
+import numpy as np
+from .camera_bearing import frame_to_bearing
+from .multiview_bearing import estimate
+from .experiments.rgb_bearing_audit import degrade
+from .rgb_demo import png, handler, validate
+from .rgb_table_scene import render_case, flight_info
+from .virtual_time import TimingConfig, run_pipeline
+from .timing_render import render
+
+
+def sample_curve(result, t):
+    times = result['curve_times_s']; points = result['curve_world']
+    if t < times[0]-1e-9 or t > times[-1]+1e-9:
+        return None
+    return [float(np.interp(t, times, np.asarray(points)[:, i])) for i in range(3)]
+
+
+def plan_points(update, deadline):
+    """Both plans use exactly the same causally obtained fitted curve.
+
+    The ignored baseline wrongly resets the newest observation time to the
+    command's effective time. All curve computation was charged to its solve.
+    Activation dispatch/interpolation is modeled instantaneous in both policies.
+    """
+    result = update['result']
+    aware = sample_curve(result, deadline)
+    wrong_time = deadline-(update['effective_s']-update['latest_capture_s'])
+    ignored = sample_curve(result, wrong_time)
+    return aware, ignored
+
+
+def make_batch(seed=20261207, case=0, mode='clean', config=None):
+    config = config or TimingConfig()
+    validate(seed, case, mode)
+    started = perf_counter()
+    times, cameras, images, _, _ = render_case(seed, case)
+    assets, captures, metadata = {}, [], []
+    rngs = [np.random.default_rng([seed, case, i+500]) for i in range(2)]
+    for camera, ts in enumerate(times):
+        for frame, t in enumerate(ts):
+            image = degrade(images[camera][frame], mode, rngs[camera])
+            cid = f'{camera}:{frame}'
+            captures.append(dict(id=cid, camera=camera, capture_s=float(t), payload=image))
+            metadata.append(dict(id=cid, camera=camera, frame=frame, capture_s=float(t)))
+            assets[(camera, frame, False)] = png(image)
+    observation_audit, solve_errors = [], []
+
+    def detect(capture):
+        camera = capture['camera']
+        wall, cpu = perf_counter(), process_time()
+        obs = frame_to_bearing(capture['payload'], 1+capture['capture_s']-cameras[camera].observer.clock_offset_s, cameras[camera])
+        duration, cpu_s = perf_counter()-wall, process_time()-cpu
+        value = dict(camera=camera, capture_s=capture['capture_s'], row=obs.row,
+                     detection=asdict(obs.detection), measured_wall_s=duration, measured_cpu_s=cpu_s)
+        observation_audit.append(dict(id=capture['id'], **value))
+        return value, duration
+
+    def solve(snapshot):
+        streams = []
+        for camera in range(2):
+            rows = [o['observation']['row'] for o in snapshot
+                    if int(o['camera']) == camera and o['observation']['row'] is not None]
+            streams.append(np.array(rows, dtype=float).reshape(-1, 3))
+        if min(map(len, streams)) < 2:
+            return None
+        wall, cpu = perf_counter(), process_time()
+        try:
+            fit = estimate(streams, [c.observer for c in cameras], angular_sigma_rad=.0015, spin_sigma_rad_s=100.)
+            # A precomputed policy curve allows causal dispatch after variable runtime.
+            grid = np.linspace(fit.epoch, 1+config.hit_time_s, 451)
+            points = fit.predict(grid)
+            if not np.isfinite(points).all():
+                raise ValueError('nonfinite fitted curve')
+            result = dict(status=fit.status, retained=[len(s) for s in streams],
+                          curve_times_s=(grid-1).tolist(), curve_world=points.tolist())
+        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+            solve_errors.append(str(exc))
+            # A failed solve still consumes its measured runtime, but cannot command.
+            result = dict(status='fit_failed', retained=[len(s) for s in streams],
+                          curve_times_s=[], curve_world=[], error=str(exc))
+        duration = perf_counter()-wall
+        result.update(measured_wall_s=duration, measured_cpu_s=process_time()-cpu)
+        return result, duration
+
+    pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case)
+    for update in pipeline['updates']:
+        failed = update['result']['status'] == 'fit_failed'
+        update['usable'] = update['activated'] and not failed
+        update['aware_point'], update['ignored_point'] = (plan_points(update, config.hit_time_s)
+            if not failed else (None, None))
+        # Optional audit-only path: no truth state is available to either callback.
+    active_updates = [u for u in pipeline['updates'] if u['usable'] and u['aware_point'] is not None]
+    active_updates.sort(key=lambda u: u['effective_s'])
+    deliveries = pipeline['deliveries']
+    events = []
+    for t in np.linspace(0., config.hit_time_s, 61):
+        eligible = [u for u in active_updates if u['effective_s'] <= t+1e-12]
+        active = eligible[-1] if eligible else None
+        delivered = []
+        for camera in range(2):
+            arrived = [d for d in deliveries if d['camera'] == camera and d['arrival_s'] <= t+1e-12]
+            delivered.append(max(arrived, key=lambda d: d['capture_s']) if arrived else None)
+        running = [j for j in pipeline['jobs'] if 'detection_start_s' in j and j['detection_start_s'] <= t < j.get('solver_end_s', j['detection_end_s'])]
+        worker = 'idle'
+        if running:
+            j = running[0]
+            worker = ('detect ' if t < j['detection_end_s'] else 'solve ')+str(j['id'])
+        # Replay queue depth includes only jobs actually pending at this instant.
+        delivered_ids = {d['id'] for d in deliveries if d['arrival_s'] <= t}
+        processed_ids = {j['id'] for j in pipeline['jobs'] if j.get('detection_start_s', float('inf')) <= t}
+        # Exact queue/drop state is reconstructed below from timestamped scheduler trace.
+        dropped_ids = {j['id'] for j in pipeline['jobs'] if j.get('status') in ('superseded_pending', 'stale_delivery', 'stale_pending', 'stale_dropped') and j.get('drop_s', float('inf')) <= t}
+        queued = max(0, len(delivered_ids-processed_ids-dropped_ids))
+        event = dict(time_s=float(t), worker=worker, queued=queued, delivered=delivered,
+                     active_update=None if active is None else active['id'],
+                     observation_age_ms=None if active is None else 1000*(t-active['latest_capture_s']),
+                     aware_point=None if active is None else active['aware_point'],
+                     ignored_point=None if active is None else active['ignored_point'],
+                     solved_path_world=[] if active is None else active['result']['curve_world'][::8])
+        events.append(event)
+    views, truth = render(seed, case, events, config.hit_time_s)
+    assets.update(views)
+    final = events[-1]
+    def error(point):
+        if point is None or mode in ('blank', 'distractor_only'):
+            return None
+        return float(np.linalg.norm(np.asarray(point)-truth))
+    pipeline['metrics']['usable_updates_by_deadline'] = len(active_updates)
+    summary = dict(deadline_s=config.hit_time_s, plan_available=final['aware_point'] is not None,
+                   compensated_contact_error_m=error(final['aware_point']),
+                   ignored_contact_error_m=error(final['ignored_point']),
+                   active_update=final['active_update'], observation_age_ms=final['observation_age_ms'],
+                   scheduler=pipeline['metrics'], solve_errors=solve_errors,
+                   offline_generation_wall_s=perf_counter()-started,
+                   diagnostic_truth_contact_point=truth,
+                   policy='same fitted states and activation times; only timestamp compensation differs',
+                   execution='Ideal contact point at fixed deadline; no physical racket/contact or return flight')
+    # Remove image payloads; preserve all scheduled jobs, including post-deadline work.
+    jobs = [{k: v for k, v in j.items() if k not in ('payload', 'solver_result')} for j in pipeline['jobs']]
+    return dict(settings=dict(seed=seed, case=case, mode=mode), timing=asdict(config),
+                flight=flight_info(seed, case), captures=metadata, events=events,
+                deliveries=deliveries, jobs=jobs, updates=pipeline['updates'], trace=pipeline['trace'],
+                detections=observation_audit, summary=summary,
+                note='Virtual clock excludes physics/rendering overhead. Measured detector+fit+curve planning wall time charged 1:1 plus configured extras; serial worker. Zero-cost command interpolation. Fixed reaction delay, no actuator limits. Native truth is diagnostic/scoring only; no claim of hard-real-time hardware or actual return-hit execution.'), assets
+
+
+class Demo:
+    def __init__(self):
+        self.lock = RLock(); self.revision = 0; self.batch = None; self.assets = {}
+
+    def generate(self, seed, case, mode, config):
+        with self.lock:
+            batch, assets = make_batch(seed, case, mode, config)
+            self.revision += 1; batch['revision'] = self.revision
+            self.batch, self.assets = batch, assets
+            return batch
+
+
+def generate_query(demo, query):
+    values = {}
+    for key, field in TimingConfig.__dataclass_fields__.items():
+        if key in query:
+            values[key] = query[key][0] if key == 'queue_policy' else float(query[key][0])
+    config = TimingConfig(**values)
+    return demo.generate(int(query.get('seed', ['20261207'])[0]),
+                         int(query.get('case', ['0'])[0]), query.get('mode', ['clean'])[0], config)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host', default='127.0.0.1'); parser.add_argument('--port', type=int, default=8080)
+    args = parser.parse_args()
+    server = ThreadingHTTPServer((args.host, args.port), handler(Demo(), 'timing_demo.html', generate_query))
+    print(f'Virtual-time demo http://{args.host}:{server.server_port}', flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
+if __name__ == '__main__':
+    main()

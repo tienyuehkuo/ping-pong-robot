@@ -120,6 +120,13 @@ It retains finer-replayed candidates and reports each objective error; geometry
 is a feasibility filter, not an obstacle-avoidance planner. No intermediate
 bounce or arm feasibility is claimed, and this is not a real-time controller.
 
+## Virtual-time latency demo
+
+Run `docker compose -f compose.timing.yaml up --build`, then open http://localhost:8775.
+See [timing demo semantics and limits](README.timing.md): timestamped RGB delivery,
+measured computation charged 1:1 to virtual time, queues, command/reaction delay
+and paired ideal contact-point prediction. This does not execute a racket return.
+
 ## Docker RGB viewer
 
 Run `docker compose -f compose.rgb.yaml up --build`, then open http://localhost:8774.
