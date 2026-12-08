@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ping_pong_sim.contact_demo import (
+from ping_pong_sim.demos.contact_demo import (
     HALF_WINDOW, IMPACT_CENTER, export_demo, orientation_at, render_frame,
     sample_cases, state_at,
 )

@@ -7,9 +7,9 @@ This is an executable foundation, not a completed simulation gate or an autonomo
 On Linux with Docker (recipe not yet built on the development host):
 
 ```sh
-docker build -t ping-pong-playground .
+docker build -f docker/Dockerfile -t ping-pong-playground .
 mkdir -p results
-docker run --rm -v "$PWD/results:/app/results" ping-pong-playground
+docker run --rm --entrypoint ping-pong-playground -v "$PWD/results:/app/results" ping-pong-playground
 ```
 
 Defaults: two seconds, two cameras, 320x240, 30 requested frames/s per camera. The runner advances offline; requested camera rate is simulation-time sampling, not a measured real-time guarantee. The image recipe installs OSMesa and forces software rendering.
@@ -20,8 +20,8 @@ For native Python 3.11+ with a functioning venv installation:
 python3 -m venv .venv
 .venv/bin/python -m pip install ".[test]"
 .venv/bin/python -m pytest -q
-.venv/bin/python playground.py --seconds 2 --output results/physics
-MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 .venv/bin/python playground.py --render --output results/camera
+.venv/bin/python -m ping_pong_sim.playground --seconds 2 --output results/physics
+MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 .venv/bin/python -m ping_pong_sim.playground --render --output results/camera
 ```
 
 The rendering command requires the system OSMesa library (Debian package libosmesa6). A missing graphics backend fails explicitly; it never substitutes ball coordinates for images. Physics tests do not require rendering.

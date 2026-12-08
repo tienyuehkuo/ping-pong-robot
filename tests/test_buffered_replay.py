@@ -306,7 +306,7 @@ def test_import_and_placeholder_do_not_import_mujoco():
     code = (f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parents[1] / 'src')!r}); "
             "from ping_pong_sim.buffered_replay import BufferedReplayState; "
             "s=BufferedReplayState(); assert 'mujoco' not in sys.modules; "
-            "assert 'ping_pong_sim.inverse_replay' not in sys.modules; s.stop()")
+            "assert 'ping_pong_sim.demos.inverse_replay' not in sys.modules; s.stop()")
     subprocess.run([sys.executable, "-c", code], check=True, timeout=10)
 
 

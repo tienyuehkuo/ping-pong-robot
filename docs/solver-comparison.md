@@ -2,7 +2,7 @@
 
 Run:
 
-    PYTHONPATH=src .venv/bin/python -m ping_pong_sim.solver_comparison --port 8767
+    PYTHONPATH=src .venv/bin/python -m ping_pong_sim.demos.solver_comparison --port 8767
 
 Open http://127.0.0.1:8767/ on the host, or use its configured OpenClaw Portal. PORT is supported. Default bind is loopback; --host 0.0.0.0 is an explicit wider bind. A working native graphics backend/display is required. On this host use an existing Xvfb display with DISPLAY and MUJOCO_GL=glfw; xvfb-run currently cannot start because xauth is absent. Do not assume OSMesa/Docker is available. Docker remains unverified.
 

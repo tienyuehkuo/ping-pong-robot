@@ -8,10 +8,10 @@ solvers into one ideal-racket experiment, not an autonomous robot controller.
 Install the project dependencies, then:
 
 ```bash
-python -m ping_pong_sim.interception_demo --port 8766
+python -m ping_pong_sim.demos.interception_demo --port 8766
 # Browser: http://localhost:8766
-python -m ping_pong_sim.interception_demo --headless --seed 7
-python -m ping_pong_sim.interception_demo --headless --mode arbitrary --seed 11
+python -m ping_pong_sim.demos.interception_demo --headless --seed 7
+python -m ping_pong_sim.demos.interception_demo --headless --mode arbitrary --seed 11
 ```
 
 ## 64 ms experimental flight search
@@ -19,7 +19,7 @@ python -m ping_pong_sim.interception_demo --headless --mode arbitrary --seed 11
 Use the same full interaction demo with a coarser controller integration step:
 
 ```sh
-PYTHONPATH=src python -m ping_pong_sim.interception_demo --compare-solvers --flight-dt 0.064 --port 8770
+PYTHONPATH=src python -m ping_pong_sim.demos.interception_demo --compare-solvers --flight-dt 0.064 --port 8770
 ```
 
 Open http://localhost:8770. Both gradient methods use 64 ms search and unchanged
@@ -49,7 +49,7 @@ when headless; do not assume MUJOCO_GL=osmesa works everywhere.
 
 The default binding is loopback; --host 0.0.0.0 is explicit network exposure.
 In Docker, override the existing entrypoint with python -m
-ping_pong_sim.interception_demo --host 0.0.0.0 --port 8766 and publish that port.
+ping_pong_sim.demos.interception_demo --host 0.0.0.0 --port 8766 and publish that port.
 Docker execution needs separate verification on a host with a Docker daemon.
 
 ## Pipeline and clocks

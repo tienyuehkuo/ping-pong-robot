@@ -2,7 +2,7 @@
 import math
 import numpy as np
 from .ball_physics import MASS, INERTIA, RADIUS, TIMESTEP, CONTACT_SOLIMP, Aerodynamics
-from .contact_comparison import STIFFNESS, DAMPING
+from .demos.contact_comparison import STIFFNESS, DAMPING
 from .inverse_contact_dynamics import _quat_from_z, RACKET_HALF_THICKNESS
 
 TABLE_XML = """<geom name="table" type="box" pos="0 0 .74" size="1.37 .7625 .02" rgba=".08 .32 .34 1"/>

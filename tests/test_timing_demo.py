@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 import numpy as np
 import pytest
-from ping_pong_sim import timing_demo as demo
+from ping_pong_sim.demos import timing_demo as demo
 from ping_pong_sim.virtual_time import TimingConfig
 
 

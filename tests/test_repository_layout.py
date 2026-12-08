@@ -11,7 +11,7 @@ def test_demo_assets_and_harness_import_outside_checkout(tmp_path):
     env = dict(os.environ, PYTHONPATH=str(source))
     code = """
 import json
-from ping_pong_sim.calibrated_comparison import MODEL
+from ping_pong_sim.demos.calibrated_comparison import MODEL
 from ping_pong_sim.experiments.run_interception_batch import scenario
 from ping_pong_sim.experiments.run_paired_batch import metrics
 assert MODEL.is_file()

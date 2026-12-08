@@ -1,0 +1,9 @@
+services:
+  closed-loop-demo:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile.closed-loop
+    ports:
+      - "127.0.0.1:8776:8080"
+    init: true
+    shm_size: "256mb"

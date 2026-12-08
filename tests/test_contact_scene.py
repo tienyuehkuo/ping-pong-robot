@@ -9,8 +9,8 @@ import numpy as np
 from PIL import Image
 import pytest
 
-from ping_pong_sim.contact_comparison import build_clip, _cached_simulation, render_worker
-from ping_pong_sim.contact_scene import camera_spec, trajectory_segments
+from ping_pong_sim.demos.contact_comparison import build_clip, _cached_simulation, render_worker
+from ping_pong_sim.demos.contact_scene import camera_spec, trajectory_segments
 
 
 def test_full_approach_and_rebound_segments_and_common_camera():
@@ -29,8 +29,8 @@ def test_full_approach_and_rebound_segments_and_common_camera():
 
 
 def test_camera_changes_reuse_identical_simulation(monkeypatch):
-    import ping_pong_sim.contact_comparison as comparison
-    import ping_pong_sim.contact_scene as scene
+    import ping_pong_sim.demos.contact_comparison as comparison
+    import ping_pong_sim.demos.contact_scene as scene
     calls=[]
     def builder(seed,friction,dt):
         calls.append(seed)
@@ -49,7 +49,7 @@ def test_camera_changes_reuse_identical_simulation(monkeypatch):
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER')!='1',reason='Opt-in actual native renderer')
 def test_native_frames_preserve_states_and_do_not_step_physics(monkeypatch):
     import mujoco
-    from ping_pong_sim.contact_scene import SceneRenderer,render_scene_clip
+    from ping_pong_sim.demos.contact_scene import SceneRenderer,render_scene_clip
     clip=build_clip(8)
     before=json.dumps(clip,sort_keys=True)
     def forbidden(*args): raise AssertionError('Replay renderer must never step physics')

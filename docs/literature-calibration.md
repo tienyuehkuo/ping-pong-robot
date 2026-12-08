@@ -44,11 +44,11 @@ One additional test trajectory exits the published/calibrated models’ strict d
 
 ```sh
 # Original comparison baseline
-.venv/bin/python playground.py --seconds .1
+.venv/bin/python -m ping_pong_sim.playground --seconds .1
 # Published model, within strict flight support
-.venv/bin/python playground.py --aero-model conti2026 --launch-velocity 7.5 0 0 --launch-spin 0 0 100 --seconds .02
+.venv/bin/python -m ping_pong_sim.playground --aero-model conti2026 --launch-velocity 7.5 0 0 --launch-spin 0 0 100 --seconds .02
 # Explicit dataset-calibrated candidate (not the global default)
-.venv/bin/python playground.py --aero-model conti2026 --aero-calibration pingpong_data/spindoe_fit.json --launch-velocity 7.5 0 0 --launch-spin 0 0 100 --seconds .02
+.venv/bin/python -m ping_pong_sim.playground --aero-model conti2026 --aero-calibration pingpong_data/spindoe_fit.json --launch-velocity 7.5 0 0 --launch-spin 0 0 100 --seconds .02
 # Refit/re-evaluate the pinned downloaded archive
 .venv/bin/python empirical_calibration.py
 # Source/contact/calibration tests; no dataset download needed

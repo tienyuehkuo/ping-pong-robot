@@ -11,10 +11,10 @@ from time import perf_counter
 import mujoco
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-from ..bearing_demo import XML
+from ..demos.bearing_demo import XML
 from ..camera_bearing import CameraCalibration, frame_to_bearing, solver_stream
 from ..multiview_bearing import Observer, estimate
-from ..multiview_demo import world_samples
+from ..demos.multiview_demo import world_samples
 from .multiview_comparison import launch
 
 MODES = ('clean', 'noise', 'blur', 'occlusion', 'distractor', 'blank', 'distractor_only')

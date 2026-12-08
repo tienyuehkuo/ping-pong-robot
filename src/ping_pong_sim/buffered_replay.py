@@ -22,7 +22,7 @@ CAMERAS = ("overview", "side_view", "left_rgb", "right_rgb")
 
 def render_clip_worker(seed, preset, camera, search_budget_ms=20.):
     """Pickleable entry point; heavy imports belong only in the spawn worker."""
-    from ping_pong_sim.inverse_replay import render_clip
+    from ping_pong_sim.demos.inverse_replay import render_clip
     return render_clip(seed=seed, preset=preset, camera=camera, search_budget_ms=search_budget_ms)
 
 

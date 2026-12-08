@@ -1,0 +1,197 @@
+# Camera → physical racket → observed return
+
+This corrects the scope gap in the point-only timing demo: a finite moving racket
+now collides with the ball in continuously stepped MuJoCo. It is not a point
+marker, outgoing-state substitution, or a playback of the requested trajectory.
+
+```sh
+docker compose -f docker/compose/compose.closed-loop.yaml up --build
+```
+
+Open **http://localhost:8776**. Stop with Ctrl+C, then
+`docker compose -f docker/compose/compose.closed-loop.yaml down`. Localhost-only, CPU OSMesa,
+non-root image; no GPU required. **Actual Docker build/run is unverified** on
+the development host because Docker is unavailable. First generation may take
+a minute or more; generation speed is not the modeled real-time clock. Joseph
+confirmed a successful Mac Docker build and server startup on 2026-12-08;
+the subsequent HTTP and specified-target corrections still need a Mac rebuild.
+
+A reload/navigation may close a connection before generation finishes. The HTTP
+server now treats broken pipes/resets as disconnected clients, not generation
+failures, and does not try to send a second response. Overlapping identical
+generation requests share one computation; a later explicit Generate still
+starts a fresh measured run. Keep the tab open while the first run generates.
+
+## Closed loop
+
+1. Two same-side cameras produce asynchronous RGB captures of the actual incoming
+   launch, through 300 ms. Calibration/clock offsets are supplied.
+2. Existing orange component detector → calibrated bearings → accepted multi-view
+   aerodynamic estimator. No depth, true position/velocity/spin or simulator
+   rollouts enter the controller.
+3. Predict the estimated incoming state at the delay-aware hit deadline. The
+   existing **direct_contact.search_direct_contact** solver optimizes racket
+   normal and point velocity against your **original world-space hit target**,
+   using the existing frozen calibrated-contact.json controller model (no new
+   calibration and no per-shot world feedback).
+   Edit target X/Y/Z, elapsed post-hit time and position tolerance before Generate.
+   Default: (-0.8, 0.2, 0.35) m, 0.4 s after the scheduled hit, tolerance 0.05 m.
+   This is a 3D position/time target, **not a required landing on the table**.
+   The demo adapter exposes position/time; the underlying accepted solver also
+   supports other final-state objectives. It no longer uses a fixed outgoing
+   velocity. Search uses a cooperative 80 ms budget, 120 evaluations, one start
+   and one fine verification; full actual computation is charged, including
+   verification and requested-path construction. No candidate means no command;
+   a best-effort candidate is explicitly reported, not relabeled target_met.
+   Existing solver numerical search bounds are not actuator-feasibility claims.
+4. Detection + fit + incoming curve + inverse planning wall durations are charged
+   1:1 on the serialized virtual worker. Image delivery/jitter, backlog, command
+   and fixed reaction delay remain modeled. Rendering, simulation stepping, PNG
+   encoding and web playback are excluded. Physics may execute slower than real
+   time without slowing the modeled ball or making controller work free.
+5. Commit the newest command whose effective time is at most
+   **max(310 ms, hit deadline−40 ms)**. This fixed preparation window is a demo
+   policy, not an inferred hardware reaction time. If no command is ready, the
+   racket stays parked and the ball continues; late commands cannot rescue it.
+6. At commit, place the unlimited prescribed racket at its planned approach
+   position, then translate it continuously through contact. The initial
+   placement is unconstrained; joint/reach/speed/acceleration limits are excluded
+   as requested. They are **not** silently treated as verified robot feasibility.
+7. MuJoCo alone computes the actual contact impulse. The ball state is assigned
+   only once at launch, never at the planned hit or outgoing velocity. The native
+   table/net/cameras, materials and aerodynamic model remain unchanged; a finite 120 mm
+   radius, 8 mm half-thickness, high-mass prescribed racket and its existing
+   compliant contact pair are added. MuJoCo is a simulation, not experimentally
+   validated physical truth. The incoming camera-scene timestep stays 100 us
+   until commit; the added stiff racket contact is then resolved at the existing
+   accepted contact TIMESTEP (15.625 us), also for no-command runs. This is
+   numerical refinement, not material/geometry retuning; a half-step convergence
+   regression checks the resulting position and outgoing velocity.
+8. Render the independently recorded outgoing world through the same cameras.
+   Apply the same image stress, detector and bearing adapter. A passive outgoing
+   observer uses the same virtual worker **after incoming work drains**, FIFO
+   delivery order. It charges detector and estimator time. This does not feed
+   privileged state back into the hit or alter the just-executed return.
+
+Outgoing RGB capture is fixed from deadline+25 ms onward, independently of true
+contact/miss. Its single-flight fit uses deadline+25..160 ms captures, never
+truth-selected separation/bounce timestamps. A collision/bounce or missed hit
+inside that window can invalidate the fit; angular residual/status are exported.
+Ignoring timestamps does **not** guarantee a miss: a finite-radius racket can
+still contact the ball, and measured host timings change the chosen plan. The
+comparison reports both actual outcomes instead of requiring one to fail.
+No accepted detections means no fabricated estimate. Spin remains weakly
+observable. These are limitations, not suppressed failed trials.
+
+## Camera-only table-hit detection
+
+Incoming physical-demo observations also feed a prediction-led segment detector.
+The current pre-impact fit predicts a descending ball-center crossing one radius
+above the calibrated tabletop, inside its boundaries. A bounded impact-time
+window protects that estimate: captures around/after the window are kept separate,
+not appended to the original free-flight fit. A separate post-impact fit must
+supply consistent camera evidence before a hit is confirmed. Classification uses
+corrected capture timestamps, not arrival/processing order. Prediction alone is
+not confirmation. This is a one-impact detector, not a full rally state machine.
+The initial engineering bounds are ±35 ms around predicted contact, 6 mrad
+pre-fit observation gating, 4 mrad fit RMS, and 80 mm impact-position agreement.
+These are not calibrated confidence intervals. At least four captures per camera
+and a clean early segment are required; otherwise the detector withholds a fit.
+
+The viewer exposes only decisions whose measured estimation has finished. Its
+timeline shows the predicted impact window and detection state; the exported
+trace preserves the decision history. Detection work is inside the charged
+incoming-estimation block. Unconfirmed cross-impact extrapolation cannot create
+a new racket plan; a causally effective segmentation hold invalidates older
+plans until a later usable segment is available.
+
+**Scope:** the existing short capture sequence and hit fixture are unchanged.
+They may contain no table bounce; the display must not invent a confirmation.
+Adding detection is not a claim that the present return demo enforces the
+one-own-half-bounce rule or handles an entire rally. Simulator contact records
+are diagnostic test references only, never detector inputs.
+
+The native camera test includes both the unchanged scene's settling table contact
+(which must remain unconfirmed) and a separately declared, test-only elastic
+contact fixture (which must confirm from rendered ball observations). That
+fixture is not a calibration of a real table and does not change production
+contact materials. Synthetic tests also cover uninterrupted flight, off-table
+crossings, missing views, delayed old captures, and immutable pre-impact fits.
+
+## What the viewer shows
+
+- One main native camera-driven return execution: full actual incoming/outgoing
+  path, moving red racket, incoming fitted curve and green controller-requested
+  outgoing path. Requested paths are predictor-only, not substitutions for physics.
+  The unrequested delay-ignored comparison is removed from the main viewer and
+  visible summary. Existing internal audit traces remain in JSON for regression
+  compatibility; they are not an additional requested feature.
+- Incoming delivered camera images and separate outgoing RGB camera panels for
+  the compensated execution, with capture/delivery/processing timestamps and
+  camera-derived outgoing state only after computation completes.
+- Processing time blocks directly under the main animation: image processing,
+  incoming-flight estimation (including trajectory prediction), return-hit solving
+  (including verification/requested path), configured extras, command/reaction and
+  the reserved stroke buffer. Hover for job/start/end/duration; the cursor follows
+  playback, pause and scrubbing. Faint future blocks are explicitly complete-run
+  diagnostics, not estimates already available to the controller. Substage wall
+  durations are measured and exported in each solver job; they partition the
+  existing charged solve, not additional synthetic compute time.
+- Pause, scrub, replay, speed, latency/image controls and full JSON export. Both
+  executions and both outgoing observers are exported; missing/late plans remain.
+- Complete-run summary is explicitly diagnostic and contains true contact and
+  post-separation state for scoring, separately labeled from camera estimates.
+  Full yellow trajectories include future diagnostic states, never planner input.
+
+The original point-only demo (`docker/compose/compose.timing.yaml`, port 8775) remains available
+as a diagnostic baseline, **not completion of physical closed-loop execution**.
+
+Native launch after installing the project and OSMesa:
+
+```sh
+MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 \
+python -m ping_pong_sim.demos.closed_loop_demo --port 8776
+```
+
+Functional RGB-to-contact build tests inject fixed modeled detection/solve costs
+(2/5 ms) so host speed does not decide pass/fail; real image processing, fitting,
+planning and contact still run. Functional tests also use a generous 1 s / 300
+evaluation search budget rather than asserting accuracy under build-host timing.
+This is a test-only fixture: the running demo
+still charges actual measured wall time. Separate controlled physical tests cover
+both small-error hits and deliberately displaced misses, plus absent/late plans.
+
+Physical and causal tests: `tests/test_timing_return.py`,
+`tests/test_closed_loop_demo.py`; browser acceptance:
+`tools/validation/verify_closed_loop_demo.cjs`. Rendering tests require
+`TEST_NATIVE_RENDER=1`. Installed-wheel and browser outcomes are recorded in the
+[earlier velocity-goal audit](../reports/closed-loop-20261208.md). The
+[target correction audit](../reports/closed-loop-target-20261208.md) supersedes
+those outcomes: 90 installed-wheel tests passed, and browser target/marker/physical
+return checks passed. The recorded production camera-driven run had 16.36 mm
+physical target error within its 50 mm tolerance. Docker execution is not inferred from them.
+
+An intermediate adapter exposed a 389 mm physical miss despite a close predictor
+result. That exposed both bypassed existing contact calibration and under-resolved
+stiff contact. The adapter now reuses the frozen controller model and accepted
+contact timestep. The target audit preserves that failure and records the final
+physical result separately. Solver success alone is never counted as successful
+actual targeting; arbitrary targets and loaded-host deadline failures remain.
+
+## Specified target correction
+
+Magenta cross/sphere marks the specified target in the native overview. Cyan
+sphere marks the interception point only after a command becomes effective;
+the latest eligible point freezes with the committed stroke. Neither marker is
+inserted into sensor RGB. Green is predicted outgoing flight; yellow is actual
+world flight. The solver receives only the camera-derived predicted intercept
+and the original requested target, never world rollout feedback.
+
+The audit separately reports solver status, predictor target error, actual
+position/error at **scheduled hit deadline + requested post-hit duration**, and
+physical_target_met. This fixed scoring time is not moved to the closest pass
+or actual impact. Misses and deadline failures remain in the report. The world
+retains table and net, while the accepted flight solver is collision-free: net/
+table collisions and contact/estimation mismatch can make physical error larger
+than predicted. This correction wires the requested pipeline; it is not a claim
+of guaranteed target accuracy or experimentally validated racket physics.

@@ -1,11 +1,11 @@
 # Baseline vs calibrated: local Docker demo
 
 Requires Docker Engine/Desktop with Docker Compose v2. Run the commands below
-from the repository root (the directory containing compose.calibrated.yaml).
+from the repository root (the directory containing docker/compose/compose.calibrated.yaml).
 
 ## Start
 
-docker compose -f compose.calibrated.yaml up --build
+docker compose -f docker/compose/compose.calibrated.yaml up --build
 
 Open http://localhost:8768 in your browser. First build downloads the base image,
 Debian libraries and Python packages; internet access is required for building.
@@ -31,14 +31,14 @@ original requested time. Not a real hardware/real-time demonstration.
 
 ## Stop
 
-docker compose -f compose.calibrated.yaml down
+docker compose -f docker/compose/compose.calibrated.yaml down
 
 ## Alternative Docker commands (no Compose)
 
-docker build -f Dockerfile.calibrated -t ping-pong-calibrated .
+docker build -f docker/Dockerfile.calibrated -t ping-pong-calibrated .
 docker run --rm --init -p 127.0.0.1:8768:8080 ping-pong-calibrated
 
-If8768 is occupied,change the host-side port in compose.calibrated.yaml, e.g.
+If8768 is occupied,change the host-side port in docker/compose/compose.calibrated.yaml, e.g.
 127.0.0.1:8769:8080,and open http://localhost:8769. Binding defaults to loopback,
 not your LAN. No host directory/socket mounts or privileged mode are required.
 

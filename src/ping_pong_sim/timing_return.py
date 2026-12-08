@@ -10,10 +10,10 @@ from functools import lru_cache
 from .calibrated_contact import CalibratedContactLaw
 from .direct_contact import search_direct_contact, DirectContactConfig
 from .inverse_shot import ShotTarget, PositionGoal
-from .rgb_table_scene import scene_xml, launch
+from .demos.rgb_table_scene import scene_xml, launch
 from .ball_physics import RADIUS, TIMESTEP, Aerodynamics, CONTACT_SOLIMP
 from .inverse_contact_dynamics import _quat_from_z
-from .contact_comparison import STIFFNESS, DAMPING
+from .demos.contact_comparison import STIFFNESS, DAMPING
 
 
 @dataclass(frozen=True)

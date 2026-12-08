@@ -2,7 +2,7 @@
 import json
 import numpy as np
 import pytest
-from ping_pong_sim.interception_demo import make_pair, select_solver, make_case
+from ping_pong_sim.demos.interception_demo import make_pair, select_solver, make_case
 
 
 @pytest.fixture(scope='module')
@@ -50,7 +50,7 @@ def test_both_solutions_execute_real_collision(pair):
 
 
 def test_toggle_retains_cached_solution_and_playback_settings(pair, monkeypatch):
-    import ping_pong_sim.interception_demo as demo
+    import ping_pong_sim.demos.interception_demo as demo
     def forbidden(*a, **k):
         raise AssertionError('toggling must not solve or execute again')
     monkeypatch.setattr(demo, 'make_case', forbidden)
@@ -72,7 +72,7 @@ def test_clip_query_routes_and_caches_both_solvers_without_switching_focus():
     import threading
     from urllib.request import urlopen
     from urllib.error import HTTPError
-    from ping_pong_sim.inverse_contact_demo import Server
+    from ping_pong_sim.demos.inverse_contact_demo import Server
     calls=[]
     def factory(seed):
         pair={}

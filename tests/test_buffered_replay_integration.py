@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from ping_pong_sim.buffered_replay import BufferedReplayState
-from ping_pong_sim.demo_server import make_handler
+from ping_pong_sim.demos.demo_server import make_handler
 
 
 @pytest.mark.skipif(os.environ.get('TEST_RENDER') != '1', reason='Opt-in spawned OSMesa worker/HTTP integration')

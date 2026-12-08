@@ -3,11 +3,11 @@ import numpy as np
 import pytest
 from ping_pong_sim.forward_flight import BallState
 from ping_pong_sim.inverse_shot import ShotTarget, PositionGoal
-from ping_pong_sim.solver_flight_demo import simulate, prepare
+from ping_pong_sim.demos.solver_flight_demo import simulate, prepare
 
 
 def test_world_execution_does_not_use_predictor(monkeypatch):
-    import ping_pong_sim.solver_flight_demo as demo
+    import ping_pong_sim.demos.solver_flight_demo as demo
     def forbidden(*args, **kwargs):
         raise AssertionError('world execution consulted predictor')
     monkeypatch.setattr(demo, 'predict_states', forbidden)
@@ -26,7 +26,7 @@ def test_invalid_case_rejected_before_loading(seed,index):
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER')!='1', reason='opt-in native rendering')
 def test_native_renderer_distinct_frames():
-    from ping_pong_sim.solver_flight_demo import NativeRenderer, MODES
+    from ping_pong_sim.demos.solver_flight_demo import NativeRenderer, MODES
     launch = BallState([-.7,0,1.2],[3,0,1],[0,0,0])
     target = ShotTarget(position=PositionGoal([-.4,0,1.2],.05))
     times = np.linspace(0,.04,5)

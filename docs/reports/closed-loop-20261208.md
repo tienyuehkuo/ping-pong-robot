@@ -3,7 +3,7 @@
 The previous point-only timing replay did not execute the promised return. This
 revision adds camera-derived inverse contact planning, an actual moving finite
 racket in continuous MuJoCo physics, and independently rendered outgoing RGB
-observation. See [run instructions](../../README.closed-loop.md).
+observation. See [run instructions](../demos/closed-loop.md).
 
 ## Measured default run
 

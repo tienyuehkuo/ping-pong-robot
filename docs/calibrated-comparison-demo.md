@@ -2,7 +2,7 @@
 
 Run from repository root (the benchmark scenario generator is a root harness):
 
-DISPLAY=:98 MUJOCO_GL=glfw PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 PORT=8768 .venv/bin/python -m ping_pong_sim.calibrated_comparison --host 127.0.0.1
+DISPLAY=:98 MUJOCO_GL=glfw PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 PORT=8768 .venv/bin/python -m ping_pong_sim.demos.calibrated_comparison --host 127.0.0.1
 
 On a headless machine start Xvfb :98 -screen 0 1920x1080x24 -nolisten tcp.
 This host lacks working EGL

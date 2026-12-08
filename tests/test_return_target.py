@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from ping_pong_sim.timing_return import ReturnTarget, plan_return
 from ping_pong_sim.direct_contact import DirectContactConfig
-from ping_pong_sim.closed_loop_demo import generate_query
+from ping_pong_sim.demos.closed_loop_demo import generate_query
 
 
 @pytest.mark.parametrize('values',[{'x':float('nan')},{'z':float('inf')},{'duration_s':0},

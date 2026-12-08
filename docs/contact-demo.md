@@ -7,7 +7,7 @@ the standalone GIF exporter.
 Export a directly viewable slow-motion GIF without MuJoCo/OpenGL, browser services,
 or additional dependencies (NumPy and Pillow are already project dependencies):
 
-    PYTHONPATH=src .venv/bin/python -m ping_pong_sim.contact_demo --output results/contact-demo.gif --seed 7 --balls 6
+    PYTHONPATH=src .venv/bin/python -m ping_pong_sim.demos.contact_demo --output results/contact-demo.gif --seed 7 --balls 6
 
 A neighboring JSON file records every incident/outgoing vector, regime, impulse,
 slip vector, seed and display scale. Change --seed for a different reproducible
@@ -19,9 +19,9 @@ coefficients; the defaults e=0.8 and mu=0.3 are not calibrated table or rubber d
 Use a checkout containing the contact-demo module (the PR #11 branch until it
 is merged). From the repository root:
 
-    docker build -t ping-pong-demo .
+    docker build -f docker/Dockerfile -t ping-pong-demo .
     mkdir -p results
-    docker run --rm --entrypoint python -v "$PWD/results:/app/results" ping-pong-demo -m ping_pong_sim.contact_demo --output /app/results/contact-demo.gif --seed 7 --balls 6
+    docker run --rm --entrypoint python -v "$PWD/results:/app/results" ping-pong-demo -m ping_pong_sim.demos.contact_demo --output /app/results/contact-demo.gif --seed 7 --balls 6
 
 Open results/contact-demo.gif in a browser or image viewer. The JSON metrics
 are in results/contact-demo.json. No port mapping is needed: this command exports

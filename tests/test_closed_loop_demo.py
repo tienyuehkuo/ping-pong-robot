@@ -2,8 +2,8 @@ import json
 import os
 import numpy as np
 import pytest
-from ping_pong_sim import timing_demo as demo
-from ping_pong_sim.timing_demo import make_batch
+from ping_pong_sim.demos import timing_demo as demo
+from ping_pong_sim.demos.timing_demo import make_batch
 
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER') != '1',reason='native rendering opt-in')

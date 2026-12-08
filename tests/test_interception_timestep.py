@@ -2,7 +2,7 @@ import json
 import inspect
 from ping_pong_sim.inverse_shot import SearchConfig
 import pytest
-from ping_pong_sim import interception_demo as demo
+from ping_pong_sim.demos import interception_demo as demo
 
 
 def test_adopted_search_default():

@@ -6,7 +6,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 import numpy as np
 import pytest
-from ping_pong_sim import multiview_demo as demo
+from ping_pong_sim.demos import multiview_demo as demo
 from ping_pong_sim.forward_flight import BallState, predict_states
 
 

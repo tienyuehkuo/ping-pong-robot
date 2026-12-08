@@ -6,25 +6,25 @@ From this source checkout (or extracted demo source bundle), with Docker Desktop
 or Docker Engine + Compose installed:
 
 ```sh
-docker compose -f compose.bearing-flight.yaml up --build
+docker compose -f docker/compose/compose.bearing-flight.yaml up --build
 ```
 
 Open http://localhost:8772 after the container logs say Ready. First launch
 builds a wheel, installs dependencies and runs estimator + native-render tests.
 No GPU, X server, Python installation or host graphics drivers are needed.
-Stop with Ctrl-C, then docker compose -f compose.bearing-flight.yaml down.
+Stop with Ctrl-C, then docker compose -f docker/compose/compose.bearing-flight.yaml down.
 
 Default is 0.001 rad synthetic tangent-plane noise and 16 observations at 30 FPS
 (0..0.5 seconds), with 20 seeded random launches. Change these settings in the
 browser without rebuilding. To change startup defaults, edit the environment
-values in compose.bearing-flight.yaml, or create a .env file alongside it:
+values in docker/compose/compose.bearing-flight.yaml, or create a .env file alongside it:
 
 ```text
 BEARING_NOISE=0
 BEARING_OBSERVATIONS=16
 ```
 
-Restart with docker compose -f compose.bearing-flight.yaml up --build --force-recreate.
+Restart with docker compose -f docker/compose/compose.bearing-flight.yaml up --build --force-recreate.
 Compare noise 0, 0.0001 and 0.001; even zero noise does not guarantee
 exact recovery or unique spin. Try 6 observations to expose short-window depth sensitivity. Accepted
 observation counts: 4..25 (four samples are retained as an explicit
@@ -162,7 +162,7 @@ no-noise median must not obscure its five large-error cases.
 Reproduce the numerical run from an installed package or with PYTHONPATH=src:
 
 ```sh
-python -c 'from ping_pong_sim.bearing_demo import make_batch; import json; [print(noise,json.dumps(make_batch(noise=noise,count=16,seed=7,size=20)[1]["summary"])) for noise in (0.,.001)]'
+python -c 'from ping_pong_sim.demos.bearing_demo import make_batch; import json; [print(noise,json.dumps(make_batch(noise=noise,count=16,seed=7,size=20)[1]["summary"])) for noise in (0.,.001)]'
 ```
 
 Raw local runs are retained under ignored reports/bearing-demo/aero-benchmark.json.

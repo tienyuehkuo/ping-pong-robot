@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from ping_pong_sim.demo_server import HTML_PAGE
+from ping_pong_sim.demos.demo_server import HTML_PAGE
 
 
 def test_gauge_model_normalization_pending_zero_and_overflow():

@@ -1,0 +1,9 @@
+services:
+  two-view-demo:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile.multiview
+    ports:
+      - "127.0.0.1:8773:8080"
+    init: true
+    shm_size: "256mb"

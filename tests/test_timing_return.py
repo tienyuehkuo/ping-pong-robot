@@ -1,7 +1,7 @@
 """Physical execution acceptance: no plan/late plan never manufactures a hit."""
 from types import SimpleNamespace
 import numpy as np
-from ping_pong_sim.rgb_table_scene import launch
+from ping_pong_sim.demos.rgb_table_scene import launch
 from ping_pong_sim.timing_return import plan_return, execute_return
 from ping_pong_sim.virtual_time import TimingConfig
 from ping_pong_sim.direct_contact import DirectContactConfig

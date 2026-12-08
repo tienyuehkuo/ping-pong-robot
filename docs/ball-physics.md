@@ -35,7 +35,7 @@ A simple underdamped spring/damper gives reference restitution exp(-pi*zeta/sqrt
 .venv/bin/python -m pytest -q
 MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 TEST_RENDER=1 .venv/bin/python -m pytest -q
 .venv/bin/python physics_audit.py
-.venv/bin/python playground.py --seconds 2 --output results/aero-world
+.venv/bin/python -m ping_pong_sim.playground --seconds 2 --output results/aero-world
 ```
 
 The audit writes raw drop trajectories and metrics to `results/physics-audit/drops.json`, and isolated impact results to `impacts.json`. Earlier placeholder measurements were preserved locally in `results/physics-audit-candidate-32khz/baseline-drops.json`. The final `summary.json` records machine/software versions, source hashes, contact/aerodynamic settings, and whether sources changed during the run. Drop heights refer to the ball bottom’s initial clearance above the table; bounce height uses the same convention. Rebound speed is sampled after separation, so it includes a small gravity/time-discretization effect.

@@ -18,7 +18,7 @@ import numpy as np
 from ping_pong_sim import direct_contact as current
 from ping_pong_sim.calibrated_contact import CalibratedContactLaw
 from ping_pong_sim.forward_flight import predict_states
-from ping_pong_sim.interception_demo import state_target, serial
+from ping_pong_sim.demos.interception_demo import state_target, serial
 from ping_pong_sim.interception_dynamics import execute
 from ping_pong_sim.inverse_shot import PositionGoal, ScalarGoal
 from ping_pong_sim.surface_contact import ContactLaw

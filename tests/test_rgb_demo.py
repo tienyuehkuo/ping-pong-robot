@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 import numpy as np
 import pytest
-from ping_pong_sim import rgb_demo as demo
+from ping_pong_sim.demos import rgb_demo as demo
 
 
 @pytest.mark.parametrize('settings', [(-1, 0, 'clean'), (True, 0, 'clean'), (0, -1, 'clean'),
@@ -50,7 +50,7 @@ def test_http_routes_and_revision(monkeypatch):
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER') != '1', reason='native rendering opt-in')
 def test_native_per_arrival_pipeline_and_no_ball(monkeypatch):
-    from ping_pong_sim.rgb_table_scene import render_case
+    from ping_pong_sim.demos.rgb_table_scene import render_case
     captured = render_case(20261207, 0)
     monkeypatch.setattr(demo, 'render_case', lambda *args: captured)
     original = demo.estimate
@@ -87,7 +87,7 @@ def test_native_per_arrival_pipeline_and_no_ball(monkeypatch):
 
 
 def test_flight_family_diversity_and_repeatability():
-    from ping_pong_sim.rgb_table_scene import launch, flight_info, FLIGHT_FAMILIES
+    from ping_pong_sim.demos.rgb_table_scene import launch, flight_info, FLIGHT_FAMILIES
     states = [launch(20261207, 2*i) for i in range(8)]
     assert len(FLIGHT_FAMILIES) == 8
     assert len({flight_info(20261207, 2*i)['name'] for i in range(8)}) == 8

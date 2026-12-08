@@ -1,8 +1,8 @@
 import json,os
 import numpy as np
 import pytest
-from ping_pong_sim.calibrated_comparison import make_comparison,CalibratedRenderer
-from ping_pong_sim.solver_comparison import ComparisonServer
+from ping_pong_sim.demos.calibrated_comparison import make_comparison,CalibratedRenderer
+from ping_pong_sim.demos.solver_comparison import ComparisonServer
 
 @pytest.fixture(scope='module')
 def comparison():return make_comparison(0,budget=120)
@@ -22,7 +22,7 @@ def test_same_shot_independent_world_and_explicit_models(comparison):
     json.dumps(c['report'],allow_nan=False)
 
 def test_plans_finish_before_world(monkeypatch,comparison):
-    import ping_pong_sim.calibrated_comparison as m
+    import ping_pong_sim.demos.calibrated_comparison as m
     seq=[];real=m.search_direct_contact
     def plan(*a,**k):seq.append('plan');return real(*a,**k)
     def world(*a,**k):seq.append('world');return comparison['cases']['baseline']['interaction']

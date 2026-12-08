@@ -66,3 +66,10 @@ and trajectory dumps in ignored reports/ or results/; retain only explicitly
 curated reports and small reproducibility fixtures in Git. Preserve raw runs
 locally or in release artifacts; do not delete them during cleanup. Document new
 entrypoints in docs and keep the Docker demo runnable from an installed wheel.
+
+### Canonical-only organization (Joseph, 2026-12-08)
+
+- Browser/server/render integration lives only under `ping_pong_sim.demos`. Use canonical imports and CLI paths; do not add flat forwarding modules, sys.modules aliases or compatibility copies. Core modules remain at their existing non-demo paths.
+- Docker recipes live only under `docker/`; Compose definitions live only under `docker/compose/`. Launch those paths directly and keep repository-root build context. Do not add root symlinks or include wrappers.
+- `README.md` is the only root README. Detailed guides belong in `docs/demos/`, with one catalog and a research index. Update links instead of leaving redirect READMEs.
+- Update all code, test, console, Docker and documentation references together when moving files. Verify installed-wheel imports and canonical CLI entrypoints, Compose configurations and native/browser regression. Configuration validation is not Docker build/run proof.

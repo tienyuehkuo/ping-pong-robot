@@ -4,15 +4,15 @@
 
 Extract the supplied source archive, open a terminal in its ping-pong-robot folder, and run:
 
-    docker compose -f compose.solver-flight.yaml up --build
+    docker compose -f docker/compose/compose.solver-flight.yaml up --build
 
 Open http://localhost:8770. Startup and new-case preparation can take tens of seconds. Docker Desktop must be running on macOS/Windows; Linux needs Docker Engine with the Compose plugin. No Python, X server or GPU setup is required on the host. Stop with Ctrl-C; remove the container with:
 
-    docker compose -f compose.solver-flight.yaml down
+    docker compose -f docker/compose/compose.solver-flight.yaml down
 
 Without Compose:
 
-    docker build -f Dockerfile.solver-flight -t ping-pong-solver-flight .
+    docker build -f docker/Dockerfile.solver-flight -t ping-pong-solver-flight .
     docker run --rm --init -p 127.0.0.1:8770:8080 ping-pong-solver-flight
 
 The image builds and installs a wheel, bundles all 2,000 saved candidates, runs reconstruction and native-render smoke tests against the installed wheel, and serves as a non-root user with CPU-only OSMesa rendering. No benchmark rerun or external data mount is needed. The container starts at case 1 (an airborne placement example). All 1,000 case pairs remain selectable.
@@ -23,7 +23,7 @@ The image builds and installs a wheel, bundles all 2,000 saved candidates, runs 
 
 Run from the existing checkout:
 
-    DISPLAY=:99 MUJOCO_GL=glfw PYTHONPATH=src PORT=8770 .venv/bin/python -m ping_pong_sim.solver_flight_demo --host 127.0.0.1
+    DISPLAY=:99 MUJOCO_GL=glfw PYTHONPATH=src PORT=8770 .venv/bin/python -m ping_pong_sim.demos.solver_flight_demo --host 127.0.0.1
 
 A working native graphics backend is required. On this host, GLFW on a local Xvfb display works; OSMesa/EGL are unavailable. A headless display can be started with:
 

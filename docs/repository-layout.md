@@ -1,12 +1,31 @@
 # Repository layout
 
-- `src/ping_pong_sim/`: reusable prediction, world evaluation and demo code.
-- `src/ping_pong_sim/data/`: versioned runtime assets, including the frozen calibration; included in installed wheels.
-- `src/ping_pong_sim/experiments/`: offline acquisition, evaluation and report commands. Run as modules, not standalone scripts.
-- `tests/fixtures/contact-calibration/`: the 36 calibration and 12 validation observations and preregistered targets.
-- `docs/reports/calibrated-contact/`: curated PDF and compact machine-readable evaluation/robustness summaries.
-- `tools/validation/`: optional browser verification and PDF export.
-- `reports/`, `results/`: ignored generated runs, trajectories, logs, screenshots and deliverables. Not runtime dependencies.
+## Current architecture
+
+- `src/ping_pong_sim/`: reusable core modules. Physics: `ball_physics`, `surface_contact`, `contact_models`, `forward_flight`; perception: `ball_observation`, `camera_bearing`; estimation: `bearing_*`, `multiview_bearing`, `table_hit_detection`; planning: `direct_contact`, `contact_search`, inverse solvers; timing/execution: `virtual_time`, `timing_return`, dynamics modules. This cleanup does not alter their algorithms.
+- `src/ping_pong_sim/demos/`: canonical HTTP/browser orchestration, renderers and scene integration. These are not controller algorithms. Intra-demo imports use canonical siblings.
+- Former flat demo modules have been removed. Source, tests, console scripts and container entrypoints import `ping_pong_sim.demos` directly; there are no forwarding modules or import aliases.
+- `src/ping_pong_sim/experiments/`: offline acquisition/evaluation/report commands. Original module names are retained; use `python -m`.
+- `src/ping_pong_sim/data/`: wheel-bundled runtime assets and frozen models. Never move these into generated report directories.
+- `docker/Dockerfile*`: the only image recipes. For example, `docker build -f docker/Dockerfile.closed-loop -t ping-pong-closed-loop .`. Keep build context at repository root; no root Dockerfile symlinks remain.
+- `docker/compose/`: the only Compose definitions, with build context resolved back to repository root. Launch directly: `docker compose -f docker/compose/compose.closed-loop.yaml up --build`. Root include wrappers were removed, so no Compose `include` feature is needed. Service names, ports and behavior are unchanged; Python module entrypoints now use canonical paths.
+- `docs/demos/`: maintained launch guides. Former root demo READMEs have been removed rather than retained as redirects. [README](../README.md) is the single project entrypoint; [demo catalog](demos/README.md) distinguishes diagnostic baselines from the recommended physical return.
+- `tests/fixtures/`: versioned reproducibility inputs, including contact calibration/validation data.
+- `tools/validation/`: optional browser acceptance and report export, not runtime dependencies.
+- `docs/reports/`, `docs/audits/`: retained curated evidence, indexed by the [research guide](research-index.md).
+- Root `reports/`, `results/`: ignored local generated runs, trajectories, logs and screenshots. Cleanup does not delete them or make them runtime dependencies.
+
+## Canonical demo entrypoints
+
+Use `python -m ping_pong_sim.demos.closed_loop_demo --port 8776`. All demo modules follow this `ping_pong_sim.demos.<module>` form. Old flat demo paths intentionally no longer resolve. Console commands `ping-pong-demo` and `ping-pong-playground` remain valid; their installed targets point directly to canonical modules.
+
+## Verification
+
+Install `python -m pip install -e ".[test]"`, then run `python -m pytest -q`. For Linux CPU rendering, install OSMesa, set `MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 TEST_NATIVE_RENDER=1`, and run pytest again. Skipped tests are not successful render checks.
+
+To verify wheel isolation, build a wheel with a standard build frontend, install it in a clean environment, and run tests outside source import paths (`--override-ini=pythonpath=`). `tests/test_demo_package.py` checks canonical imports/CLI entrypoints, asset lookup and absence of legacy demo modules. `tests/test_cleanup_layout.py` checks absence of root wrappers, canonical Compose paths and maintained documentation links; `tests/test_repository_layout.py` retains runtime-asset and experiment-import checks.
+
+Start the installed closed-loop server and run `node tools/validation/verify_closed_loop_demo.cjs` for animation, pause/scrub/replay, target editing, physical execution, outgoing evidence, timeline and trace export. See the validator header for URL and Chromium environment variables. Docker configuration validation is separate from actual container build/run; report both honestly.
 
 ## Reproduce calibration
 
