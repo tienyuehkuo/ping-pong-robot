@@ -43,6 +43,14 @@ of camera → estimate → return plan → racket → collision → outgoing RGB
 Keep simulation/render overhead separate from the virtual real-time clock;
 charge measured controller computation and configured delays before execution.
 
+### Timing-dependent physical tests
+
+Do not assert that the timestamp-ignored baseline must miss: finite racket
+geometry can still hit, and measured runtimes change selected plans across hosts.
+Use fixed modeled costs only in functional test fixtures, retain measured timing
+in the running demo, and cover controlled hit/miss geometries separately.
+Lesson: Mac Docker build failed on this invalid assertion, 2026-12-08.
+
 ## Repository hygiene
 
 Keep runnable Python experiment tooling in ping_pong_sim.experiments, invoked

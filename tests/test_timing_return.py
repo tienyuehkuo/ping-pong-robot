@@ -41,6 +41,15 @@ def test_no_plan_and_late_command_preserve_actual_free_flight():
     assert np.linalg.norm(np.array(none['positions'][-1])-none['positions'][0]) > 1
 
 
+def test_ignored_policy_can_hit_with_a_small_placement_error():
+    # Regression for the Mac Docker failure: 'ignored' is not a miss oracle.
+    update=fixture_update()
+    update['ignored_point']=(np.asarray(update['aware_point'])+[0,.02,0]).tolist()
+    record=execute_return(20261207,0,[update],TimingConfig(),policy='ignored',follow=.12)
+    assert record['contact_count']==1
+    assert record['outgoing']['velocity'][0]<0
+
+
 def test_delay_ignored_placement_misses_without_state_substitution():
     u=fixture_update()
     aware=execute_return(20261207,0,[u],TimingConfig(),follow=.12)

@@ -12,11 +12,15 @@ const assert=require('assert');
   await page.waitForFunction(()=>window.demoStats&&(demoStats.ready||demoStats.error),null,{timeout:240000});
   assert(!await page.evaluate(()=>demoStats.error));
   const b=await page.evaluate(async()=>await(await fetch('./batch')).json());
-  assert(b.summary.aware.contact_count===1);assert(b.summary.ignored.contact_count===0);
+  assert(b.summary.aware.contact_count===1);
+  for(const policy of ['aware','ignored']) {
+   assert.equal(b.summary[policy].contact_count,b.executions[policy].contact_count);
+   assert.equal(b.summary[policy].contact_time_s,b.executions[policy].contact_time);
+  }
   assert(b.summary.aware.actual_outgoing_diagnostic.velocity[0]<0);
   assert(b.summary.aware.camera_derived_outgoing_fit.velocity[0]<0);
   assert(b.events.some(e=>e.requested_paths.aware.length>2));
-  checks.requestedAndActualPaths=true;checks.cameraDerivedPhysicalContact=true;checks.independentIgnoredMiss=true;checks.outgoingRgbEstimate=true;
+  checks.requestedAndActualPaths=true;checks.cameraDerivedPhysicalContact=true;checks.independentExecutionDiagnostics=true;checks.outgoingRgbEstimate=true;
   for(const e of b.events){for(const p of ['aware','ignored']){
    assert(e.outgoing_delivered[p].every(d=>!d||d.arrival_s<=e.time_s));
    assert(e.outgoing_observed[p].every(d=>!d||d.available_s<=e.time_s));

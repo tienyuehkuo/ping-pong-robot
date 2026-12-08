@@ -55,6 +55,9 @@ Outgoing RGB capture is fixed from deadline+25 ms onward, independently of true
 contact/miss. Its single-flight fit uses deadline+25..160 ms captures, never
 truth-selected separation/bounce timestamps. A collision/bounce or missed hit
 inside that window can invalidate the fit; angular residual/status are exported.
+Ignoring timestamps does **not** guarantee a miss: a finite-radius racket can
+still contact the ball, and measured host timings change the chosen plan. The
+comparison reports both actual outcomes instead of requiring one to fail.
 No accepted detections means no fabricated estimate. Spin remains weakly
 observable. These are limitations, not suppressed failed trials.
 
@@ -84,6 +87,12 @@ Native launch after installing the project and OSMesa:
 MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 \
 python -m ping_pong_sim.closed_loop_demo --port 8776
 ```
+
+Functional RGB-to-contact build tests inject fixed modeled detection/solve costs
+(2/5 ms) so host speed does not decide pass/fail; real image processing, fitting,
+planning and contact still run. This is a test-only fixture: the running demo
+still charges actual measured wall time. Separate controlled physical tests cover
+both small-error hits and deliberately displaced misses, plus absent/late plans.
 
 Physical and causal tests: `tests/test_timing_return.py`,
 `tests/test_closed_loop_demo.py`; browser acceptance:
