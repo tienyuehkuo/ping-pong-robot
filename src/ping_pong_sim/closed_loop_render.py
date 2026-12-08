@@ -11,7 +11,7 @@ import numpy as np
 from .rgb_demo import png
 from .camera_bearing import frame_to_bearing
 from .multiview_bearing import estimate
-from .timing_render import add_path
+from .timing_render import add_path, add_target
 from .experiments.rgb_bearing_audit import degrade
 
 
@@ -42,6 +42,11 @@ def render_execution(record, events, calibrations, config, *, side=2, worker_fre
         mujoco.mj_forward(model, data)
     camera = mujoco.MjvCamera(); camera.lookat[:] = [0, 0, .25]
     camera.distance = 4.7; camera.azimuth = 135; camera.elevation = -26
+    # Frame the known user target, never a future actual ball outcome.
+    target=events[0].get('target_position') if events else None
+    if target is not None and np.linalg.norm(target)>1.8:
+        camera.lookat[:]=np.asarray(target)/2
+        camera.distance=max(4.7,float(np.linalg.norm(target))*2.5)
     assets = {}; captures = []
     # Fixed post-deadline acquisition schedule; NOT selected from actual contact.
     # Failed/missed hits retain these same captures.
@@ -98,6 +103,13 @@ def render_execution(record, events, calibrations, config, *, side=2, worker_fre
             add_path(renderer.scene,np.asarray(record['positions'])[::3],[1,.8,.15,1])
             add_path(renderer.scene,event.get('solved_path_world',[]),[.1,.95,1,1] if side==2 else [1,.3,.7,1])
             add_path(renderer.scene,event.get('requested_paths',{}).get('aware' if side==2 else 'ignored',[]),[.3,1,.35,1])
+            target=event.get('target_position')
+            add_target(renderer.scene,target,[1,.15,1,1])
+            if target is not None:
+                for axis in (0,1,2):
+                    offset=np.eye(3)[axis]*.10
+                    add_path(renderer.scene,[np.asarray(target)-offset,np.asarray(target)+offset],[1,.15,1,1])
+            add_target(renderer.scene,event.get('interception_points',{}).get('aware' if side==2 else 'ignored'),[.1,.95,1,1])
             assets[(side,i,False)] = png(renderer.render().copy())
     metadata = [{k:v for k,v in c.items() if k != 'image'} for c in captures]
     return assets, dict(captures=metadata,detections=detections,fit=fitted,fit_error=error,

@@ -4,21 +4,24 @@ import numpy as np
 from ping_pong_sim.rgb_table_scene import launch
 from ping_pong_sim.timing_return import plan_return, execute_return
 from ping_pong_sim.virtual_time import TimingConfig
+from ping_pong_sim.direct_contact import DirectContactConfig
 
 
 def fixture_update():
     p,v,w=launch(20261207,0)
     # Explicit synthetic controller fixture, not a deployed truth feed.
     fit=SimpleNamespace(position=p,velocity=v,spin=w,epoch=1.,dt=.001)
-    plan=plan_return(fit,.45)
+    plan=plan_return(fit,.45,search_config=DirectContactConfig(wall_time_s=1,max_evaluations=300,
+                     starts=1,verification_candidates=1,dt=.064,verify_dt=.001))
     return dict(id='fixture',effective_s=.2,result=dict(return_plan=plan),
                 aware_point=plan['contact_position'],ignored_point=[0,2,1])
 
 
 def test_accepted_inverse_plan_contract_and_physical_contact():
     update=fixture_update(); plan=update['result']['return_plan']
-    assert plan['planner'].startswith('accepted analytical')
-    np.testing.assert_allclose(plan['predicted_outgoing_velocity'],[-5,0,3],atol=1e-8)
+    assert plan['planner'].startswith('accepted search_direct_contact')
+    assert plan['predicted_target_error_m'] < .05
+    assert plan['target_position'] == [-.8,.2,.35]
     record=execute_return(20261207,0,[update],TimingConfig(),follow=.12)
     assert record['contact_count'] >= 1
     assert .40 < record['contact_time'] < .49
@@ -59,3 +62,18 @@ def test_delay_ignored_placement_misses_without_state_substitution():
     ts=np.array(aware['times']); mask=ts<.40
     np.testing.assert_array_equal(np.array(aware['positions'])[mask],np.array(ignored['positions'])[mask])
     assert not np.allclose(aware['positions'][-1],ignored['positions'][-1])
+
+
+def test_frozen_contact_model_and_timestep_convergence():
+    from ping_pong_sim.ball_physics import TIMESTEP
+    u=fixture_update()
+    assert u['result']['return_plan']['contact_model']['type']=='existing frozen calibrated-contact.json'
+    records=[execute_return(20261207,0,[u],TimingConfig(),follow=.4,contact_dt=dt)
+             for dt in (TIMESTEP,TIMESTEP/2)]
+    for r in records:
+        assert r['incoming_timestep_s']==.0001
+        assert r['contact_count']==1
+        assert np.linalg.norm(np.asarray(r['positions'][-1])-[-.8,.2,.35])<.05
+    # Numerical refinement, not fitting the world/contact material to this target.
+    assert np.linalg.norm(np.asarray(records[0]['positions'][-1])-records[1]['positions'][-1])<.01
+    assert np.linalg.norm(np.asarray(records[0]['outgoing']['velocity'])-records[1]['outgoing']['velocity'])<.03

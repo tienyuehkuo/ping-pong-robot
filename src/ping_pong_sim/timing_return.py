@@ -1,34 +1,81 @@
-"""Estimate-only analytical return planning; independent continuous MuJoCo execution."""
+"""Estimate-only target-based racket planning; independent continuous MuJoCo execution."""
 import numpy as np
 import mujoco as m
 from .forward_flight import BallState, predict_states
-from .inverse_contact import solve_contact
-from .surface_contact import ContactLaw
+from dataclasses import dataclass, asdict
+import math
+import json
+from importlib.resources import files
+from functools import lru_cache
+from .calibrated_contact import CalibratedContactLaw
+from .direct_contact import search_direct_contact, DirectContactConfig
+from .inverse_shot import ShotTarget, PositionGoal
 from .rgb_table_scene import scene_xml, launch
-from .ball_physics import MASS, RADIUS, Aerodynamics, CONTACT_SOLIMP
+from .ball_physics import RADIUS, TIMESTEP, Aerodynamics, CONTACT_SOLIMP
 from .inverse_contact_dynamics import _quat_from_z
 from .contact_comparison import STIFFNESS, DAMPING
 
 
-def plan_return(fit, deadline_s):
-    """Use the accepted exact-target contact inverse, no simulator trials.
+@dataclass(frozen=True)
+class ReturnTarget:
+    """World-space point at a fixed elapsed post-hit time; not a table landing."""
+    x: float = -.8
+    y: float = .2
+    z: float = .35
+    duration_s: float = .4
+    tolerance_m: float = .05
 
-    Goal is a return VELOCITY (-5 x, +3 z, mirrored for reverse incoming),
-    retaining estimated spin. This is not an optimized landing target.
+    def __post_init__(self):
+        if not all(math.isfinite(v) for v in asdict(self).values()):
+            raise ValueError('Target values must be finite')
+        if not (.05 <= self.duration_s <= .65):
+            raise ValueError('Target duration must be 0.05..0.65 seconds')
+        if not (0 < self.tolerance_m <= 1):
+            raise ValueError('Target tolerance must be positive and at most 1 metre')
+        if max(abs(self.x),abs(self.y),abs(self.z)) > 5:
+            raise ValueError('Demo target coordinates must be within +/-5 metres (not a table constraint)')
+
+    @property
+    def position(self):
+        return [self.x,self.y,self.z]
+
+
+@lru_cache(maxsize=1)
+def frozen_contact_law():
+    """Existing pre-identified controller asset, never fitted to this shot/world run."""
+    return CalibratedContactLaw(**json.loads(files('ping_pong_sim').joinpath('data/calibrated-contact.json').read_text())['law'])
+
+
+def plan_return(fit, deadline_s, target=None, *, search_config=None):
+    """Reuse accepted direct racket-contact/free-flight search on RGB estimates only.
+
+    All search and fine verification run inside the scheduler's measured solve.
+    No world trials, hard-coded outgoing velocity, or fabricated fallback contact.
     """
+    target = target or ReturnTarget()
     state = predict_states(BallState(fit.position,fit.velocity,fit.spin,fit.epoch),[1+deadline_s],dt=fit.dt)[0]
-    direction = -1. if state.velocity[0] >= 0 else 1.
-    desired = np.array([5*direction,0.,3.])
-    solved = solve_contact(state.velocity,state.spin,desired,state.spin,ContactLaw(.8,.3))
-    if solved.status != 'solved':
+    goal = ShotTarget(position=PositionGoal(target.position,target.tolerance_m,target.tolerance_m))
+    config = search_config or DirectContactConfig(wall_time_s=.08,max_evaluations=120,
+                starts=1,verification_candidates=1,dt=.064,verify_dt=.001)
+    solved = search_direct_contact(state,goal,frozen_contact_law(),config=config,duration=target.duration_s)
+    candidate = solved.candidate
+    if candidate is None:
         return None
-    requested_states=predict_states(BallState(state.position,desired,state.spin,1+deadline_s),np.linspace(1+deadline_s,1+deadline_s+.65,41),dt=.002)
+    requested_states = predict_states(candidate.launch,np.linspace(state.time,state.time+.65,41),dt=.001)
     return dict(requested_outgoing_path=[s.position.tolist() for s in requested_states],
-                contact_position=state.position.tolist(),normal=solved.surface.normal.tolist(),
-                surface_velocity=solved.surface.point_velocity.tolist(),deadline_s=deadline_s,
+                contact_position=state.position.tolist(),normal=candidate.surface.normal.tolist(),
+                surface_velocity=candidate.surface.point_velocity.tolist(),deadline_s=deadline_s,
                 estimated_incoming_velocity=state.velocity.tolist(),estimated_incoming_spin=state.spin.tolist(),
-                requested_outgoing_velocity=desired.tolist(),predicted_outgoing_velocity=solved.replay.velocity.tolist(),
-                planner='accepted analytical solve_contact; velocity goal, no landing/net optimization')
+                requested_outgoing_velocity=candidate.launch.velocity.tolist(),
+                predicted_outgoing_velocity=candidate.launch.velocity.tolist(),
+                target=asdict(target),target_position=target.position,
+                target_time_s=deadline_s+target.duration_s,
+                predicted_target_position=candidate.arrival.position.tolist(),
+                predicted_target_error_m=float(np.linalg.norm(candidate.arrival.position-target.position)),
+                contact_model=dict(type='existing frozen calibrated-contact.json',law=asdict(frozen_contact_law())),
+                solver_status=solved.status,solver_termination=solved.termination,
+                solver_evaluations=solved.evaluations,solver_wall_s=solved.elapsed_s,
+                planner='accepted search_direct_contact: specified world-space position at fixed post-hit time; no net/table optimization')
 
 
 def world_xml():
@@ -37,13 +84,15 @@ def world_xml():
     return scene_xml().replace('</worldbody>',racket+'</worldbody>').replace('</mujoco>',pair+'</mujoco>')
 
 
-def execute_return(seed, case, updates, config, policy='aware', follow=.65):
+def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, contact_dt=TIMESTEP):
     """Latest effective plan until fixed 40 ms pre-hit commit, then one stroke.
 
     Unconstrained prescribed racket positioning at activation is explicit; after
     commitment it translates continuously through the predicted contact point.
     No ball assignment except its launch. No truth feedback into selection/motion.
     """
+    if not math.isfinite(contact_dt) or not 0 < contact_dt <= TIMESTEP:
+        raise ValueError('contact_dt must be positive and no larger than accepted contact TIMESTEP')
     xml = world_xml(); model=m.MjModel.from_xml_string(xml); data=m.MjData(model)
     ball=model.body('ball').id; racket=model.body('racket').id
     bq=model.jnt_qposadr[model.body_jntadr[ball]]; bv=model.jnt_dofadr[model.body_jntadr[ball]]
@@ -59,9 +108,9 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65):
     names=('times','positions','velocities','spins','quaternions','racket_positions','racket_quaternions','contact')
     samples={k:[] for k in names}
     aero=Aerodynamics(); vel=np.zeros(6); gb=model.geom('ball').id; gr=model.geom('racket_geom').id
-    duration=config.hit_time_s+follow; dt=.0001; total=round(duration/dt); stride=round(1/(120*dt))
-    for k in range(total+1):
-        t=k*dt
+    duration=config.hit_time_s+follow; next_sample=0.
+    while True:
+        t=float(data.time)
         # Only a command whose effect time has elapsed can move the racket.
         if t >= cutoff-1e-12 and chosen is not None:
             active=chosen
@@ -86,13 +135,19 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65):
             outgoing=dict(time_s=t,position=data.qpos[bq:bq+3].tolist(),velocity=vel[3:].tolist(),spin=vel[:3].tolist())
         for other in others-prev-{gr}:
             env.append(dict(time_s=t,object=model.geom(other).name,position=data.qpos[bq:bq+3].tolist()))
-        if k%stride==0 or k==total:
+        if t+1e-10 >= next_sample or t >= duration-1e-10:
             vals=(t,data.qpos[bq:bq+3],vel[3:],vel[:3],data.qpos[bq+3:bq+7],data.qpos[rq:rq+3],data.qpos[rq+3:rq+7],touching)
             for name,value in zip(names,vals):samples[name].append(np.asarray(value).tolist())
-        if k==total:break
+            next_sample+=1/120
+        if t >= duration-1e-10:break
+        # Keep the incoming camera scene integration unchanged. Resolve the stiff
+        # added racket contact at the existing accepted contact-model timestep
+        # after the fixed preparation boundary, even for absent/late commands.
+        model.opt.timestep=min(.0001 if t<cutoff-1e-12 else contact_dt,duration-t,
+                               cutoff-t if t<cutoff-1e-12 else float("inf"))
         force,torque=aero.wrench(vel[3:],vel[:3]); data.xfrc_applied[ball,:3]=force; data.xfrc_applied[ball,3:]=torque
         m.mj_step(model,data); was=touching; prev=others
-    return dict(xml=xml,**samples,contact_count=count,contact_time=onset,outgoing=outgoing,environment_contacts=env,
+    return dict(xml=xml,incoming_timestep_s=.0001,contact_timestep_s=contact_dt,**samples,contact_count=count,contact_time=onset,outgoing=outgoing,environment_contacts=env,
                 committed_update=None if chosen is None else chosen['id'],commit_cutoff_s=cutoff,
                 activation_s=None if chosen is None else cutoff,
-                note='Independent native contact; only launch initializes ball. Latest effective plan before deadline-40ms frozen; unconstrained placement at fixed commit time then continuous translation. No world feedback.')
+                note='Independent native contact; only launch initializes ball. Latest effective plan before deadline-40ms frozen; unconstrained placement at fixed commit time then continuous translation. Incoming scene integration retained until commit; stiff racket contact uses accepted contact TIMESTEP after commit. No world feedback.')

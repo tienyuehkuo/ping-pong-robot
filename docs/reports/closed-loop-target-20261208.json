@@ -1,0 +1,231 @@
+{
+  "scope": "Specified original position/time target to accepted direct-contact solver, camera estimates only; independent physical execution",
+  "target": {
+    "x": -0.8,
+    "y": 0.2,
+    "z": 0.35,
+    "duration_s": 0.4,
+    "tolerance_m": 0.05
+  },
+  "execution": {
+    "contact_count": 1,
+    "contact_time_s": 0.45090625000002116,
+    "committed_update": "0:7",
+    "commit_cutoff_s": 0.41000000000000003,
+    "target": {
+      "x": -0.8,
+      "y": 0.2,
+      "z": 0.35,
+      "duration_s": 0.4,
+      "tolerance_m": 0.05
+    },
+    "target_position": [
+      -0.8,
+      0.2,
+      0.35
+    ],
+    "target_time_s": 0.8500000000000001,
+    "solver_status": "target_met",
+    "contact_model": {
+      "type": "existing frozen calibrated-contact.json",
+      "law": {
+        "restitution": 0.8584291774817728,
+        "friction": 0.8,
+        "slip_removal": 0.25642760272748494
+      }
+    },
+    "incoming_timestep_s": 0.0001,
+    "contact_timestep_s": 1.5625e-05,
+    "predicted_target_error_m": 1.35381503903503e-06,
+    "actual_position_at_target_time": [
+      -0.7926576045289871,
+      0.20546935108345357,
+      0.33644206419304945
+    ],
+    "actual_target_error_m": 0.016359773710911057,
+    "physical_target_met": true,
+    "requested_outgoing_velocity": [
+      -5.054509105116678,
+      0.5755220141954793,
+      2.5001689047670532
+    ],
+    "actual_outgoing_diagnostic": {
+      "time_s": 0.45121875000002154,
+      "position": [
+        0.968764723257494,
+        -0.02223471596866795,
+        0.17114097289388192
+      ],
+      "velocity": [
+        -5.032392901652073,
+        0.5976656902165143,
+        2.470655309321027
+      ],
+      "spin": [
+        -8.327311666704015,
+        16.89176864126878,
+        -13.689551217899814
+      ]
+    },
+    "outgoing_velocity_error_m_s": 0.04301768426547507,
+    "environment_contacts": [
+      {
+        "time_s": 0.9998124999989163,
+        "object": "table",
+        "position": [
+          -1.355911723540544,
+          0.2846281396063844,
+          0.01995987854232896
+        ]
+      }
+    ],
+    "observed_detection_counts": [
+      17,
+      17
+    ],
+    "camera_derived_outgoing_fit": {
+      "status": "weak_spin",
+      "epoch_s": 0.4750000000000001,
+      "position": [
+        0.8506130080132224,
+        -0.007793986887495783,
+        0.22674666935738422
+      ],
+      "velocity": [
+        -4.936792558596976,
+        0.5900322927800108,
+        2.219369547998409
+      ],
+      "spin": [
+        -5.721999563881645,
+        2.274892556623798,
+        -18.640281121702312
+      ],
+      "angular_rms_rad": 0.00024104730979845882
+    },
+    "outgoing_fit_available_s": 0.642230352028273
+  },
+  "scheduler": {
+    "captures": 17,
+    "delivered": 17,
+    "stale_dropped": 0,
+    "queue_dropped": 9,
+    "detections_completed": 8,
+    "solves_completed": 5,
+    "updates_eligible": 3,
+    "updates_activated": 3,
+    "updates_expired": 2,
+    "worker_busy_s": 0.5553700960008428
+  },
+  "solve_errors": [],
+  "browser_checks": {
+    "singleRequestedExecution": true,
+    "physicalTargetWithinTolerance": true,
+    "specifiedTargetUsesExistingSolver": true,
+    "targetAndCausalInterceptMarkers": true,
+    "requestedAndActualPaths": true,
+    "cameraDerivedPhysicalContact": true,
+    "independentExecutionDiagnostics": true,
+    "outgoingRgbEstimate": true,
+    "noFutureOutgoingEvidence": true,
+    "animation": true,
+    "pause": true,
+    "scrub": true,
+    "visibleMagentaTarget": true,
+    "outgoingNativeMotion": true,
+    "replay": true,
+    "speed": true,
+    "jsonExport": true,
+    "lateCommandsCannotRescue": true,
+    "editedTargetRoundTrip": true,
+    "errors": []
+  },
+  "native_tests": {
+    "passed": 90,
+    "elapsed_s": 202.09,
+    "package": "target-contact-wheel installed outside source; native OSMesa"
+  },
+  "docker": "No development-host Docker runtime. Prior Mac image build confirmed by user; target revision not run on Mac yet.",
+  "interpretation": "Default production measured-time camera-derived run physically met original target at fixed scheduled epoch: 16.36 mm error within 50 mm tolerance. Not a broad target-success or hardware claim.",
+  "historical_failure": {
+    "execution": {
+      "contact_count": 1,
+      "contact_time_s": 0.4496,
+      "committed_update": "1:5",
+      "commit_cutoff_s": 0.41000000000000003,
+      "target": {
+        "x": -0.8,
+        "y": 0.2,
+        "z": 0.35,
+        "duration_s": 0.4,
+        "tolerance_m": 0.05
+      },
+      "target_position": [
+        -0.8,
+        0.2,
+        0.35
+      ],
+      "target_time_s": 0.8500000000000001,
+      "solver_status": "target_met",
+      "predicted_target_error_m": 8.924185361252445e-05,
+      "actual_position_at_target_time": [
+        -1.1857986609748048,
+        0.21458410189410324,
+        0.3023118116750581
+      ],
+      "actual_target_error_m": 0.3890083111499355,
+      "physical_target_met": false,
+      "requested_outgoing_velocity": [
+        -4.974871691488284,
+        0.6364707118073706,
+        2.7242092022524247
+      ],
+      "actual_outgoing_diagnostic": {
+        "time_s": 0.44980000000000003,
+        "position": [
+          0.9633553326616718,
+          -0.022176090871827536,
+          0.1746585540435285
+        ],
+        "velocity": [
+          -6.260876465569902,
+          0.6917541941438965,
+          2.4173531333795912
+        ],
+        "spin": [
+          -0.7365487449877731,
+          8.464723324694496,
+          0.7784780541139391
+        ]
+      },
+      "outgoing_velocity_error_m_s": 1.323263083964809,
+      "environment_contacts": [],
+      "observed_detection_counts": [
+        17,
+        17
+      ],
+      "camera_derived_outgoing_fit": {
+        "status": "weak_spin",
+        "epoch_s": 0.4750000000000001,
+        "position": [
+          0.8063001038700826,
+          -0.005519456356580479,
+          0.23238694692976264
+        ],
+        "velocity": [
+          -6.099787821663099,
+          0.6974381702933308,
+          2.1126835598553235
+        ],
+        "spin": [
+          5.033792046432933,
+          18.938695576393293,
+          9.886663144801048
+        ],
+        "angular_rms_rad": 0.0002690608075214434
+      },
+      "outgoing_fit_available_s": 0.6429760949593037
+    },
+    "interpretation": "Wiring and physical return verified; physical target NOT met in this recorded default run. Predictor/world mismatch remains, not hidden by changing scoring time or replacing ball state."
+  }
+}

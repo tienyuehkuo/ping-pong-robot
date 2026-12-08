@@ -4,7 +4,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
 RUN pip wheel --no-deps --wheel-dir /wheels . && pip install --no-cache-dir /wheels/*.whl 'pytest>=8,<9'
-COPY tests/test_demo_http.py tests/test_virtual_time.py tests/test_timing_return.py tests/test_closed_loop_demo.py tests/test_timing_demo.py tests/test_ball_observation.py tests/test_camera_bearing.py tests/test_multiview_bearing.py /app/tests/
+COPY tests/test_return_target.py tests/test_demo_http.py tests/test_virtual_time.py tests/test_timing_return.py tests/test_closed_loop_demo.py tests/test_timing_demo.py tests/test_ball_observation.py tests/test_camera_bearing.py tests/test_multiview_bearing.py /app/tests/
 ENV MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1
 RUN cd /tmp && TEST_NATIVE_RENDER=1 python -m pytest -q --override-ini=pythonpath= /app/tests
 RUN useradd --create-home --uid 10001 demo

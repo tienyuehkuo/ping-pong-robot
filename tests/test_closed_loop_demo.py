@@ -21,8 +21,27 @@ def test_camera_to_physical_contact_to_outgoing_rgb(monkeypatch):
             return None if value is None else (value[0],.005)
         return real_pipeline(captures,config,fixed_detect,fixed_solve,**kwargs)
     monkeypatch.setattr(demo,'run_pipeline',fixed_cost_pipeline)
+    # Functional accuracy is not a build-host wall-budget benchmark either.
+    from ping_pong_sim import timing_return
+    from ping_pong_sim.direct_contact import DirectContactConfig
+    real_plan=timing_return.plan_return
+    search=DirectContactConfig(wall_time_s=1,max_evaluations=300,starts=1,
+                              verification_candidates=1,dt=.064,verify_dt=.001)
+    monkeypatch.setattr(timing_return,'plan_return',
+                        lambda fit,deadline,target=None:real_plan(fit,deadline,target,search_config=search))
     batch,assets=make_batch(physical=True)
     aware=batch['summary']['aware']
+    assert batch['target']==aware['target']
+    assert all(e['target_position']==[-.8,.2,.35] for e in batch['events'])
+    assert batch['events'][0]['interception_points']['aware'] is None
+    assert batch['events'][-1]['interception_points']['aware'] is not None
+    assert aware['predicted_target_error_m'] < .05
+    assert aware['target_time_s'] == pytest.approx(.85)
+    actual=np.asarray(batch['executions']['aware']['positions'])
+    at_target=np.array([np.interp(.85,batch['executions']['aware']['times'],actual[:,i]) for i in range(3)])
+    assert aware['actual_target_error_m']==pytest.approx(np.linalg.norm(at_target-[-.8,.2,.35]))
+    assert aware['physical_target_met']
+    assert aware['actual_target_error_m'] < .05
     assert aware['contact_count'] == 1
     assert aware['actual_outgoing_diagnostic']['velocity'][0] < 0
     assert .40 < aware['contact_time_s'] < .49

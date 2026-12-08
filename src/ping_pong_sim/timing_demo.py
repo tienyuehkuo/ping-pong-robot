@@ -35,7 +35,7 @@ def plan_points(update, deadline):
     return aware, ignored
 
 
-def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False):
+def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False, target=None):
     config = config or TimingConfig()
     validate(seed, case, mode)
     started = perf_counter()
@@ -81,7 +81,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                           curve_times_s=(grid-1).tolist(), curve_world=points.tolist())
             if physical:
                 from .timing_return import plan_return
-                result['return_plan'] = plan_return(fit, config.hit_time_s)
+                result['return_plan'] = plan_return(fit, config.hit_time_s, target)
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             solve_errors.append(str(exc))
             # A failed solve still consumes its measured runtime, but cannot command.
@@ -130,7 +130,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     if physical:
         from .closed_loop_demo import finish_physical
         return finish_physical(seed, case, mode, config, pipeline, events, metadata,
-                               observation_audit, solve_errors, assets, cameras, started)
+                               observation_audit, solve_errors, assets, cameras, started, target)
     views, truth = render(seed, case, events, config.hit_time_s)
     assets.update(views)
     final = events[-1]
