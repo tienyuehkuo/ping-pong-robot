@@ -1,5 +1,13 @@
 # Ping-Pong Robot
 
+## Camera-driven physical return demo
+
+[Closed-loop Docker demo](README.closed-loop.md): RGB estimates → delay-aware
+return plan → finite moving racket → independently stepped contact → outgoing RGB.
+Run `docker compose -f compose.closed-loop.yaml up --build`, then open
+http://localhost:8776. Racket limits excluded; actual Docker execution unverified.
+
+
 **Can two robot arms learn enough about a moving ball from ordinary camera images to keep a game of table tennis going?** This project aims to build the software that makes that possible, and demonstrate it entirely in simulation.
 
 Imagine a virtual table with a robot on each side. Each holds a racket and has one camera. A ball comes toward the first robot. The robot must work out where the ball is going, choose a return, and move its racket into the right place at the right time. The second robot must then do the same. The final demonstration is a continuous rally between these two robots, running in real time on CPU-only hardware.
@@ -119,6 +127,13 @@ spin rate/direction, and time goals. Error scales alone express soft priorities.
 It retains finer-replayed candidates and reports each objective error; geometry
 is a feasibility filter, not an obstacle-avoidance planner. No intermediate
 bounce or arm feasibility is claimed, and this is not a real-time controller.
+
+## Virtual-time latency demo
+
+Run `docker compose -f compose.timing.yaml up --build`, then open http://localhost:8775.
+See [timing demo semantics and limits](README.timing.md): timestamped RGB delivery,
+measured computation charged 1:1 to virtual time, queues, command/reaction delay
+and paired ideal contact-point prediction. This does not execute a racket return.
 
 ## Docker RGB viewer
 

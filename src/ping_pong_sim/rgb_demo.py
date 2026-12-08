@@ -134,30 +134,38 @@ class Demo:
             return batch
 
 
-def handler(demo):
+def handler(demo, page_asset='rgb_demo.html', generate_query=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
         def send(self, status, body, content_type):
-            self.send_response(status)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(status)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # Navigation/reload may abandon a long response. There is no
+                # client left to receive a second (500) response.
+                self.close_connection = True
 
         def do_GET(self):
             url = urlsplit(self.path); query = parse_qs(url.query)
             try:
                 if url.path == '/':
-                    self.send(200, files('ping_pong_sim.data').joinpath('rgb_demo.html').read_bytes(), 'text/html; charset=utf-8')
+                    self.send(200, files('ping_pong_sim.data').joinpath(page_asset).read_bytes(), 'text/html; charset=utf-8')
                 elif url.path == '/health':
                     self.send(200, b'ok', 'text/plain')
                 elif url.path == '/generate':
-                    batch = demo.generate(int(query.get('seed', ['20261207'])[0]),
-                                          int(query.get('case', ['0'])[0]), query.get('mode', ['clean'])[0])
+                    if generate_query is None:
+                        batch = demo.generate(int(query.get('seed', ['20261207'])[0]),
+                                              int(query.get('case', ['0'])[0]), query.get('mode', ['clean'])[0])
+                    else:
+                        batch = generate_query(demo, query)
                     self.send(200, json.dumps(batch, allow_nan=False).encode(), 'application/json')
                 elif url.path == '/batch':
                     with demo.lock:
