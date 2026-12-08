@@ -63,12 +63,12 @@ observable. These are limitations, not suppressed failed trials.
 
 ## What the viewer shows
 
-- Simultaneous native compensated/ignored executions with shared clock/framing,
-  full actual incoming/outgoing paths, moving red rackets, and incoming fitted
-  curves plus green controller-requested outgoing paths. Requested paths are
-  predictor-only, not substitutions for native execution. The ignored baseline changes contact placement using the same causal
-  fit/command timing but incorrectly treats the latest observation as current.
-  Normal/point velocity are shared to isolate timestamp compensation.
+- One main native camera-driven return execution: full actual incoming/outgoing
+  path, moving red racket, incoming fitted curve and green controller-requested
+  outgoing path. Requested paths are predictor-only, not substitutions for physics.
+  The unrequested delay-ignored comparison is removed from the main viewer and
+  visible summary. Existing internal audit traces remain in JSON for regression
+  compatibility; they are not an additional requested feature.
 - Incoming delivered camera images and separate outgoing RGB camera panels for
   the compensated execution, with capture/delivery/processing timestamps and
   camera-derived outgoing state only after computation completes.

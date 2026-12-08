@@ -43,6 +43,11 @@ of camera → estimate → return plan → racket → collision → outgoing RGB
 Keep simulation/render overhead separate from the virtual real-time clock;
 charge measured controller computation and configured delays before execution.
 
+Joseph did not request a delay-ignored comparison (2026-12-08). Do not promote
+self-added diagnostic baselines into the main closed-loop demo or treat them as
+a user requirement. The main viewer is one camera-driven timing-aware return;
+legacy comparison traces may remain internal for regression compatibility.
+
 ### Timing-dependent physical tests
 
 Do not assert that the timestamp-ignored baseline must miss: finite racket

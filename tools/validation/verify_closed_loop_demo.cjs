@@ -11,6 +11,9 @@ const assert=require('assert');
   await page.goto(process.env.DEMO_URL||'http://127.0.0.1:18776/');
   await page.waitForFunction(()=>window.demoStats&&(demoStats.ready||demoStats.error),null,{timeout:240000});
   assert(!await page.evaluate(()=>demoStats.error));
+  assert.equal(await page.locator('#ignored').count(),0);
+  assert(!(await page.locator('body').innerText()).includes('Delay ignored'));
+  checks.singleRequestedExecution=true;
   const b=await page.evaluate(async()=>await(await fetch('./batch')).json());
   assert(b.summary.aware.contact_count===1);
   for(const policy of ['aware','ignored']) {
