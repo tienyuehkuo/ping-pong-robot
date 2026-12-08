@@ -1,5 +1,7 @@
 """Camera-derived physical return with virtual real-time latency accounting."""
 import argparse
+from concurrent.futures import Future
+from threading import Lock
 from dataclasses import asdict
 from http.server import ThreadingHTTPServer
 from time import perf_counter
@@ -75,12 +77,39 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
 
 
 class Demo(TimingDemo):
+    def __init__(self):
+        super().__init__()
+        self._generation_lock=Lock()
+        self._pending={}
+
     def generate(self,seed,case,mode,config):
+        # Coalesce only overlapping identical requests (e.g. browser reload).
+        # A later explicit Generate still performs a fresh measured run.
+        key=(seed,case,mode,config)
         with self.lock:
-            batch,assets=make_batch(seed,case,mode,config,physical=True)
-            self.revision+=1; batch['revision']=self.revision
-            self.batch,self.assets=batch,assets
+            pending=self._pending.get(key)
+            owner=pending is None
+            if owner:
+                pending=Future()
+                self._pending[key]=pending
+        if not owner:
+            return pending.result()
+        try:
+            # Keep native rendering serialized, but do not hold the asset lock
+            # during expensive computation or make duplicate requests queue runs.
+            with self._generation_lock:
+                batch,assets=make_batch(seed,case,mode,config,physical=True)
+                with self.lock:
+                    self.revision+=1; batch['revision']=self.revision
+                    self.batch,self.assets=batch,assets
+            pending.set_result(batch)
             return batch
+        except BaseException as exc:
+            pending.set_exception(exc)
+            raise
+        finally:
+            with self.lock:
+                self._pending.pop(key,None)
 
 
 def main():

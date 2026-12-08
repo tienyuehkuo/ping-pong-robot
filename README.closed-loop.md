@@ -12,7 +12,15 @@ Open **http://localhost:8776**. Stop with Ctrl+C, then
 `docker compose -f compose.closed-loop.yaml down`. Localhost-only, CPU OSMesa,
 non-root image; no GPU required. **Actual Docker build/run is unverified** on
 the development host because Docker is unavailable. First generation may take
-a minute or more; generation speed is not the modeled real-time clock.
+a minute or more; generation speed is not the modeled real-time clock. Joseph
+confirmed a successful Mac Docker build and server startup on 2026-12-08;
+the subsequent disconnected-response repair still needs a Mac rebuild.
+
+A reload/navigation may close a connection before generation finishes. The HTTP
+server now treats broken pipes/resets as disconnected clients, not generation
+failures, and does not try to send a second response. Overlapping identical
+generation requests share one computation; a later explicit Generate still
+starts a fresh measured run. Keep the tab open while the first run generates.
 
 ## Closed loop
 

@@ -140,13 +140,18 @@ def handler(demo, page_asset='rgb_demo.html', generate_query=None):
             pass
 
         def send(self, status, body, content_type):
-            self.send_response(status)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(status)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # Navigation/reload may abandon a long response. There is no
+                # client left to receive a second (500) response.
+                self.close_connection = True
 
         def do_GET(self):
             url = urlsplit(self.path); query = parse_qs(url.query)
