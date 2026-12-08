@@ -50,6 +50,10 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             metadata.append(dict(id=cid, camera=camera, frame=frame, capture_s=float(t)))
             assets[(camera, frame, False)] = png(image)
     observation_audit, solve_errors = [], []
+    table_hit_detector = None
+    if physical:
+        from .table_hit_detection import TableHitDetector
+        table_hit_detector = TableHitDetector()
 
     def detect(capture):
         camera = capture['camera']
@@ -72,19 +76,35 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         wall, cpu = perf_counter(), process_time()
         stages = []
         try:
-            fit = estimate(streams, [c.observer for c in cameras], angular_sigma_rad=.0015, spin_sigma_rad_s=100.)
+            table_hit = None
+            if table_hit_detector is None:
+                fit = estimate(streams, [c.observer for c in cameras], angular_sigma_rad=.0015, spin_sigma_rad_s=100.)
+            else:
+                fit, table_hit = table_hit_detector.update(streams, [c.observer for c in cameras])
+            if fit is None:
+                duration = perf_counter()-wall
+                return dict(status='table_hit_waiting',retained=[len(s) for s in streams],
+                            curve_times_s=[],curve_world=[],return_plan=None,table_hit=table_hit,
+                            blocks_previous_plan=True,
+                            measured_wall_s=duration,measured_cpu_s=process_time()-cpu,
+                            processing_stages=[dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration)]),duration
             # A precomputed policy curve allows causal dispatch after variable runtime.
-            grid = np.linspace(fit.epoch, 1+config.hit_time_s, 451)
+            curve_end = 1+config.hit_time_s
+            if table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):
+                curve_end = min(curve_end,table_hit['window_s'][0])
+            grid = np.linspace(fit.epoch, max(fit.epoch,curve_end), 451)
             points = fit.predict(grid)
             if not np.isfinite(points).all():
                 raise ValueError('nonfinite fitted curve')
             result = dict(status=fit.status, retained=[len(s) for s in streams],
-                          curve_times_s=(grid-1).tolist(), curve_world=points.tolist())
+                          curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
+                          blocks_previous_plan=curve_end < 1+config.hit_time_s)
             estimate_end = perf_counter()-wall
             stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=estimate_end))
             if physical:
                 from .timing_return import plan_return
-                result['return_plan'] = plan_return(fit, config.hit_time_s, target)
+                result['return_plan'] = (plan_return(fit, config.hit_time_s, target)
+                                         if curve_end >= 1+config.hit_time_s else None)
                 stages.append(dict(stage='return_hit',start_offset_s=estimate_end,end_offset_s=perf_counter()-wall))
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             solve_errors.append(str(exc))
@@ -105,7 +125,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         if 'solver_result' in job:
             job['processing_stages'] = job['solver_result'].get('processing_stages', [])
     for update in pipeline['updates']:
-        failed = update['result']['status'] == 'fit_failed'
+        failed = not update['result']['curve_times_s']
         update['usable'] = update['activated'] and not failed
         update['aware_point'], update['ignored_point'] = (plan_points(update, config.hit_time_s)
             if not failed else (None, None))

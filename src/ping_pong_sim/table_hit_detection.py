@@ -1,0 +1,175 @@
+"""One camera-only table impact: predict, freeze, quarantine, then confirm.
+
+Inputs are calibrated bearing streams with LOCAL capture times and Observer clock
+corrections. Audit times are WORLD capture times. No simulator or launch inputs.
+The fixed window/tolerances are engineering bounds, not calibrated probabilities.
+"""
+from __future__ import annotations
+import copy
+import math
+import numpy as np
+from .multiview_bearing import estimate
+from .bearing_aero import directions
+from .forward_flight import BallState, predict_states, _rk4_step, GRAVITY
+from .ball_physics import RADIUS, MASS, INERTIA
+
+
+class TableHitDetector:
+    """One impact per instance; a new ball/rally requires a new instance.
+
+    Bootstrap requires a clean early segment. If that cannot be established,
+    withhold the estimate rather than fitting a late, potentially mixed batch.
+    """
+    def __init__(self, *, surface_z=0., half_length=1.37, half_width=.7625,
+                 window_s=.035, horizon_s=.9, min_per_camera=4,
+                 angular_gate_rad=.006, max_fit_rms_rad=.004,
+                 position_tolerance_m=.08, bootstrap_span_s=.13):
+        vals=(surface_z,half_length,half_width,window_s,horizon_s,
+              angular_gate_rad,max_fit_rms_rad,position_tolerance_m,bootstrap_span_s)
+        if not all(math.isfinite(v) for v in vals) or min(vals[1:])<=0 or min_per_camera<3:
+            raise ValueError('Finite positive detector bounds and >=3 observations/camera required')
+        self.z=surface_z+RADIUS; self.half_length=half_length; self.half_width=half_width
+        self.window_width=window_s; self.horizon=horizon_s; self.min_per_camera=min_per_camera
+        self.gate=angular_gate_rad; self.max_rms=max_fit_rms_rad
+        self.position_tolerance=position_tolerance_m; self.bootstrap_span=bootstrap_span_s
+        self._rows={}; self.prefit=None; self.postfit=None; self._window=None
+        self._predicted=None; self._confirmed=None; self._frozen=False
+        self._pre_rows=[]; self._status='tracking'; self._last_error=None
+
+    @staticmethod
+    def _streams(rows, observers):
+        return [np.asarray([r for c,r in rows if c==i],dtype=float).reshape(-1,3)
+                for i in range(len(observers))]
+
+    @staticmethod
+    def _world(row, observers):
+        c,r=row
+        return float(r[2]+observers[c].clock_offset_s)
+
+    def _enough(self, rows, observers):
+        return (all(sum(c==i for c,_ in rows)>=self.min_per_camera for i in range(len(observers)))
+                and max((self._world(r,observers) for r in rows),default=0)
+                    -min((self._world(r,observers) for r in rows),default=0)>=.035)
+
+    def _fit(self, rows, observers):
+        fit=estimate(self._streams(rows,observers),observers,
+                     angular_sigma_rad=.0015,spin_sigma_rad_s=100.)
+        if fit.status not in ('ok','weak_spin') or fit.angular_rms_rad>self.max_rms:
+            raise ValueError(f'Untrusted camera flight fit: {fit.status}, rms={fit.angular_rms_rad:.6g}')
+        return fit
+
+    def _predict_hit(self, fit):
+        times=np.linspace(fit.epoch,fit.epoch+self.horizon,181)
+        states=predict_states(BallState(fit.position,fit.velocity,fit.spin,fit.epoch),times,
+                              aerodynamics=fit.aerodynamics,dt=.005)
+        for a,b in zip(states,states[1:]):
+            if a.position[2]>self.z>=b.position[2] and b.velocity[2]<0:
+                f=(a.position[2]-self.z)/(a.position[2]-b.position[2])
+                p=a.position+f*(b.position-a.position); t=a.time+f*(b.time-a.time)
+                if abs(p[0])<=self.half_length and abs(p[1])<=self.half_width:
+                    return float(t),p
+                return None
+        return None
+
+    def _agrees(self, fit, rows, observers):
+        if not rows:return True
+        times=sorted(set(self._world(r,observers) for r in rows))
+        positions=fit.predict(times); lookup=dict(zip(times,positions))
+        for c,r in rows:
+            d=lookup[float(r[2]+observers[c].clock_offset_s)]-observers[c].position
+            ray=observers[c].rotation_to_world@directions(r[0],r[1])
+            angle=np.arctan2(np.linalg.norm(np.cross(d,ray)),np.dot(d,ray))
+            if angle>self.gate:return False
+        return True
+
+    def _rebound_event(self, fit):
+        # Reverse only the short observed post-flight, using the SAME accepted
+        # aerodynamic RK4 kernel. Never reverse across an actual impact.
+        lo,hi=self._window
+        if fit.epoch<hi or fit.epoch-hi>.2:return None
+        vec=BallState(fit.position,fit.velocity,fit.spin,fit.epoch).to_vector(); t=fit.epoch
+        while t>lo:
+            h=-min(.001,t-lo)
+            nxt=_rk4_step(vec,h,fit.aerodynamics,GRAVITY,MASS,INERTIA,None)
+            if vec[2]>=self.z>nxt[2]:
+                f=(vec[2]-self.z)/(vec[2]-nxt[2]); event=vec+f*(nxt-vec); when=t+f*h
+                if (event[5]>.2 and abs(event[0])<=self.half_length and abs(event[1])<=self.half_width
+                        and abs(when-self._predicted[0])<=self.window_width
+                        and np.linalg.norm(event[:2]-self._predicted[1][:2])<=self.position_tolerance):
+                    return float(when),event[:3].copy()
+            vec=nxt; t+=h
+        return None
+
+    def update(self, streams, observers):
+        if len(streams)!=len(observers) or len(observers)<2:
+            raise ValueError('At least two calibrated streams required')
+        for c,s in enumerate(streams):
+            arr=np.asarray(s,dtype=float).reshape(-1,3)
+            if not np.isfinite(arr).all():raise ValueError('Finite bearing rows required')
+            for r in arr:self._rows[(c,float(r[2]))]=(c,r.copy())
+        rows=sorted(self._rows.values(),key=lambda r:(self._world(r,observers),r[0]))
+        latest=max((self._world(r,observers) for r in rows),default=None)
+        fit=None; segment='buffer'; self._last_error=None
+        try:
+            if self.prefit is None and rows:
+                # Find the earliest identifiable prefix, not an all-history fit.
+                for n in range(2*self.min_per_camera,len(rows)+1):
+                    early=rows[:n]
+                    if not self._enough(early,observers):continue
+                    if self._world(early[-1],observers)-self._world(early[0],observers)>self.bootstrap_span:
+                        break
+                    try:
+                        candidate=self._fit(early,observers)
+                    except (ValueError,RuntimeError,np.linalg.LinAlgError):
+                        continue
+                    predicted=self._predict_hit(candidate)
+                    if predicted and predicted[0]-self.window_width<=self._world(early[-1],observers):
+                        raise ValueError('Bootstrap overlaps possible table impact')
+                    self.prefit=candidate; self._pre_rows=early; self._predicted=predicted
+                    self._window=None if predicted is None else (predicted[0]-self.window_width,predicted[0]+self.window_width)
+                    break
+            if self.prefit is not None:
+                if not self._frozen:
+                    safe=[r for r in rows if self._window is None or self._world(r,observers)<self._window[0]]
+                    # Pre-gate observations against trusted old fit BEFORE refit.
+                    if not self._agrees(self.prefit,safe,observers):
+                        self._frozen=True; self._status='unconfirmed'
+                    elif len(safe)>len(self._pre_rows):
+                        candidate=self._fit(safe,observers); predicted=self._predict_hit(candidate)
+                        # A revised earlier boundary must never admit contaminated
+                        # observations: keep the old clean fit and quarantine.
+                        if predicted and predicted[0]-self.window_width<=self._world(safe[-1],observers):
+                            self._frozen=True
+                        else:
+                            self.prefit=candidate; self._pre_rows=safe; self._predicted=predicted
+                            self._window=None if predicted is None else (predicted[0]-self.window_width,predicted[0]+self.window_width)
+                if self._window is not None and latest>=self._window[0]:self._frozen=True
+                if not self._frozen:
+                    fit=self.prefit; segment='pre'; self._status='predicted' if self._window else 'tracking'
+                elif self._window is not None:
+                    self._status='suspected' if self._confirmed is None else 'confirmed'
+                    post=[r for r in rows if self._world(r,observers)>self._window[1]]
+                    if self._enough(post,observers):
+                        candidate=self._fit(post,observers)
+                        event=self._rebound_event(candidate)
+                        if event is not None:
+                            self.postfit=candidate; self._confirmed=event; self._status='confirmed'
+                            fit=self.postfit; segment='post'
+                        else:self._status='unconfirmed'
+                    if latest>self._window[1]+.25 and self._confirmed is None:self._status='unconfirmed'
+        except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
+            self._last_error=str(exc); fit=None; self._status='unconfirmed'; self._frozen=True
+        audit=dict(status=self._status,segment=segment,latest_capture_s=latest,
+                   predicted_time_s=None if self._predicted is None else self._predicted[0],
+                   predicted_position=None if self._predicted is None else self._predicted[1].tolist(),
+                   window_s=None if self._window is None else list(self._window),
+                   confirmed_time_s=None if self._confirmed is None else self._confirmed[0],
+                   confirmed_position=None if self._confirmed is None else self._confirmed[1].tolist(),
+                   retained_pre=len(self._pre_rows),
+                   retained_post=sum(self._window is not None and self._world(r,observers)>self._window[1] for r in rows),
+                   pre_capture_times_s=[self._world(r,observers) for r in self._pre_rows],
+                   prefit_frozen=self._frozen,error=self._last_error,
+                   bounds=dict(window_half_width_s=self.window_width,angular_gate_rad=self.gate,
+                               max_fit_rms_rad=self.max_rms,position_tolerance_m=self.position_tolerance),
+                   scope='One impact; calibrated cameras; clean observable bootstrap; bounds not statistical confidence')
+        return fit,copy.deepcopy(audit)

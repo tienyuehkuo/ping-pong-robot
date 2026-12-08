@@ -31,6 +31,15 @@ def test_camera_to_physical_contact_to_outgoing_rgb(monkeypatch):
                         lambda fit,deadline,target=None:real_plan(fit,deadline,target,search_config=search))
     batch,assets=make_batch(physical=True)
     aware=batch['summary']['aware']
+    assert batch['table_hit_detection']['history']
+    assert batch['events'][0]['table_hit_detection'] is None
+    for event in batch['events']:
+        decision=event['table_hit_detection']
+        if decision is not None:
+            assert decision['available_s'] <= event['time_s']
+            assert decision['evidence']['latest_capture_s']-1 <= event['time_s']
+    # This unchanged fixture has no incoming table bounce in its capture window.
+    assert all(a['evidence']['status']!='confirmed' for a in batch['table_hit_detection']['history'])
     assert batch['target']==aware['target']
     assert all(e['target_position']==[-.8,.2,.35] for e in batch['events'])
     assert batch['events'][0]['interception_points']['aware'] is None

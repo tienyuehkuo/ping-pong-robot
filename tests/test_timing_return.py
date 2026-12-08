@@ -77,3 +77,12 @@ def test_frozen_contact_model_and_timestep_convergence():
     # Numerical refinement, not fitting the world/contact material to this target.
     assert np.linalg.norm(np.asarray(records[0]['positions'][-1])-records[1]['positions'][-1])<.01
     assert np.linalg.norm(np.asarray(records[0]['outgoing']['velocity'])-records[1]['outgoing']['velocity'])<.03
+def test_camera_segmentation_hold_invalidates_old_plan_only_when_effective():
+    from ping_pong_sim.timing_return import eligible_return_updates
+    old=dict(id="pre",effective_s=.2,result=dict(return_plan={}),aware_point=[0,0,1])
+    hold=dict(id="hold",effective_s=.3,result=dict(blocks_previous_plan=True))
+    post=dict(id="post",effective_s=.4,result=dict(return_plan={}),aware_point=[0,0,.5])
+    assert eligible_return_updates([old,hold,post],.25)==[old]
+    assert eligible_return_updates([old,hold,post],.35)==[]
+    assert eligible_return_updates([old,hold,post],.41)==[post]
+    assert eligible_return_updates([old,dict(hold,effective_s=.42)],.41)==[old]
