@@ -84,6 +84,14 @@ def world_xml():
     return scene_xml().replace('</worldbody>',racket+'</worldbody>').replace('</mujoco>',pair+'</mujoco>')
 
 
+def eligible_return_updates(updates, cutoff, policy='aware'):
+    """Respect camera segmentation holds only after their command becomes effective."""
+    ready=[u for u in updates if u['effective_s'] <= cutoff]
+    blocked=max((u['effective_s'] for u in ready if u['result'].get('blocks_previous_plan')),default=-float('inf'))
+    return [u for u in ready if u['effective_s']>blocked and
+            u['result'].get('return_plan') is not None and u.get(policy+'_point') is not None]
+
+
 def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, contact_dt=TIMESTEP):
     """Latest effective plan until fixed 40 ms pre-hit commit, then one stroke.
 
@@ -101,7 +109,7 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
     data.qpos[bq:bq+3]=p; data.qvel[bv:bv+3]=v; data.qvel[bv+3:bv+6]=w
     data.qpos[rq:rq+3]=[0,0,-10]
     cutoff=max(.31,config.hit_time_s-.04)
-    candidates=[u for u in updates if u['effective_s'] <= cutoff and u['result'].get('return_plan') is not None and u.get(policy+'_point') is not None]
+    candidates=eligible_return_updates(updates,cutoff,policy)
     candidates.sort(key=lambda u:u['effective_s'])
     chosen=candidates[-1] if candidates else None
     active=None; outgoing=None; onset=None; count=0; was=False; env=[]; prev=set()

@@ -83,6 +83,41 @@ comparison reports both actual outcomes instead of requiring one to fail.
 No accepted detections means no fabricated estimate. Spin remains weakly
 observable. These are limitations, not suppressed failed trials.
 
+## Camera-only table-hit detection
+
+Incoming physical-demo observations also feed a prediction-led segment detector.
+The current pre-impact fit predicts a descending ball-center crossing one radius
+above the calibrated tabletop, inside its boundaries. A bounded impact-time
+window protects that estimate: captures around/after the window are kept separate,
+not appended to the original free-flight fit. A separate post-impact fit must
+supply consistent camera evidence before a hit is confirmed. Classification uses
+corrected capture timestamps, not arrival/processing order. Prediction alone is
+not confirmation. This is a one-impact detector, not a full rally state machine.
+The initial engineering bounds are ±35 ms around predicted contact, 6 mrad
+pre-fit observation gating, 4 mrad fit RMS, and 80 mm impact-position agreement.
+These are not calibrated confidence intervals. At least four captures per camera
+and a clean early segment are required; otherwise the detector withholds a fit.
+
+The viewer exposes only decisions whose measured estimation has finished. Its
+timeline shows the predicted impact window and detection state; the exported
+trace preserves the decision history. Detection work is inside the charged
+incoming-estimation block. Unconfirmed cross-impact extrapolation cannot create
+a new racket plan; a causally effective segmentation hold invalidates older
+plans until a later usable segment is available.
+
+**Scope:** the existing short capture sequence and hit fixture are unchanged.
+They may contain no table bounce; the display must not invent a confirmation.
+Adding detection is not a claim that the present return demo enforces the
+one-own-half-bounce rule or handles an entire rally. Simulator contact records
+are diagnostic test references only, never detector inputs.
+
+The native camera test includes both the unchanged scene's settling table contact
+(which must remain unconfirmed) and a separately declared, test-only elastic
+contact fixture (which must confirm from rendered ball observations). That
+fixture is not a calibration of a real table and does not change production
+contact materials. Synthetic tests also cover uninterrupted flight, off-table
+crossings, missing views, delayed old captures, and immutable pre-impact fits.
+
 ## What the viewer shows
 
 - One main native camera-driven return execution: full actual incoming/outgoing

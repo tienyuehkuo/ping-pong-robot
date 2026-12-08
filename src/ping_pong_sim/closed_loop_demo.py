@@ -9,7 +9,7 @@ import numpy as np
 from .timing_demo import Demo as TimingDemo, make_batch
 from .rgb_demo import handler
 from .rgb_table_scene import flight_info
-from .timing_return import execute_return, ReturnTarget
+from .timing_return import execute_return, eligible_return_updates, ReturnTarget
 from .virtual_time import TimingConfig
 from .closed_loop_render import render_execution
 
@@ -22,13 +22,24 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     for t in np.linspace(config.hit_time_s,end,79)[1:]:
         events.append(dict(last,time_s=float(t),worker='idle',queued=0,
                            observation_age_ms=None if last['observation_age_ms'] is None else last['observation_age_ms']+1000*(t-config.hit_time_s)))
+    # Table-hit decisions are camera-only solver outputs. Replay exposes them
+    # at solver completion, never at image capture or command effect time.
+    table_hits=[dict(update_id=u['id'],available_s=u['available_s'],
+                     evidence=u['result']['table_hit']) for u in pipeline['updates']
+                if u['result'].get('table_hit') is not None]
+    for event in events:
+        available=[a for a in table_hits if a['available_s']<=event['time_s']]
+        event['table_hit_detection']=available[-1] if available else None
     executions={}; observations={}
     worker_free=max((j.get('solver_end_s',j.get('detection_end_s',0.)) for j in pipeline['jobs']),default=0.)
     for side,policy in ((2,'aware'),(3,'ignored')):
         record=execute_return(seed,case,pipeline['updates'],config,policy=policy)
         for event in events:
-            eligible=[u for u in pipeline['updates'] if u['effective_s']<=min(event['time_s'],record['commit_cutoff_s']) and u['result'].get('return_plan') is not None and u.get(policy+'_point') is not None]
+            eligible=eligible_return_updates(pipeline['updates'],min(event['time_s'],record['commit_cutoff_s']),policy)
             active=max(eligible,key=lambda u:u['effective_s']) if eligible else None
+            if policy=='aware':
+                event['active_update']=None if active is None else active['id']
+                event['solved_path_world']=[] if active is None else active['result']['curve_world'][::8]
             path=[] if active is None else active['result']['return_plan']['requested_outgoing_path']
             if active is not None and policy=='ignored':
                 path=(np.asarray(path)+np.asarray(active['ignored_point'])-np.asarray(active['aware_point'])).tolist()
@@ -88,6 +99,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     return dict(settings=dict(seed=seed,case=case,mode=mode),target=asdict(target),timing=asdict(config),duration_s=end,flight=flight_info(seed,case),
                 captures=captures,events=events,deliveries=pipeline['deliveries'],jobs=jobs,updates=pipeline['updates'],trace=pipeline['trace'],
                 detections=detections,summary=summary,observations=observations,executions=executions,
+                table_hit_detection=dict(history=table_hits,scope='Prediction-led camera-only incoming segmentation; current short capture sequence need not observe a table hit. This does not add legal-rally hit enforcement.'),
                 note='Incoming detector+fit+inverse planning wall time charged 1:1. Commit at max(310ms,deadline-40ms), then prescribed unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO on same virtual worker after incoming drains.'),assets
 
 
