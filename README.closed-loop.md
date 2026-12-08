@@ -94,6 +94,14 @@ observable. These are limitations, not suppressed failed trials.
 - Incoming delivered camera images and separate outgoing RGB camera panels for
   the compensated execution, with capture/delivery/processing timestamps and
   camera-derived outgoing state only after computation completes.
+- Processing time blocks directly under the main animation: image processing,
+  incoming-flight estimation (including trajectory prediction), return-hit solving
+  (including verification/requested path), configured extras, command/reaction and
+  the reserved stroke buffer. Hover for job/start/end/duration; the cursor follows
+  playback, pause and scrubbing. Faint future blocks are explicitly complete-run
+  diagnostics, not estimates already available to the controller. Substage wall
+  durations are measured and exported in each solver job; they partition the
+  existing charged solve, not additional synthetic compute time.
 - Pause, scrub, replay, speed, latency/image controls and full JSON export. Both
   executions and both outgoing observers are exported; missing/late plans remain.
 - Complete-run summary is explicitly diagnostic and contains true contact and

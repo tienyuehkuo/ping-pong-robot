@@ -70,6 +70,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         if min(map(len, streams)) < 2:
             return None
         wall, cpu = perf_counter(), process_time()
+        stages = []
         try:
             fit = estimate(streams, [c.observer for c in cameras], angular_sigma_rad=.0015, spin_sigma_rad_s=100.)
             # A precomputed policy curve allows causal dispatch after variable runtime.
@@ -79,19 +80,30 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                 raise ValueError('nonfinite fitted curve')
             result = dict(status=fit.status, retained=[len(s) for s in streams],
                           curve_times_s=(grid-1).tolist(), curve_world=points.tolist())
+            estimate_end = perf_counter()-wall
+            stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=estimate_end))
             if physical:
                 from .timing_return import plan_return
                 result['return_plan'] = plan_return(fit, config.hit_time_s, target)
+                stages.append(dict(stage='return_hit',start_offset_s=estimate_end,end_offset_s=perf_counter()-wall))
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             solve_errors.append(str(exc))
             # A failed solve still consumes its measured runtime, but cannot command.
             result = dict(status='fit_failed', retained=[len(s) for s in streams],
                           curve_times_s=[], curve_world=[], error=str(exc))
         duration = perf_counter()-wall
-        result.update(measured_wall_s=duration, measured_cpu_s=process_time()-cpu)
+        if not stages:
+            stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration))
+        elif stages[-1]['stage']=='incoming_estimation' and physical and result['status']=='fit_failed':
+            stages.append(dict(stage='return_hit',start_offset_s=stages[-1]['end_offset_s'],end_offset_s=duration))
+        stages[-1]['end_offset_s'] = duration
+        result.update(measured_wall_s=duration, measured_cpu_s=process_time()-cpu, processing_stages=stages)
         return result, duration
 
     pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case)
+    for job in pipeline['jobs']:
+        if 'solver_result' in job:
+            job['processing_stages'] = job['solver_result'].get('processing_stages', [])
     for update in pipeline['updates']:
         failed = update['result']['status'] == 'fit_failed'
         update['usable'] = update['activated'] and not failed

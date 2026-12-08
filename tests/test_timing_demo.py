@@ -56,6 +56,10 @@ def test_native_timing_demo_and_expired_plan(monkeypatch):
     for j in detections.values():
         assert j['detection_start_s'] >= deliveries[j['id']]['arrival_s']
         if 'solver_start_s' in j:
+            stages=j['processing_stages']
+            assert [s['stage'] for s in stages]==['incoming_estimation']
+            assert stages[0]['start_offset_s']==0
+            assert stages[0]['end_offset_s']==pytest.approx(j['solver_end_s']-j['solver_start_s'])
             assert all(detections[cid]['detection_end_s'] <= j['solver_start_s']+1e-10 for cid in j['consumed_capture_ids'])
     for event in batch['events']:
         assert all(d is None or d['arrival_s'] <= event['time_s']+1e-10 for d in event['delivered'])
