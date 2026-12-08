@@ -1,11 +1,3 @@
-services:
-  interception-comparison:
-    build:
-      context: .
-      dockerfile: Dockerfile.solver-flight
-    entrypoint: ["python", "-m", "ping_pong_sim.interception_demo"]
-    command: ["--host", "0.0.0.0", "--port", "8080", "--compare-solvers"]
-    ports:
-      - "127.0.0.1:8770:8080"
-    init: true
-    shm_size: "256mb"
+# Compatibility entrypoint; maintained configuration lives under docker/compose/.
+include:
+  - path: docker/compose/compose.interception-comparison.yaml

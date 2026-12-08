@@ -1,9 +1,3 @@
-services:
-  timing-demo:
-    build:
-      context: .
-      dockerfile: Dockerfile.timing
-    ports:
-      - "127.0.0.1:8775:8080"
-    init: true
-    shm_size: "256mb"
+# Compatibility entrypoint; maintained configuration lives under docker/compose/.
+include:
+  - path: docker/compose/compose.timing.yaml

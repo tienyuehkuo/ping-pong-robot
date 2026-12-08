@@ -66,3 +66,10 @@ and trajectory dumps in ignored reports/ or results/; retain only explicitly
 curated reports and small reproducibility fixtures in Git. Preserve raw runs
 locally or in release artifacts; do not delete them during cleanup. Document new
 entrypoints in docs and keep the Docker demo runnable from an installed wheel.
+
+### Organization after the 2026-12-08 cleanup
+
+- Add browser/server/render integration under `ping_pong_sim.demos`, not beside core algorithm modules. Keep intra-demo imports canonical. Legacy flat demo modules are compatibility aliases, not duplicate implementations; preserve import identity when maintaining them.
+- Maintain Docker recipes under `docker/` and Compose definitions under `docker/compose/`. Preserve root compatibility entrypoints and repository-root build context. Root Compose includes require v2.20+.
+- Keep `README.md` short with one recommended demo. Put detailed guides in `docs/demos/`, catalog all viewers there, and link research evidence from `docs/research-index.md`. Former root demo READMEs are redirects, not parallel guides.
+- Before publishing structural changes, test installed-wheel imports and old/canonical CLI paths, validate Compose configuration, and run native/browser regression. Do not claim Docker execution from configuration validation alone.

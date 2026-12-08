@@ -1,10 +1,3 @@
-services:
-  calibrated-demo:
-    build:
-      context: .
-      dockerfile: Dockerfile.calibrated
-    ports:
-      - "127.0.0.1:8768:8080"
-    init: true
-    shm_size: "256mb"
-    restart: unless-stopped
+# Compatibility entrypoint; maintained configuration lives under docker/compose/.
+include:
+  - path: docker/compose/compose.calibrated.yaml
