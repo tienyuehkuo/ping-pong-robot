@@ -1,0 +1,52 @@
+"""Physical execution acceptance: no plan/late plan never manufactures a hit."""
+from types import SimpleNamespace
+import numpy as np
+from ping_pong_sim.rgb_table_scene import launch
+from ping_pong_sim.timing_return import plan_return, execute_return
+from ping_pong_sim.virtual_time import TimingConfig
+
+
+def fixture_update():
+    p,v,w=launch(20261207,0)
+    # Explicit synthetic controller fixture, not a deployed truth feed.
+    fit=SimpleNamespace(position=p,velocity=v,spin=w,epoch=1.,dt=.001)
+    plan=plan_return(fit,.45)
+    return dict(id='fixture',effective_s=.2,result=dict(return_plan=plan),
+                aware_point=plan['contact_position'],ignored_point=[0,2,1])
+
+
+def test_accepted_inverse_plan_contract_and_physical_contact():
+    update=fixture_update(); plan=update['result']['return_plan']
+    assert plan['planner'].startswith('accepted analytical')
+    np.testing.assert_allclose(plan['predicted_outgoing_velocity'],[-5,0,3],atol=1e-8)
+    record=execute_return(20261207,0,[update],TimingConfig(),follow=.12)
+    assert record['contact_count'] >= 1
+    assert .40 < record['contact_time'] < .49
+    assert record['outgoing']['velocity'][0] < 0
+    assert record['committed_update']=='fixture'
+    before=np.array(record['racket_positions'])[np.array(record['times'])<.41]
+    np.testing.assert_allclose(before,np.tile([0,0,-10],(len(before),1)))
+    after=np.array(record['racket_positions'])[np.array(record['times'])>.42]
+    assert np.linalg.norm(after[-1]-after[0]) > .01
+
+
+def test_no_plan_and_late_command_preserve_actual_free_flight():
+    cfg=TimingConfig(); late=fixture_update(); late['effective_s']=.7
+    none=execute_return(20261207,0,[],cfg,follow=.12)
+    expired=execute_return(20261207,0,[late],cfg,follow=.12)
+    assert none['contact_count']==expired['contact_count']==0
+    assert none['committed_update'] is expired['committed_update'] is None
+    np.testing.assert_array_equal(none['positions'],expired['positions'])
+    np.testing.assert_allclose(none['positions'][0],launch(20261207,0)[0])
+    assert np.linalg.norm(np.array(none['positions'][-1])-none['positions'][0]) > 1
+
+
+def test_delay_ignored_placement_misses_without_state_substitution():
+    u=fixture_update()
+    aware=execute_return(20261207,0,[u],TimingConfig(),follow=.12)
+    ignored=execute_return(20261207,0,[u],TimingConfig(),policy='ignored',follow=.12)
+    assert ignored['contact_count']==0
+    # Before either possible impact both independently stepped ball paths agree.
+    ts=np.array(aware['times']); mask=ts<.40
+    np.testing.assert_array_equal(np.array(aware['positions'])[mask],np.array(ignored['positions'])[mask])
+    assert not np.allclose(aware['positions'][-1],ignored['positions'][-1])

@@ -35,7 +35,7 @@ def plan_points(update, deadline):
     return aware, ignored
 
 
-def make_batch(seed=20261207, case=0, mode='clean', config=None):
+def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False):
     config = config or TimingConfig()
     validate(seed, case, mode)
     started = perf_counter()
@@ -79,6 +79,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None):
                 raise ValueError('nonfinite fitted curve')
             result = dict(status=fit.status, retained=[len(s) for s in streams],
                           curve_times_s=(grid-1).tolist(), curve_world=points.tolist())
+            if physical:
+                from .timing_return import plan_return
+                result['return_plan'] = plan_return(fit, config.hit_time_s)
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             solve_errors.append(str(exc))
             # A failed solve still consumes its measured runtime, but cannot command.
@@ -124,6 +127,10 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None):
                      ignored_point=None if active is None else active['ignored_point'],
                      solved_path_world=[] if active is None else active['result']['curve_world'][::8])
         events.append(event)
+    if physical:
+        from .closed_loop_demo import finish_physical
+        return finish_physical(seed, case, mode, config, pipeline, events, metadata,
+                               observation_audit, solve_errors, assets, cameras, started)
     views, truth = render(seed, case, events, config.hit_time_s)
     assets.update(views)
     final = events[-1]

@@ -1,5 +1,8 @@
 # Virtual-real-time RGB timing demo
 
+**Point-only diagnostic baseline. For camera-driven physical racket contact and
+outgoing observations, use [the closed-loop demo](README.closed-loop.md), port8776.**
+
 From the repository root with Docker running:
 
 ```sh

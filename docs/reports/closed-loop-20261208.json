@@ -1,0 +1,184 @@
+{
+  "seed": null,
+  "case": null,
+  "summary": {
+    "aware": {
+      "contact_count": 1,
+      "contact_time_s": 0.45020000000000004,
+      "committed_update": "0:8",
+      "commit_cutoff_s": 0.41000000000000003,
+      "requested_outgoing_velocity": [
+        -5,
+        0,
+        3
+      ],
+      "actual_outgoing_diagnostic": {
+        "time_s": 0.4505,
+        "position": [
+          0.9659918354385144,
+          -0.022307672809401647,
+          0.1730904506469452
+        ],
+        "velocity": [
+          -5.414898946818403,
+          0.01505398618881585,
+          3.248588386173747
+        ],
+        "spin": [
+          -0.36223799113109634,
+          23.65251427968486,
+          -0.571451910949684
+        ]
+      },
+      "outgoing_velocity_error_m_s": 0.4839048918038143,
+      "environment_contacts": [],
+      "observed_detection_counts": [
+        19,
+        19
+      ],
+      "camera_derived_outgoing_fit": {
+        "status": "weak_spin",
+        "epoch_s": 0.4750000000000001,
+        "position": [
+          0.8346189214669737,
+          -0.021543997700501142,
+          0.24877026092705307
+        ],
+        "velocity": [
+          -5.288795112634141,
+          0.011413730142488329,
+          2.970389755531068
+        ],
+        "spin": [
+          0.612215922170266,
+          14.027001333525716,
+          1.0685840719155761
+        ],
+        "angular_rms_rad": 0.00023717434502333503
+      },
+      "outgoing_fit_available_s": 0.7221350432509874
+    },
+    "ignored": {
+      "contact_count": 0,
+      "contact_time_s": null,
+      "committed_update": "0:8",
+      "commit_cutoff_s": 0.41000000000000003,
+      "requested_outgoing_velocity": [
+        -5,
+        0,
+        3
+      ],
+      "actual_outgoing_diagnostic": null,
+      "outgoing_velocity_error_m_s": null,
+      "environment_contacts": [
+        {
+          "time_s": 0.505,
+          "object": "table",
+          "position": [
+            1.1703895005704215,
+            -0.02440004766640285,
+            0.019828878813884666
+          ]
+        },
+        {
+          "time_s": 1.0099,
+          "object": "floor",
+          "position": [
+            1.9733518109930555,
+            -0.030494793183788643,
+            -0.740094233881931
+          ]
+        }
+      ],
+      "observed_detection_counts": [
+        6,
+        6
+      ],
+      "camera_derived_outgoing_fit": {
+        "status": "weak_spin",
+        "epoch_s": 0.4750000000000001,
+        "position": [
+          1.0969397749094834,
+          -0.025933871437218398,
+          0.057765009040723056
+        ],
+        "velocity": [
+          1.9984678321800922,
+          0.03545710661253653,
+          -0.03149445324165403
+        ],
+        "spin": [
+          26.608483738133575,
+          -108.39857586724884,
+          9.47434300733248
+        ],
+        "angular_rms_rad": 0.026097875076613358
+      },
+      "outgoing_fit_available_s": 1.4083982580248267
+    },
+    "scheduler": {
+      "captures": 17,
+      "delivered": 17,
+      "stale_dropped": 0,
+      "queue_dropped": 3,
+      "detections_completed": 14,
+      "solves_completed": 11,
+      "updates_eligible": 11,
+      "updates_activated": 11,
+      "updates_expired": 0,
+      "worker_busy_s": 0.3767630299553275
+    },
+    "solve_errors": [],
+    "offline_generation_wall_s": 124.97917845007032,
+    "execution": "Physical MuJoCo moving-racket contact, no ball-state substitution; outgoing RGB observation. Velocity-goal return, not landing-target success."
+  },
+  "timing": {
+    "delivery_ms": 20,
+    "jitter_ms": 5,
+    "command_ms": 5,
+    "reaction_ms": 10,
+    "detection_extra_ms": 0,
+    "solver_extra_ms": 0,
+    "hit_time_s": 0.45,
+    "queue_policy": "latest"
+  },
+  "limitations": [
+    "Synthetic native rendering, not hardware validation",
+    "Velocity-goal return, not target landing",
+    "Unlimited prescribed racket placement/motion",
+    "Docker build/run unverified",
+    "Measured wall costs change scheduling across hosts/runs"
+  ],
+  "late_command_500ms": {
+    "aware": {
+      "contact_count": 0,
+      "committed_update": null
+    },
+    "ignored": {
+      "contact_count": 0,
+      "committed_update": null
+    }
+  },
+  "verification": {
+    "installed_wheel_tests": 66,
+    "seconds": 283.19,
+    "browser": {
+      "requestedAndActualPaths": true,
+      "cameraDerivedPhysicalContact": true,
+      "independentIgnoredMiss": true,
+      "outgoingRgbEstimate": true,
+      "noFutureOutgoingEvidence": true,
+      "animation": true,
+      "pause": true,
+      "scrub": true,
+      "outgoingNativeMotion": true,
+      "replay": true,
+      "speed": true,
+      "jsonExport": true,
+      "lateCommandsCannotRescue": true,
+      "errors": []
+    },
+    "blank_rgb": "native test: no contact, no plan, zero detections, no outgoing fit",
+    "docker": "unverified; runtime unavailable"
+  }
+}
