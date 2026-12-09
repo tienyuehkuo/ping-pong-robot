@@ -13,6 +13,7 @@ from collections import Counter
 from ping_pong_sim.literature_models import PublishedAerodynamics
 from ping_pong_sim.contact_models import InabaTableContact
 from ping_pong_sim.ball_physics import Aerodynamics, CONTACT_SOLREF, CONTACT_SOLIMP, INERTIA, TIMESTEP
+from ping_pong_sim.world_profile import WORLD_PROFILE
 
 
 def scene():
@@ -69,6 +70,7 @@ def scene():
           <inertial pos="0 0 0" mass=".0027" diaginertia="{INERTIA} {INERTIA} {INERTIA}"/>
           <geom name="ball_geom" type="sphere" size=".02" mass=".0027" rgba="1 .45 .02 1"/>
         </body>''' + ''.join(arms) + ''.join(decor) + '</worldbody><contact>' + ''.join(
+            WORLD_PROFILE.table_pair("ball_geom") if name == "table" else
             f'<pair name="ball_{name}" geom1="ball_geom" geom2="{name}" condim="3" friction=".3 .3 .005 .0001 .0001" solref="{CONTACT_SOLREF}" solimp="{CONTACT_SOLIMP}"/>'
             for name in ['table', 'net', 'left_racket', 'right_racket']
         ) + '''</contact>

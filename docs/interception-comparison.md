@@ -1,16 +1,17 @@
 # Full incoming-ball solver comparison
 
-Run from the repository root:
+Use the [unified Lab](demos/lab.md) and select **Historical simultaneous solver comparison**. The old standalone launch below is retained for regression compatibility only; its error-scale controls are not part of the unified app.
+
+For the supported app, run:
 
 ```sh
-docker compose -f docker/compose/compose.interception-comparison.yaml up --build
+docker compose up --build
 ```
 
-Open http://localhost:8770. Stop any other demo using port 8770 first.
-For a source checkout:
+Open http://localhost:8776/lab/comparison/. Dedicated standalone container packaging was removed. The research-only Python entrypoint remains:
 
 ```sh
-PYTHONPATH=src python -m ping_pong_sim.demos.interception_demo --compare-solvers --port 8770
+python -m ping_pong_sim.demos.interception_demo --compare-solvers --port 8770
 ```
 
 The familiar incoming-ball demo scene, camera presets, full paths, pause,

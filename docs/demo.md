@@ -1,27 +1,14 @@
-# Dockerized Random Ball Launcher Demo
+# Historical random-ball launcher
 
-Run a live, browser-based MuJoCo simulation in Docker (CPU-only OSMesa—no GPU or X11 forwarding required on macOS, Linux, or Windows).
+> Historical standalone study: its dedicated Docker packaging was removed. Use [Ping-Pong Lab](demos/lab.md) for the supported application; this study remains available through native Python with project dependencies and a working MuJoCo graphics backend.
 
-## Run on your computer
-
-From the repository root:
+## Native research launch
 
 ```sh
-docker build -f docker/Dockerfile -t ping-pong-demo .
-docker run --rm -p 8080:8080 ping-pong-demo
+MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 python -m ping_pong_sim.demos.demo_server --port 8080
 ```
 
-Then open **http://localhost:8080** in your browser.
-
-### Optional flags
-
-```sh
-# Launch from the right side or alternate sides
-docker run --rm -p 8080:8080 ping-pong-demo --launch-side alternate
-
-# Start on the side view camera or use a different random seed
-docker run --rm -p 8080:8080 ping-pong-demo --camera side_view --seed 42
-```
+Open http://localhost:8080. Optional CLI flags include `--launch-side alternate`, `--camera side_view` and `--seed 42`.
 
 ### Browser controls
 
@@ -32,13 +19,13 @@ docker run --rm -p 8080:8080 ping-pong-demo --camera side_view --seed 42
 
 ## Running the offline benchmark harness instead
 
-The original `playground.py` CLI is still in the image:
+Use the installed native offline CLI:
 
 ```sh
-docker run --rm --entrypoint ping-pong-playground -v "$PWD/results:/app/results" ping-pong-demo --render --output /app/results/run
+MUJOCO_GL=osmesa ping-pong-playground --render --output results/run
 ```
 
 ## Notes & limitations
 
-- Uses a **4 kHz** demo timestep (`0.25 ms`) with `solref=(-1e6, -100)` so live CPU rendering stays responsive. This is a visual demo mode, not the 64 kHz offline physics-audit baseline in `ball_physics.py`.
-- The `docker/Dockerfile` recipe has not been built on the development container (which lacks Docker), though `ping_pong_sim.demos.demo_server` and its HTTP/OSMesa rendering path pass local tests (`tests/test_demo_server.py`).
+- Production table contacts now use the shared versioned world profile, not a launcher-specific timestep/material override. This historical viewer is not an autonomous rally.
+- Dedicated container packaging was removed. Native verification does not establish Docker execution.

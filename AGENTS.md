@@ -12,6 +12,17 @@ contact-to-final-target accuracy; do not add net-clearance objectives or remove
 the net to improve metrics. Distinguish pure predicted flight from actual
 world contacts in reports.
 
+## Canonical table contact (Joseph, 2026-12-09)
+
+The explicit request to fix inconsistent demo physics authorizes replacing the
+RGB scene's accidental default ball-table contact with the shared versioned
+world profile. This is a global model correction, never per-shot fitting to a
+controller outcome. Keep the net, aerodynamics and frozen racket calibration
+unchanged. All production table experiments must use WORLD_PROFILE and its
+contact-resolution timestep; test-only rebound materials must not substitute
+for the production scene. Report numerical validation separately from physical
+material calibration. Historical alternatives must export their deviations.
+
 ## Visual simulation comparisons
 
 For solver comparisons, preserve the existing incoming-ball interception demo: incoming ball → moving-racket collision → outgoing flight. A saved outgoing-flight viewer is a separate benchmark tool, not a substitute. Compare both methods on the same incoming state and target in two simultaneously visible native views with shared clock, camera, pause/scrub/replay and playback speed. A solver toggle or side-by-side numeric cards alone is not a side-by-side playback comparison; adding the full interaction must preserve simultaneous playback.
@@ -70,6 +81,6 @@ entrypoints in docs and keep the Docker demo runnable from an installed wheel.
 ### Canonical-only organization (Joseph, 2026-12-08)
 
 - Browser/server/render integration lives only under `ping_pong_sim.demos`. Use canonical imports and CLI paths; do not add flat forwarding modules, sys.modules aliases or compatibility copies. Core modules remain at their existing non-demo paths.
-- Docker recipes live only under `docker/`; Compose definitions live only under `docker/compose/`. Launch those paths directly and keep repository-root build context. Do not add root symlinks or include wrappers.
+- Container packaging (Joseph, 2026-12-09): after consolidating to one application, keep the actual `Dockerfile` and `compose.yaml` in the repository root. Launch with `docker compose up --build`, build context `.`. This supersedes the earlier nested `docker/` organization. Do not add duplicate recipes, symlinks, include wrappers or per-demo Compose files.
 - `README.md` is the only root README. Detailed guides belong in `docs/demos/`, with one catalog and a research index. Update links instead of leaving redirect READMEs.
 - Update all code, test, console, Docker and documentation references together when moving files. Verify installed-wheel imports and canonical CLI entrypoints, Compose configurations and native/browser regression. Configuration validation is not Docker build/run proof.

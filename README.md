@@ -2,18 +2,19 @@
 
 Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The long-term goal is a continuous two-robot rally; the current recommended demo executes a single camera-driven return.
 
-## Start here: camera-driven physical return
+## Start here: unified experiment lab
 
 ```sh
-docker compose -f docker/compose/compose.closed-loop.yaml up --build
+docker compose up --build
 ```
 
-Open http://localhost:8776. The pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
+Open http://localhost:8776. One application runs table-contact measurements, RGB camera estimation, timing diagnostics, physical return, and historical simultaneous solver comparison. Switch experiments without losing seed/case/stress/timing/target settings. Each recorded run exports configuration, world-profile hashes and diagnostics. The default pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
 
-[Demo instructions and limitations](docs/demos/closed-loop.md) · [All demos](docs/demos/README.md) · [Architecture and layout](docs/repository-layout.md) · [Documentation index](docs/README.md)
+[Lab instructions and limitations](docs/demos/lab.md) · [All demos](docs/demos/README.md) · [Architecture and layout](docs/repository-layout.md) · [Documentation index](docs/README.md)
 
 ### Current boundaries
 
+- Production modes share an explicit versioned table-contact profile and contact-resolution timestep. Drop, oblique/spinning impact and half-step regressions validate numerical behavior—not real-table material calibration. The Table experiment displays measured rebound and analytical-model disagreement.
 - Camera poses and clock offsets are calibrated; real-camera tracking is not established. The monocular baseline remains separate from asynchronous two-camera estimation.
 - Actual algorithm wall time and configured delays are charged to virtual time; rendering/simulation overhead is excluded. This is not a hard-real-time guarantee.
 - Racket reach, joint, speed and acceleration limits are excluded. A physical simulated hit does not establish actuator feasibility.
@@ -35,7 +36,7 @@ Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also nee
 - `src/ping_pong_sim/`: core physics, observation, estimation, planning and timing modules.
 - `src/ping_pong_sim/demos/`: canonical browser demos, rendering and scene integration. Use these canonical module paths; former flat demo module paths have been removed.
 - `src/ping_pong_sim/experiments/`: offline research commands, invoked with `python -m`.
-- `docker/`: the only Dockerfiles and Compose configurations. Launch directly from `docker/compose/`; keep repository root as the Docker build context.
+- `Dockerfile` and `compose.yaml`: the sole container configuration, directly in the repository root; launch with `docker compose up --build`.
 - `docs/`: guides, design notes and indexed research evidence.
 - `tests/` and `tools/validation/`: numerical, native-render and optional browser checks.
 - `reports/`, `results/`: ignored generated artifacts; no historical results were deleted by this cleanup.

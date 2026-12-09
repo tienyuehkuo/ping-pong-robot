@@ -4,15 +4,7 @@ This is an executable foundation, not a completed simulation gate or an autonomo
 
 ## Run
 
-On Linux with Docker (recipe not yet built on the development host):
-
-```sh
-docker build -f docker/Dockerfile -t ping-pong-playground .
-mkdir -p results
-docker run --rm --entrypoint ping-pong-playground -v "$PWD/results:/app/results" ping-pong-playground
-```
-
-Defaults: two seconds, two cameras, 320x240, 30 requested frames/s per camera. The runner advances offline; requested camera rate is simulation-time sampling, not a measured real-time guarantee. The image recipe installs OSMesa and forces software rendering.
+The standalone container recipe was removed. Use [Ping-Pong Lab](demos/lab.md) for the supported application; the historical playground remains a native offline tool.
 
 For native Python 3.11+ with a functioning venv installation:
 

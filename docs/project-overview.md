@@ -1,6 +1,6 @@
 # Historical project overview
 
-Preserved from the pre-cleanup README. Status counts and development horizons below are historical, not current verification. Launch/import paths have been updated to the canonical layout; historical numerical claims are unchanged. Start with the [current README](../README.md) and [documentation index](README.md).
+Preserved from the pre-cleanup README. Status counts and development horizons below are historical, not current verification. Standalone container recipes have been removed; native research launches are shown for historical studies, while integrated modes use the Lab. Historical numerical claims are unchanged. Start with the [current README](../README.md) and [documentation index](README.md).
 
 # Ping-Pong Robot
 
@@ -8,7 +8,7 @@ Preserved from the pre-cleanup README. Status counts and development horizons be
 
 [Closed-loop Docker demo](demos/closed-loop.md): RGB estimates → delay-aware
 return plan → finite moving racket → independently stepped contact → outgoing RGB.
-Run `docker compose -f docker/compose/compose.closed-loop.yaml up --build`, then open
+Run `docker compose up --build`, then open
 http://localhost:8776. Racket limits excluded; actual Docker execution unverified.
 
 
@@ -20,9 +20,9 @@ This is **not a scripted animation**. A successful return must come from camera 
 
 ## Incoming-ball solver comparison (full interaction)
 
-    docker compose -f docker/compose/compose.interception-comparison.yaml up --build
+    docker compose up --build
 
-Open http://localhost:8770. Uses the existing interception scene and controls:
+Open http://localhost:8776/lab/comparison/. Uses the existing interception scene and controls:
 **incoming ball → moving racket collision → outgoing flight**, independently
 stepped in MuJoCo for each solver. Both full interactions play **side by side**
 on the same incoming shot and target, with a shared clock, camera and controls.
@@ -32,17 +32,17 @@ See [comparison instructions and verification limits](interception-comparison.md
 
 ## Saved pure-flight benchmark playback
 
-    docker compose -f docker/compose/compose.solver-flight.yaml up --build
+    MUJOCO_GL=osmesa python -m ping_pong_sim.demos.solver_flight_demo --port 8770
 
 Open http://localhost:8770. Includes all 1,000 saved case pairs, synchronized
 playback, and separate predicted-flight and independent MuJoCo modes.
-See [local Docker demo instructions and verification limits](solver-flight-demo.md).
+See [native research instructions and verification limits](solver-flight-demo.md).
 
 ## Calibrated contact comparison
 
 Run the baseline and calibrated controllers side by side:
 
-    docker compose -f docker/compose/compose.calibrated.yaml up --build
+    MUJOCO_GL=osmesa python -m ping_pong_sim.demos.calibrated_comparison --port 8768
 
 Open http://localhost:8768. See the [demo guide](calibrated-demo.md),
 [calibration protocol](contact-calibration-protocol.md),
@@ -88,7 +88,7 @@ Rust, C++, MuJoCo, and Gazebo are possibilities, not decisions. Android is not r
 
 ## How to read the rest
 
-- [Dockerized demo](demo.md) — run a live browser-based simulation of random ball launches and table bounces in Docker.
+- [Historical native launcher](demo.md) — archived random-ball browser study; use the Lab for the supported application.
 - [Design and requirements](requirements.md) explains each component, why it exists, its inputs and outputs, and the limits of the proposed approach.
 - [Visual inverse-shot replay](inverse-replay.md) — all six objectives, same-target scale presets, velocity/spin arrows, and buffered actual MuJoCo playback with measured errors.
 - [Generic inverse shot search](inverse-shot.md) — optional 3D state/time goals with error-scale priorities; prototype, no intermediate bounces.
@@ -134,14 +134,14 @@ bounce or arm feasibility is claimed, and this is not a real-time controller.
 
 ## Virtual-time latency demo
 
-Run `docker compose -f docker/compose/compose.timing.yaml up --build`, then open http://localhost:8775.
+Run the Lab with `docker compose up --build`, then open http://localhost:8776/lab/timing/.
 See [timing demo semantics and limits](demos/timing.md): timestamped RGB delivery,
 measured computation charged 1:1 to virtual time, queues, command/reaction delay
 and paired ideal contact-point prediction. This does not execute a racket return.
 
 ## Docker RGB viewer
 
-Run `docker compose -f docker/compose/compose.rgb.yaml up --build`, then open http://localhost:8774.
+Run the Lab with `docker compose up --build`, then open http://localhost:8776/lab/camera/.
 See [RGB demo instructions and limits](demos/rgb.md). This is a native RGB pipeline
 viewer, separate from the earlier ideal-bearing solver comparison.
 

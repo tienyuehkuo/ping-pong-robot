@@ -1,32 +1,14 @@
-# Two-camera aerodynamic solver — Docker demo
+# Historical two-camera aerodynamic solver study
 
-## Quick start
+> Dedicated standalone Docker packaging was removed. Use [Ping-Pong Lab](lab.md) for the supported application. This older ideal-bearing study is not integrated into the Lab; its native Python tooling remains below.
 
-Install and start Docker Desktop (macOS/Windows) or Docker Engine with Compose
-v2 (Linux). Unpack this source bundle and open a terminal in its folder:
+## Native research launch
 
-    docker compose -f docker/compose/compose.multiview.yaml up --build
+```sh
+MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 python -m ping_pong_sim.demos.multiview_demo --port 8773
+```
 
-When the log says Ready, open **http://localhost:8773**.
-The first build downloads Python/MuJoCo/SciPy and Mesa, builds a Python wheel,
-and runs solver, server and native CPU-rendering tests. It can take several
-minutes. No host Python, GPU, X server or camera hardware is required.
-
-Stop: Ctrl-C, then:
-
-    docker compose -f docker/compose/compose.multiview.yaml down
-
-Equivalent commands without Compose:
-
-    docker build -f docker/Dockerfile.multiview -t ping-pong-two-view .
-    docker run --rm --init -p 127.0.0.1:8773:8080 ping-pong-two-view
-
-If port 8773 is occupied, change the host-side port in docker/compose/compose.multiview.yaml
-(e.g. 127.0.0.1:8774:8080), then visit that port. Use docker compose logs for
-build/server errors. Building needs internet; the running viewer has no CDN
-or internet dependency. Linux containers run on both Intel/AMD and Apple
-Silicon when the dependency wheels are available; neither architecture is a
-hardware-speed certification. On Windows, use Linux containers.
+Open http://localhost:8773. Requires installed project dependencies and system OSMesa (or another working MuJoCo graphics backend). Ctrl-C stops the server.
 
 ## What you get
 
@@ -77,7 +59,6 @@ regeneration replaces it. Reload other tabs after changing the batch.
 
 ## Files and tests
 
-- docker/Dockerfile.multiview, docker/compose/compose.multiview.yaml
 - src/ping_pong_sim/demos/multiview_demo.py and data/multiview_demo.html
 - docs/multiview-bearing.md — solver coordinates and timing contract
 - docs/multiview-comparison.md and docs/reports/multiview-comparison-20261207.md
@@ -95,14 +76,12 @@ Native renderer tests:
       tests/test_multiview_bearing.py tests/test_multiview_demo.py
 
 Browser acceptance uses tools/validation/verify_multiview_demo.cjs and
-Playwright Chromium; it is optional for running the demo. Docker's build tests
-run against the installed wheel outside the source directory, not source imports.
+Playwright Chromium; it is optional for running the demo. The former dedicated container recipe is no longer maintained.
 
 ## Verification status
 
 Docker is not installed on the development host, so actual docker build/run
-cannot be certified here. The bundle is provided as runnable source, not a
-prebuilt image or a claim of an executed Docker build. Verified locally:
+cannot be certified here. The retained Python study is provided as source, not a prebuilt image or a claim of an executed Docker build. Historical local verification:
 
 - 20 numerical/server/solver/native-render tests passed from source.
 - The same 20 tests passed against a built and installed wheel from outside the
@@ -112,6 +91,4 @@ prebuilt image or a claim of an executed Docker build. Verified locally:
   regeneration, short-window failure retention, new seeds and a real JSON
   file download. No JavaScript page errors were observed.
 
-Docker itself and macOS/Windows/ARM execution remain untested. The Dockerfile
-reruns the native tests during your build rather than relying only on these
-local results.
+Docker itself and macOS/Windows/ARM execution remain untested. These historical results are native checks, not container execution evidence.

@@ -2,6 +2,7 @@
 import mujoco
 import numpy as np
 from ..ball_physics import Aerodynamics, MASS, INERTIA, RADIUS
+from ..world_profile import WORLD_PROFILE
 from ..camera_bearing import CameraCalibration
 from ..multiview_bearing import Observer
 
@@ -18,7 +19,7 @@ def scene_xml():
         tags.append(f'<camera name="sensor{i}" pos="{values(pos)}" xyaxes="{values(np.r_[right, up])}" fovy="58"/>')
         tags.append(f'<geom name="camera_marker{i}" type="box" pos="{values(pos)}" size=".07 .045 .04" rgba=".18 .22 .28 1" contype="0" conaffinity="0"/>')
     legs = ''.join(f'<geom type="box" pos="{x} {y} -.405" size=".035 .035 .355" rgba=".15 .17 .2 1"/>' for x in (-1.1, 1.1) for y in (-.6, .6))
-    return f'''<mujoco><option timestep="0.0001" gravity="0 0 -9.81" integrator="implicitfast"/>
+    return f'''<mujoco><option timestep="{WORLD_PROFILE.timestep_s}" gravity="0 0 -9.81" integrator="implicitfast"/>
 <visual><global offwidth="960" offheight="640"/><headlight ambient=".5 .5 .5" diffuse=".7 .7 .7"/></visual>
 <worldbody><light pos="0 0 5"/><geom name="floor" type="plane" pos="0 0 -.76" size="8 8 .01" rgba=".18 .2 .23 1"/>
 <geom name="table" type="box" pos="0 0 -.025" size="1.37 .7625 .025" rgba=".025 .22 .45 1"/>
@@ -32,7 +33,7 @@ def scene_xml():
 <geom type="capsule" fromto="0 -.8 .1525 0 .8 .1525" size=".003" rgba="1 1 1 1"/>
 {''.join(tags)}
 <body name="ball"><freejoint/><inertial pos="0 0 0" mass="{MASS}" diaginertia="{INERTIA} {INERTIA} {INERTIA}"/><geom name="ball" type="sphere" size="{RADIUS}" rgba="1 .4 .05 1"/></body>
-</worldbody></mujoco>'''
+</worldbody><contact>{WORLD_PROFILE.table_pair()}</contact></mujoco>'''
 
 
 FLIGHT_FAMILIES = (

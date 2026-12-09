@@ -1,0 +1,42 @@
+# Ping-Pong Lab
+
+## One application
+
+From repository root:
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:8776. Local installed alternative: `ping-pong-lab --port 8776` (or `python -m ping_pong_sim.demos.lab_app`). Headless Linux requires OSMesa and `MUJOCO_GL=osmesa`; an Xvfb/GLFW software-rendering display is another supported native path.
+
+The selector mounts real experiment pages on the **same server**; no iframe, proxy or second process. Native backends are called directly. Seed, case, image stress, timing delays, queue policy, return target and playback speed are kept in this browser tab while switching. Settings that do not apply to a component remain in its config and are explicitly marked as unapplied. Views of the same experiment share the native viewer's single clock, pause, replay and scrub controls. Historical solver comparison retains two simultaneous native interaction videos and shared camera switching.
+
+## Experiments and boundaries
+
+- **Physical camera return:** RGB → estimate → target solver → prescribed moving racket → actual collision → passive outgoing RGB. No privileged truth enters the controller. Unlimited racket placement/speed, not a robot actuator demonstration.
+- **Camera:** same RGB scene/seed/case/stress, prefix estimation, no queue/deadline execution.
+- **Timing:** shared scene and settings, measured controller costs plus configured delays. Ideal contact-point diagnostic; explicitly not a physical return. Timestamp-ignored diagnostic remains labeled here, not promoted into the main return.
+- **Table:** independently stepped production RGB table scene, four case families by case modulo 4. Measures actual contact onset, incoming and outgoing velocity/spin, and effective restitution. No analytical rebound injection; aero disabled to isolate contact. Seed/image stress do not affect this measurement.
+- **Historical comparison:** simultaneous finite-difference/backprop incoming/contact/outgoing interaction. Historical world frame (table z=.76 m) and contact friction, omniscient initial state, calibrated contact predictor, independent target generator; seed = shared seed + case. Common timing/stress/return target are retained but not applied. This is not the camera-return controller. Calibration/prediction is not experimentally established truth.
+
+The common immutable `WORLD_PROFILE` defines production table contact, dimensions and timestep. Exports include actual backend settings alongside common configuration; do not infer that every backend has identical controller approximations or state sources.
+
+## Recording and export
+
+Each successful Generate creates a unique run ID; generating another run preserves older frames within the eight-run retention window. “Export recorded run + provenance” downloads full JSON including input config, profile, SHA-256 hashes, UTC timestamp, experiment deviations, measured outputs and timing traces. “Recorded runs” lists this server's in-memory runs. API: `GET /api/config`, `GET /api/runs`, `GET /api/runs/<id>`. Frames reference immutable run revisions. Recordings/frames remain **in memory until server exit**, with no disk persistence; only the latest eight runs retained (oldest is evicted); export needed records and restart between long sessions. Export does not include PNG/JPEG frame buffers.
+
+Offline generation and rendering can be slow. The single native graphics thread serializes requests; this is a local research application, not a multi-user/hard-real-time service. Bind to localhost by default.
+
+## Verification
+
+[Recorded acceptance results and limits](../reports/integrated-lab-20261209.md).
+
+```sh
+python -m pytest -q tests/test_lab_app.py
+TEST_NATIVE_RENDER=1 MUJOCO_GL=osmesa python -m pytest -q tests/test_lab_app.py
+cd tools/validation && npm ci --include=dev
+DEMO_URL=http://127.0.0.1:8776 node verify_lab_app.cjs
+```
+
+The browser check covers five experiment modes, visible top-level navigation, config and numeric playback-rate preservation, native progression, pause/scrub/replay, JSON download, simultaneous solver views, report focus and camera reload. It saves table/comparison screenshots under ignored `results/lab-acceptance/` for visual inspection. Docker image builds run installed-wheel app and world-profile tests outside the source tree. Container execution must be reported separately from local/native verification.

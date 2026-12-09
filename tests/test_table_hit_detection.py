@@ -115,24 +115,20 @@ def test_bad_new_frame_cannot_rewrite_clean_fit(sequence):
 
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER')!='1',reason='native rendering opt-in')
-@pytest.mark.parametrize('rebounding',[False,True])
-def test_native_rgb_bounce_confirmation_not_contact_oracle(rebounding):
+def test_native_rgb_bounce_confirmation_uses_production_contact_profile():
     import mujoco as m
     from ping_pong_sim.demos.rgb_table_scene import scene_xml
-    from ping_pong_sim.ball_physics import Aerodynamics
+    from ping_pong_sim.ball_physics import Aerodynamics, TIMESTEP
     from ping_pong_sim.camera_bearing import CameraCalibration,frame_to_bearing
-    # Separate test-only rebound fixture; production scene remains unchanged.
-    xml=scene_xml()
-    if rebounding:
-        xml=xml.replace('</mujoco>','<contact><pair geom1="ball" geom2="table" solref=".002 .1" solimp=".99 .99 .001"/></contact></mujoco>')
-    model=m.MjModel.from_xml_string(xml); data=m.MjData(model)
+    # Exercise the exact production table contact law, never a test-only rebound.
+    model=m.MjModel.from_xml_string(scene_xml()); data=m.MjData(model)
     data.qpos[:3]=[.3,0,.5]; data.qvel[:3]=[1.2,.1,-.6]; data.qvel[3:]=[0,15,0]
     ball=model.body('ball').id; bg=model.geom('ball').id; table=model.geom('table').id
     aero=Aerodynamics(); vel=np.zeros(6); schedules=[np.arange(.007*c,.51,1/60) for c in range(2)]
     times=np.unique(np.r_[schedules[0],schedules[1]]); poses={}; truth_contacts=[]; was=False
     for t in times:
         while data.time<t-1e-12:
-            model.opt.timestep=min(.0001,t-data.time); m.mj_forward(model,data)
+            model.opt.timestep=min(TIMESTEP,t-data.time); m.mj_forward(model,data)
             touching=any({int(c.geom1),int(c.geom2)}=={bg,table} for c in data.contact)
             if touching and not was:truth_contacts.append((float(data.time),data.qpos[:3].copy()))
             was=touching
@@ -158,10 +154,6 @@ def test_native_rgb_bounce_confirmation_not_contact_oracle(rebounding):
     _,suspected=d.update(through(streams,obs,1.30),obs); frozen=d.prefit
     before=None if frozen is None else frozen.position.tobytes()+frozen.velocity.tobytes()+frozen.spin.tobytes()
     fit,a=d.update(streams,obs)
-    if not rebounding:
-        assert fit is None and a['confirmed_time_s'] is None
-        assert a['status']=='unconfirmed'
-        return
     assert a['status']=='confirmed',a
     assert d.prefit is frozen and before==frozen.position.tobytes()+frozen.velocity.tobytes()+frozen.spin.tobytes()
     assert abs(a['confirmed_time_s']-1-truth_contacts[0][0])<.025

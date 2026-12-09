@@ -80,8 +80,8 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None):
 
 def world_xml():
     racket = '''<body name="racket" pos="0 0 -10"><freejoint/><inertial pos="0 0 0" mass="1000000" diaginertia="1000000 1000000 1000000"/><geom name="racket_geom" type="cylinder" size=".12 .008" rgba=".8 .12 .18 1" contype="0" conaffinity="0"/></body>'''
-    pair = f'<contact><pair geom1="ball" geom2="racket_geom" condim="3" friction=".3 .3 0 0 0" solref="{-STIFFNESS} {-DAMPING}" solimp="{CONTACT_SOLIMP}"/></contact>'
-    return scene_xml().replace('</worldbody>',racket+'</worldbody>').replace('</mujoco>',pair+'</mujoco>')
+    pair = f'<pair geom1="ball" geom2="racket_geom" condim="3" friction=".3 .3 0 0 0" solref="{-STIFFNESS} {-DAMPING}" solimp="{CONTACT_SOLIMP}"/>'
+    return scene_xml().replace('</worldbody>',racket+'</worldbody>').replace('</contact>',pair+'</contact>')
 
 
 def eligible_return_updates(updates, cutoff, policy='aware'):
@@ -148,14 +148,13 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
             for name,value in zip(names,vals):samples[name].append(np.asarray(value).tolist())
             next_sample+=1/120
         if t >= duration-1e-10:break
-        # Keep the incoming camera scene integration unchanged. Resolve the stiff
-        # added racket contact at the existing accepted contact-model timestep
-        # after the fixed preparation boundary, even for absent/late commands.
-        model.opt.timestep=min(.0001 if t<cutoff-1e-12 else contact_dt,duration-t,
+        # Resolve table and racket with the same shared contact step throughout,
+        # including absent/late-command worlds; no per-outcome timestep tuning.
+        model.opt.timestep=min(contact_dt,duration-t,
                                cutoff-t if t<cutoff-1e-12 else float("inf"))
         force,torque=aero.wrench(vel[3:],vel[:3]); data.xfrc_applied[ball,:3]=force; data.xfrc_applied[ball,3:]=torque
         m.mj_step(model,data); was=touching; prev=others
-    return dict(xml=xml,incoming_timestep_s=.0001,contact_timestep_s=contact_dt,**samples,contact_count=count,contact_time=onset,outgoing=outgoing,environment_contacts=env,
+    return dict(xml=xml,incoming_timestep_s=contact_dt,contact_timestep_s=contact_dt,**samples,contact_count=count,contact_time=onset,outgoing=outgoing,environment_contacts=env,
                 committed_update=None if chosen is None else chosen['id'],commit_cutoff_s=cutoff,
                 activation_s=None if chosen is None else cutoff,
-                note='Independent native contact; only launch initializes ball. Latest effective plan before deadline-40ms frozen; unconstrained placement at fixed commit time then continuous translation. Incoming scene integration retained until commit; stiff racket contact uses accepted contact TIMESTEP after commit. No world feedback.')
+                note='Independent native contact; only launch initializes ball. Latest effective plan before deadline-40ms frozen; unconstrained placement at fixed commit time then continuous translation. Shared contact-resolution step throughout incoming and outgoing execution. No world feedback.')
