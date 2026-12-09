@@ -2,8 +2,8 @@
 
 ## Start here
 
-- [Recommended physical-return demo](demos/closed-loop.md)
-- [Demo catalog](demos/README.md): choose a viewer by purpose, not by newest filename.
+- [Unified experiment application](demos/lab.md)
+- [Experiment and historical viewer index](demos/README.md)
 - [Repository architecture and canonical paths](repository-layout.md)
 - [Cleanup verification and migration notes](cleanup-validation.md)
 - [Requirements](requirements.md) and [engineering plan](engineering-plan.md): goals, not completion claims.

@@ -1,0 +1,196 @@
+"""One local experiment application; direct backends, immutable recorded runs."""
+import argparse
+from copy import deepcopy
+from dataclasses import asdict
+from datetime import datetime, timezone
+from hashlib import sha256
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from importlib.resources import files
+import json
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+from ..ball_physics import Aerodynamics, MASS, RADIUS
+from ..world_profile import WORLD_PROFILE
+from ..virtual_time import TimingConfig
+from ..timing_return import ReturnTarget
+from .rgb_demo import validate
+
+EXPERIMENTS = {
+    'return': ('Physical camera return', 'closed_loop_demo.html'),
+    'camera': ('RGB cameras and estimation', 'rgb_demo.html'),
+    'timing': ('Timing diagnostic (no physical return)', 'timing_demo.html'),
+    'comparison': ('Historical simultaneous solver comparison', 'interception.html'),
+    'table': ('Table contact measurement', 'lab_table.html'),
+}
+
+
+def profile():
+    return dict(**WORLD_PROFILE.metadata(), radius_m=RADIUS, mass_kg=MASS,
+                aerodynamics=asdict(Aerodynamics()), contact=WORLD_PROFILE.metadata(),
+                validity='Provisional simulation assumptions, not experimentally validated')
+
+
+def configuration(query):
+    def value(key, default): return query.get(key, [default])[0]
+    seed, case, mode = int(value('seed', 20261207)), int(value('case', 0)), value('mode', 'clean')
+    validate(seed, case, mode)
+    timing = TimingConfig(**{k: value(k, '') if k == 'queue_policy' else float(value(k, 0))
+                             for k in TimingConfig.__dataclass_fields__ if k in query})
+    target = ReturnTarget(**{k: float(value('target_'+k, 0)) for k in ReturnTarget.__dataclass_fields__
+                             if 'target_'+k in query})
+    return dict(seed=seed, case=case, mode=mode, timing=asdict(timing), target=asdict(target))
+
+
+class Lab:
+    def __init__(self, generators=None, max_runs=8):
+        if max_runs < 1: raise ValueError("max_runs must be positive")
+        self.runs = {}
+        self.max_runs = max_runs
+        self.generators = generators or {}
+
+    def generate(self, experiment, config):
+        if experiment not in EXPERIMENTS: raise ValueError('unknown experiment')
+        config = deepcopy(config)
+        if experiment in self.generators:
+            batch, assets = self.generators[experiment](config)
+        elif experiment in ('return', 'camera', 'timing'):
+            from . import rgb_demo, timing_demo
+            args = (config['seed'], config['case'], config['mode'])
+            if experiment == 'camera': batch, assets = rgb_demo.make_batch(*args)
+            else:
+                batch, assets = timing_demo.make_batch(*args, TimingConfig(**config['timing']),
+                    physical=experiment == 'return', target=ReturnTarget(**config['target']))
+        elif experiment == 'comparison':
+            from .interception_demo import make_pair
+            case = make_pair(config['seed']+config['case'])
+            batch, assets = dict(report=case['report']), {}
+            batch['_case'] = case
+        else:
+            from .lab_table import make_batch
+            batch, assets = make_batch(config)
+        run_id = uuid4().hex
+        native_case = batch.pop('_case', None)
+        deviations = []
+        if experiment == 'comparison':
+            deviations = ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
+                          'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.']
+        if experiment in ('camera', 'table'):
+            deviations.append('Timing and return target retained in config but not applied in this component experiment.')
+        if experiment == 'table':
+            deviations.append('Aerodynamics disabled to isolate contact; seed/image stress retained but not applied. Case modulo 4 selects the component launch.')
+        actual_profile = profile()
+        if experiment == 'table':
+            actual_profile['experiment_overrides'] = dict(aerodynamics=False)
+        if experiment == 'comparison':
+            from .contact_comparison import STIFFNESS, DAMPING
+            actual_profile = dict(id='historical-interception-world-v1',
+                table_surface_z_m=.76, net_top_z_m=.9125, floor_z_m=0.,
+                timestep_s=WORLD_PROFILE.timestep_s,
+                contact=dict(solref=f'{-STIFFNESS} {-DAMPING}', solimp=WORLD_PROFILE.solimp, friction='.3 .3 0 0 0'),
+                aerodynamics=asdict(Aerodynamics()), validity='Historical scene; NOT the canonical table-world frame/profile')
+            deviations.append('Historical scene table surface z=.76 m (canonical z=0), different net/floor geometry and pair friction; actual world profile hash differs.')
+        snapshot = dict(schema='ping-pong-lab-run-v1', run_id=run_id, experiment=experiment,
+                        created_at=datetime.now(timezone.utc).isoformat(), config=config,
+                        world_profile=actual_profile, deviations=deviations)
+        snapshot['config_sha256'] = sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+        snapshot['world_profile_sha256'] = sha256(json.dumps(snapshot['world_profile'], sort_keys=True).encode()).hexdigest()
+        batch.update(revision=run_id, provenance=snapshot)
+        # No native objects escape into JSON exports.
+        self.runs[run_id] = dict(batch=batch, assets=assets, case=native_case, clips={})
+        while len(self.runs) > self.max_runs:
+            del self.runs[next(iter(self.runs))]
+        return batch
+
+    def clip(self, run_id, camera, solver):
+        if camera not in ('oblique', 'side', 'top') or solver not in ('finite_difference', 'backprop'):
+            raise ValueError('invalid camera or solver')
+        run = self.runs[run_id]
+        key = (camera, solver)
+        if key not in run['clips']:
+            from .interception_demo import Renderer
+            case = run['case']['_solver_cases'][solver]
+            case['camera'] = camera
+            renderer = Renderer()
+            try: run['clips'][key] = renderer.bundle(case)
+            finally: renderer.close()
+        return run['clips'][key]
+
+
+def page(experiment):
+    html = files('ping_pong_sim.data').joinpath(EXPERIMENTS[experiment][1]).read_text()
+    # Existing native viewers are mounted as pages, not frames or other servers.
+    shell = files('ping_pong_sim.data').joinpath('lab_shell.html').read_text()
+    html = html.replace('<script>', shell+'<script>', 1)
+    # Initialize shared settings before the viewer's initial generation.
+    if experiment in ('return', 'camera', 'timing'):
+        html = html.replace('requestAnimationFrame(tick);generate();', 'requestAnimationFrame(tick);window.labRestore();generate();')
+    elif experiment == 'comparison':
+        html = html.replace("fetch(path,", r"fetch('./'+path.replace(/^\//,''),")
+        html = html.replace('requestAnimationFrame(animate);loadClip();', 'requestAnimationFrame(animate);window.labRestore();loadClip();')
+    return html.encode()
+
+
+def handler(lab):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args): pass
+        def send(self, status, body, kind='application/json'):
+            if not isinstance(body, bytes): body = json.dumps(body, allow_nan=False).encode()
+            self.send_response(status)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            try: self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError): pass
+        def do_GET(self):
+            url = urlsplit(self.path); q = parse_qs(url.query)
+            try:
+                if url.path == '/health': return self.send(200, b'ok', 'text/plain')
+                if url.path == '/api/config':
+                    return self.send(200, dict(config=configuration(q), world_profile=profile(), experiments=EXPERIMENTS))
+                if url.path == '/api/runs':
+                    return self.send(200, [r['batch']['provenance'] for r in lab.runs.values()])
+                if url.path.startswith('/api/runs/'):
+                    return self.send(200, lab.runs[url.path.split('/')[3]]['batch'])
+                if url.path == '/':
+                    self.send_response(302); self.send_header('Location', '/lab/return/'); self.end_headers(); return
+                bits = url.path.strip('/').split('/')
+                if len(bits) < 2 or bits[0] != 'lab' or bits[1] not in EXPERIMENTS:
+                    return self.send(404, b'not found', 'text/plain')
+                experiment = bits[1]; action = bits[2] if len(bits)>2 else ''
+                if not action:
+                    if not url.path.endswith('/'):
+                        self.send_response(302); self.send_header('Location', url.path+'/'); self.end_headers(); return
+                    return self.send(200, page(experiment), 'text/html; charset=utf-8')
+                if action == 'generate': return self.send(200, lab.generate(experiment, configuration(q)))
+                run_id = q.get('revision', q.get('run', ['']))[0]
+                run = lab.runs[run_id]
+                if run['batch']['provenance']['experiment'] != experiment: raise ValueError('run experiment mismatch')
+                if action in ('batch', 'state'):
+                    body = run['batch'] if action == 'batch' else dict(report=run['batch']['report'])
+                    return self.send(200, body)
+                if action == 'clip': return self.send(200, lab.clip(run_id, q.get('camera',['oblique'])[0], q.get('solver',['finite_difference'])[0]))
+                if action == 'frame':
+                    key = (int(q.get('camera',[-1])[0]), int(q.get('index',[-1])[0]), q.get('mask',['0'])[0]=='1')
+                    return self.send(200, run['assets'][key], 'image/png')
+                return self.send(404, b'not found', 'text/plain')
+            except KeyError: self.send(404, b'unknown run or frame', 'text/plain')
+            except (ValueError, TypeError, OverflowError) as exc: self.send(400, dict(error=str(exc)))
+            except Exception as exc: self.send(500, dict(error=type(exc).__name__+': '+str(exc)))
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host', default='127.0.0.1'); parser.add_argument('--port', type=int, default=8080)
+    args = parser.parse_args()
+    # Single graphics thread, native contexts created/used/destroyed on this thread.
+    server = HTTPServer((args.host,args.port), handler(Lab()))
+    print(f'Ping-Pong Lab http://{args.host}:{server.server_port}', flush=True)
+    try: server.serve_forever()
+    finally: server.server_close()
+
+
+if __name__ == '__main__': main()

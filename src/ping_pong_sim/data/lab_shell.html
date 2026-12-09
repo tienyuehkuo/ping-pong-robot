@@ -1,0 +1,40 @@
+<section id="labShell" style="border:2px solid #42ddff;padding:14px;background:#142333">
+<h2>Ping-Pong Lab · shared production world, component experiments</h2>
+<label>Experiment <select id="labExperiment"><option value="return">Physical camera return</option><option value="camera">RGB cameras / estimation</option><option value="timing">Timing diagnostic (not physical return)</option><option value="table">Table contact measurement</option><option value="comparison">Historical simultaneous solver comparison</option></select></label>
+<button id="labExport">Export recorded run + provenance</button><button id="labRuns">Recorded runs</button>
+<details><summary>Shared configuration and provenance</summary><pre id="labProvenance">Generate a run to record provenance.</pre></details><p id="labNotice"></p>
+</section>
+<script>
+(()=>{
+'use strict';
+const experiment=location.pathname.split('/')[2],key='ping-pong-lab-config-v1';
+let shared=JSON.parse(sessionStorage.getItem(key)||'{}'),run=null,starting=null;
+const nativeFetch=window.fetch.bind(window), el=id=>document.getElementById(id);
+const fields=['seed','case','mode','delivery_ms','jitter_ms','detection_extra_ms','solver_extra_ms','command_ms','reaction_ms','queue_policy','target_x','target_y','target_z','target_duration_s','target_tolerance_m','hit_ms'];
+function save(){for(const id of fields){if(experiment==='comparison'&&['mode'].includes(id))continue;const e=el(id);if(e)shared[id]=e.value}sessionStorage.setItem(key,JSON.stringify(shared))}
+window.labRestore=()=>{for(const id of fields){if(experiment==='comparison'&&id==='mode')continue;const e=el(id);if(e&&shared[id]!=null)e.value=shared[id]}if(el('direction'))el('direction').value=Number(el('case').value)%2;for(const [id,name] of [['speed','speed'],['rate','speed'],['camera','camera']]){if(experiment==='comparison'&&id==='speed')continue;const e=el(id);if(e&&shared['playback_'+name]!=null&&[...e.options||[]].some(o=>o.value===shared['playback_'+name]))e.value=shared['playback_'+name]}};
+function params(){save();const p=new URLSearchParams(shared);if(shared.hit_ms!=null)p.set('hit_time_s',Number(shared.hit_ms)/1000);p.delete('hit_ms');return p}
+async function record(response){if(response.ok){const b=await response.clone().json();if(b.provenance){run=b;el('labProvenance').textContent=JSON.stringify(b.provenance,null,2);el('labNotice').textContent=b.provenance.deviations.join(' ');sessionStorage.setItem('lab-last-run',b.revision)}}return response}
+async function ensureComparison(){if(!starting)starting=nativeFetch('./generate?'+params()).then(record).then(async r=>{if(!r.ok)throw Error(await r.text());return r.json()});return starting}
+window.fetch=async(input,init)=>{
+ const url=new URL(typeof input==='string'?input:input.url,location.href);
+ if(url.origin===location.origin&&url.pathname.startsWith('/lab/')){
+  const action=url.pathname.split('/').at(-1);
+  if(action==='generate'){const p=params();for(const [k,v]of url.searchParams)p.set(k,v);url.search=p.toString();return record(await nativeFetch(url,init))}
+  if(experiment==='comparison'){
+   if(['state','clip','control','new'].includes(action)){
+    if(action==='new'){shared.case=String(Number(shared.case||0)+1);sessionStorage.setItem(key,JSON.stringify(shared));starting=null}
+    if(action==='control'&&init?.body){const b=JSON.parse(init.body);if(b.action==='rescale'){el('labNotice').textContent='Historical scales are fixed in the unified app; change the shared seed/case to generate another paired run.'}if(b.action==='solver'){await ensureComparison();const report=structuredClone(run.report);report.flight.gradient_mode=b.value;return new Response(JSON.stringify({report}),{headers:{'Content-Type':'application/json'}})}}
+    await ensureComparison();url.pathname=url.pathname.replace(/(?:control|new)$/,'state');url.searchParams.set('run',run.revision);return nativeFetch(url)
+   }
+  }
+ }
+ return nativeFetch(input,init)
+};
+el('labExperiment').value=experiment;el('labExperiment').onchange=()=>{save();location.href='/lab/'+el('labExperiment').value+'/'};
+document.addEventListener('change',e=>{if(fields.includes(e.target.id))save();if((['speed','rate','camera'].includes(e.target.id))&&!(experiment==='comparison'&&e.target.id==='speed')){const name=e.target.id==='rate'?'speed':e.target.id;shared['playback_'+name]=e.target.value;sessionStorage.setItem(key,JSON.stringify(shared))}});
+el('labExport').onclick=async()=>{if(!run){el('labNotice').textContent='Generate a run first.';return}const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(run,null,2)],{type:'application/json'}));a.href=url;a.download='ping-pong-lab-'+run.revision+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+el('labRuns').onclick=async()=>{const r=await nativeFetch('/api/runs');el('labProvenance').textContent=JSON.stringify(await r.json(),null,2);el('labProvenance').parentElement.open=true};
+if(experiment==='comparison'){const rate=el('rate');if(![...rate.options].some(o=>o.value==='0.15')){const o=document.createElement('option');o.value='0.15';o.textContent='0.15×';rate.append(o)}const cfg=document.createElement('p');cfg.textContent='Shared seed '+(shared.seed||20261207)+' · case '+(shared.case||0)+' · image stress '+(shared.mode||'clean')+' (retained, not applied).';el('labShell').append(cfg);el('labNotice').textContent='Historical omniscient baseline. Different world frame/contact profile, state source, target generator and calibrated predictor; NOT a camera-return comparison.';el('apply').hidden=true;for(const id of ['speed','vd','spin','sd'])el(id).disabled=true}
+})();
+</script>

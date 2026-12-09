@@ -1,6 +1,8 @@
 # Full incoming-ball solver comparison
 
-Run from the repository root:
+Use the [unified Lab](demos/lab.md) and select **Historical simultaneous solver comparison**. The old standalone launch below is retained for regression compatibility only; its error-scale controls are not part of the unified app.
+
+Archived standalone launch (deprecated):
 
 ```sh
 docker compose -f docker/compose/compose.interception-comparison.yaml up --build

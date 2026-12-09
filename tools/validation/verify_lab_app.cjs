@@ -1,0 +1,30 @@
+/* Run against ping-pong-lab; optional PLAYWRIGHT_MODULE for managed installs. */
+const assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const base=process.env.DEMO_URL||'http://127.0.0.1:8780';
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1440,height:1100},acceptDownloads:true});
+ page.setDefaultTimeout(300000);page.setDefaultNavigationTimeout(300000);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const ready=async()=>{await page.waitForFunction(()=>window.demoStats?.ready||window.demoStats?.error,null,{timeout:300000});assert(!await page.evaluate(()=>demoStats.error));console.log('ready',page.url());};
+ const progress=async()=>{await page.locator('#replay').click();await page.waitForFunction(()=>demoStats.distinctFrames>=5,{timeout:15000});await page.locator('#pause').click();const n=await page.evaluate(()=>demoStats.currentFrame);await page.waitForTimeout(250);assert.equal(await page.evaluate(()=>demoStats.currentFrame),n);await page.locator('#scrub').evaluate(e=>{e.value=String(Math.round(Number(e.max)*.65));e.dispatchEvent(new Event('input'))});assert(await page.evaluate(()=>demoStats.currentFrame)>0);};
+ try{
+  await page.goto(base+'/lab/table/');await ready();await progress();
+  assert.match(await page.locator('#summary').innerText(),/measured_restitution/);
+  await page.locator('#seed').fill('42');await page.locator('#case').fill('2');await page.locator('#mode').selectOption('noise');
+  await page.locator('#labExperiment').selectOption('camera');await ready();
+  assert.equal(await page.locator('#seed').inputValue(),'42');assert.equal(await page.locator('#case').inputValue(),'2');assert.equal(await page.locator('#mode').inputValue(),'noise');await progress();
+  const download=page.waitForEvent('download');await page.locator('#labExport').click();assert.match((await download).suggestedFilename(),/^ping-pong-lab-/);
+  await page.locator('#labExperiment').selectOption('timing');await ready();await progress();
+  await page.locator('#labExperiment').selectOption('return');await ready();await progress();
+  assert.match(await page.locator('#summary').innerText(),/contact_count/);
+  await page.locator('#labExperiment').selectOption('comparison');await ready();
+  assert.equal(await page.locator('iframe').count(),0);assert(await page.locator('#backprop-view').isVisible());
+  await page.waitForFunction(()=>demoStats.distinctFrames>=5,{timeout:15000});
+  const paired=await page.evaluate(()=>demoStats.viewFrames);assert.equal(paired.length,2);assert.equal(paired[0],paired[1]);
+  await page.locator('#camera').selectOption('top');await ready();await progress();
+  assert.match(await page.locator('#labNotice').innerText(),/Historical|omniscient/);
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,experiments:5,controls:'progression/pause/scrub/replay, synchronized pair + camera',configPreserved:true,export:true}));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

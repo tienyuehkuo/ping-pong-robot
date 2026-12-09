@@ -2,15 +2,15 @@
 
 Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The long-term goal is a continuous two-robot rally; the current recommended demo executes a single camera-driven return.
 
-## Start here: camera-driven physical return
+## Start here: unified experiment lab
 
 ```sh
-docker compose -f docker/compose/compose.closed-loop.yaml up --build
+docker compose -f docker/compose/compose.lab.yaml up --build
 ```
 
-Open http://localhost:8776. The pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
+Open http://localhost:8776. One application runs table-contact measurements, RGB camera estimation, timing diagnostics, physical return, and historical simultaneous solver comparison. Switch experiments without losing seed/case/stress/timing/target settings. Each recorded run exports configuration, world-profile hashes and diagnostics. The default pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
 
-[Demo instructions and limitations](docs/demos/closed-loop.md) · [All demos](docs/demos/README.md) · [Architecture and layout](docs/repository-layout.md) · [Documentation index](docs/README.md)
+[Lab instructions and limitations](docs/demos/lab.md) · [All demos](docs/demos/README.md) · [Architecture and layout](docs/repository-layout.md) · [Documentation index](docs/README.md)
 
 ### Current boundaries
 

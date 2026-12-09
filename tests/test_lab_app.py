@@ -1,0 +1,78 @@
+"""Unified application routing/provenance; rendering is opt-in."""
+import json
+import os
+from http.server import HTTPServer
+from threading import Thread
+from urllib.request import urlopen
+from urllib.error import HTTPError
+import pytest
+from ping_pong_sim.demos.lab_app import Lab, configuration, handler, page, profile, EXPERIMENTS
+
+
+def fake(config):
+    return dict(events=[dict(time_s=0)], settings=config), {(2,0,False): b'png-fixture'}
+
+
+def test_shared_configuration_and_validation():
+    c = configuration(dict(seed=['42'], case=['8'], mode=['noise'], delivery_ms=['45'], target_x=['-.6']))
+    assert c['seed']==42 and c['case']==8 and c['mode']=='noise'
+    assert c['timing']['delivery_ms']==45 and c['target']['x']==-.6
+    with pytest.raises(ValueError): configuration(dict(mode=['bogus']))
+    with pytest.raises(ValueError): configuration(dict(delivery_ms=['nan']))
+
+
+def test_run_recording_isolated_assets_and_provenance():
+    lab=Lab(dict(camera=fake, timing=fake))
+    c=configuration({}); a=lab.generate('camera',c); b=lab.generate('timing',c)
+    assert a['revision'] != b['revision']
+    assert a['provenance']['config_sha256']==b['provenance']['config_sha256']
+    assert a['provenance']['world_profile_sha256']==b['provenance']['world_profile_sha256']
+    assert a['provenance']['world_profile']==profile()
+    assert lab.runs[a['revision']]['assets'][(2,0,False)]==b'png-fixture'
+    json.dumps(a,allow_nan=False)
+
+
+@pytest.mark.parametrize('experiment',EXPERIMENTS)
+def test_pages_have_common_state_and_no_iframes(experiment):
+    html=page(experiment).decode()
+    assert 'labExperiment' in html and 'labRestore' in html and '<iframe' not in html
+    assert 'labExport' in html and 'sessionStorage' in html
+    if experiment=='comparison':
+        assert 'backprop-view' in html and 'viewTimes' in html
+
+
+def test_retention_and_config_snapshot():
+    lab=Lab(dict(camera=fake),max_runs=2);c=configuration({})
+    a=lab.generate("camera",c); c["seed"]=44
+    assert a["provenance"]["config"]["seed"]!=44
+    lab.generate("camera",c);lab.generate("camera",c)
+    assert len(lab.runs)==2 and a["revision"] not in lab.runs
+
+
+def test_http_run_export_and_old_frames_survive_new_run():
+    lab=Lab(dict(camera=fake)); server=HTTPServer(('127.0.0.1',0),handler(lab))
+    worker=Thread(target=server.serve_forever,daemon=True);worker.start()
+    base='http://127.0.0.1:'+str(server.server_port)
+    def get(path): return urlopen(base+path)
+    try:
+        assert get('/health').read()==b'ok'
+        a=json.load(get('/lab/camera/generate?seed=42'))
+        json.load(get('/lab/camera/generate?seed=43'))
+        assert json.load(get('/api/runs/'+a['revision']))==a
+        assert get('/lab/camera/frame?camera=2&index=0&revision='+a['revision']).read()==b'png-fixture'
+        assert len(json.load(get('/api/runs')))==2
+        with pytest.raises(HTTPError) as e: get('/lab/camera/generate?mode=invalid')
+        assert e.value.code==400
+        with pytest.raises(HTTPError) as e: get('/lab/timing/batch?run='+a['revision'])
+        assert e.value.code==400
+    finally: server.shutdown(); server.server_close();worker.join()
+
+
+@pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER')!='1',reason='opt-in native rendering')
+def test_table_native_run_records_measured_bounce():
+    lab=Lab();batch=lab.generate('table',configuration({}))
+    assert batch['contact_time_s'] is not None
+    assert batch['outgoing']['velocity'][2]>0
+    assert batch['measured_restitution']>0
+    assets=lab.runs[batch['revision']]['assets']
+    assert len(assets)>50 and len(set(assets.values()))>20

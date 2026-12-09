@@ -1,0 +1,9 @@
+services:
+  ping-pong-lab:
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile.lab
+    ports:
+      - "127.0.0.1:8776:8080"
+    init: true
+    shm_size: "256mb"

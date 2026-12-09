@@ -6,12 +6,12 @@ outgoing observations, use [the closed-loop demo](closed-loop.md), port8776.**
 From the repository root with Docker running:
 
 ```sh
-docker compose -f docker/compose/compose.timing.yaml up --build
+docker compose -f docker/compose/compose.lab.yaml up --build
 ```
 
-Open **http://localhost:8775**. Stop with Ctrl+C, then
+Open **http://localhost:8776/lab/timing/**. Stop with Ctrl+C, then
 ```sh
-docker compose -f docker/compose/compose.timing.yaml down
+docker compose -f docker/compose/compose.lab.yaml down
 ```
 
 The service is localhost-only, uses CPU OSMesa and a non-root user, and needs no
