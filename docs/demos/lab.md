@@ -30,11 +30,13 @@ Offline generation and rendering can be slow. The single native graphics thread 
 
 ## Verification
 
+[Recorded acceptance results and limits](../reports/integrated-lab-20261209.md).
+
 ```sh
 python -m pytest -q tests/test_lab_app.py
 TEST_NATIVE_RENDER=1 MUJOCO_GL=osmesa python -m pytest -q tests/test_lab_app.py
-cd tools/validation && npm ci
+cd tools/validation && npm ci --include=dev
 DEMO_URL=http://127.0.0.1:8776 node verify_lab_app.cjs
 ```
 
-The browser check covers five experiment modes, config preservation, native progression, pause/scrub/replay, JSON download, simultaneous solver views and camera reload. Docker image builds run installed-wheel app and world-profile tests outside the source tree. Container execution must be reported separately from local/native verification.
+The browser check covers five experiment modes, visible top-level navigation, config and numeric playback-rate preservation, native progression, pause/scrub/replay, JSON download, simultaneous solver views, report focus and camera reload. It saves table/comparison screenshots under ignored `results/lab-acceptance/` for visual inspection. Docker image builds run installed-wheel app and world-profile tests outside the source tree. Container execution must be reported separately from local/native verification.

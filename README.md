@@ -14,6 +14,7 @@ Open http://localhost:8776. One application runs table-contact measurements, RGB
 
 ### Current boundaries
 
+- Production modes share an explicit versioned table-contact profile and contact-resolution timestep. Drop, oblique/spinning impact and half-step regressions validate numerical behavior—not real-table material calibration. The Table experiment displays measured rebound and analytical-model disagreement.
 - Camera poses and clock offsets are calibrated; real-camera tracking is not established. The monocular baseline remains separate from asynchronous two-camera estimation.
 - Actual algorithm wall time and configured delays are charged to virtual time; rendering/simulation overhead is excluded. This is not a hard-real-time guarantee.
 - Racket reach, joint, speed and acceleration limits are excluded. A physical simulated hit does not establish actuator feasibility.
