@@ -118,7 +118,7 @@ def test_bad_new_frame_cannot_rewrite_clean_fit(sequence):
 def test_native_rgb_bounce_confirmation_uses_production_contact_profile():
     import mujoco as m
     from ping_pong_sim.demos.rgb_table_scene import scene_xml
-    from ping_pong_sim.ball_physics import Aerodynamics
+    from ping_pong_sim.ball_physics import Aerodynamics, TIMESTEP
     from ping_pong_sim.camera_bearing import CameraCalibration,frame_to_bearing
     # Exercise the exact production table contact law, never a test-only rebound.
     model=m.MjModel.from_xml_string(scene_xml()); data=m.MjData(model)
@@ -128,7 +128,7 @@ def test_native_rgb_bounce_confirmation_uses_production_contact_profile():
     times=np.unique(np.r_[schedules[0],schedules[1]]); poses={}; truth_contacts=[]; was=False
     for t in times:
         while data.time<t-1e-12:
-            model.opt.timestep=min(.0001,t-data.time); m.mj_forward(model,data)
+            model.opt.timestep=min(TIMESTEP,t-data.time); m.mj_forward(model,data)
             touching=any({int(c.geom1),int(c.geom2)}=={bg,table} for c in data.contact)
             if touching and not was:truth_contacts.append((float(data.time),data.qpos[:3].copy()))
             was=touching

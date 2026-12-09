@@ -12,6 +12,17 @@ contact-to-final-target accuracy; do not add net-clearance objectives or remove
 the net to improve metrics. Distinguish pure predicted flight from actual
 world contacts in reports.
 
+## Canonical table contact (Joseph, 2026-12-09)
+
+The explicit request to fix inconsistent demo physics authorizes replacing the
+RGB scene's accidental default ball-table contact with the shared versioned
+world profile. This is a global model correction, never per-shot fitting to a
+controller outcome. Keep the net, aerodynamics and frozen racket calibration
+unchanged. All production table experiments must use WORLD_PROFILE and its
+contact-resolution timestep; test-only rebound materials must not substitute
+for the production scene. Report numerical validation separately from physical
+material calibration. Historical alternatives must export their deviations.
+
 ## Visual simulation comparisons
 
 For solver comparisons, preserve the existing incoming-ball interception demo: incoming ball → moving-racket collision → outgoing flight. A saved outgoing-flight viewer is a separate benchmark tool, not a substitute. Compare both methods on the same incoming state and target in two simultaneously visible native views with shared clock, camera, pause/scrub/replay and playback speed. A solver toggle or side-by-side numeric cards alone is not a side-by-side playback comparison; adding the full interaction must preserve simultaneous playback.

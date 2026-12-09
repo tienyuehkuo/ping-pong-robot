@@ -14,7 +14,7 @@ Rows are classified by corrected capture timestamp; arrival order cannot move de
 
 Coverage includes prediction-not-confirmation, quarantine, distinct post-fit and byte-unchanged frozen pre-fit, uninterrupted-flight rejection, off-table rejection, post-view occlusion, delayed old captures with clock offsets, bad-frame protection, and causal invalidation of earlier plans.
 
-## Independent native camera evidence
+## Historical native camera evidence (2026-12-08; superseded)
 
 The test receives only rendered RGB-derived bearing rows and calibrated observers. Native contact records are used afterward for test scoring, not supplied to the detector. Two 60 Hz cameras have 7 ms phase and 23 ms clock offset; 31 detections per camera.
 
@@ -35,18 +35,32 @@ Installed-wheel HTTP server + Chromium validator passed all 23 checks with no pa
 
 ## Demo limitation
 
-The existing demo captures only the early incoming interval. Its launch, cameras, materials, and hit deadline remain unchanged. Consequently it may show a predicted event without post-bounce evidence. The interface/export must not label that a confirmed table hit or claim a legal return. Detection decisions appear only after their measured processing completes and follow animation pause/scrub.
+The existing demo captures only the early incoming interval. Its launch, cameras and hit deadline remain unchanged; the table-contact correction below supersedes the original default material behavior. Consequently it may show a predicted event without post-bounce evidence. The interface/export must not label that a confirmed table hit or claim a legal return. Detection decisions appear only after their measured processing completes and follow animation pause/scrub.
 
-## Production table-contact profile
+## Production table-contact correction (2026-12-09)
 
-RGB-scene bounce validation now steps the same explicit ball/table pair used by
-that production scene; it no longer injects a test-only elastic pair. The
-profile identifier `mujoco-direct-acceleration-v1` is centralized in
-`ping_pong_sim.ball_physics.CONTACT_PROFILE` and used by the RGB scene. The
-playground uses the same shared solver coefficients through its existing
-constants; the random-launch viewer no longer silently overwrites them. Its
-4 kHz timestep remains a lower-fidelity rendering/playback setting, so contact
-outcomes can differ numerically from the 64 kHz profile. This provisional
-MuJoCo contact law is not experimentally validated and is not a material
-calibration. Flight prediction still models table impact analytically; it is
-not asserted to match MuJoCo's finite-step compliant contact at impact.
+The shared immutable `world_profile.WORLD_PROFILE` (`table-world-v1`) now
+defines the ball/table pair and contact-resolution timestep. RGB, physical-return,
+playground and legacy random-launch paths share the contact coefficients; the
+random launcher no longer overrides either contact parameters or timestep.
+Historical playground geometry uses a translated table-height coordinate frame;
+the integrated application uses table-surface z=0 throughout its production modes.
+
+Fresh source-checkout native GL/Mesa regression: **9 passed in 22.70 s**.
+The rendered-camera test now uses the actual production pair, no test-only
+elastic material. Native onset: **0.261250 s**; camera prediction: **0.261441 s**;
+camera confirmation: **0.261613 s**, about **0.36 ms** after native onset.
+Both cameras accepted 31 detections; frozen pre-fit retained 28 rows and
+post-fit 26. These are fixture measurements, not general accuracy claims.
+
+An additional **11 production contact/profile tests passed in 65.73 s**:
+vertical drop, oblique no-spin, topspin/backspin, energy non-increase,
+full/half-step velocity and restitution agreement, and profile drift checks
+across production scene constructors. The profile is a provisional numerical
+model, not real-table calibration. The table-contact experiment exports the
+independently measured rebound and the analytical approximation discrepancy;
+it never adjusts world coefficients to match the controller.
+
+Actual Docker execution remains unverified on this host. The main return
+sequence still has a short incoming capture window and is not a legal-rally
+state machine.

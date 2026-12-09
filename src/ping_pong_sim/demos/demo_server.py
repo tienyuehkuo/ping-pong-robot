@@ -2,7 +2,7 @@
 
 Serves a browser viewer (MJPEG stream + controls) over HTTP using CPU-only OSMesa
 rendering so it runs on macOS, Linux, and Windows Docker without X11 forwarding.
-Uses shared contact parameters and a 4 kHz playback timestep; this is not the 64 kHz offline audit.
+Uses the canonical contact-resolution timestep, including during playback.
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +19,8 @@ from PIL import Image
 
 from ping_pong_sim.playground import World
 
-DEMO_TIMESTEP = 0.00025
+from ping_pong_sim.ball_physics import TIMESTEP
+DEMO_TIMESTEP = TIMESTEP
 CAMERAS = ("overview", "side_view", "left_rgb", "right_rgb")
 
 HTML_PAGE = """<!doctype html>
@@ -233,7 +234,6 @@ class RandomBallLauncherDemo:
         if launch_side not in ("left", "right", "alternate"):
             raise ValueError("launch_side must be left, right, or alternate")
         self.world = World(seed=seed, aerodynamics=True)
-        self.world.model.opt.timestep = DEMO_TIMESTEP
         self.table_geom = self.world.model.geom("table").id
         self.net_geom = self.world.model.geom("net").id
         self.ball_geom = self.world.model.geom("ball_geom").id
