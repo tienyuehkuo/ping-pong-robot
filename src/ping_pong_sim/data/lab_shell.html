@@ -8,13 +8,14 @@
 (()=>{
 'use strict';
 const experiment=location.pathname.split('/')[2],key='ping-pong-lab-config-v1';
-let shared=JSON.parse(sessionStorage.getItem(key)||'{}'),run=null,starting=null;
+let shared=JSON.parse(sessionStorage.getItem(key)||'{}'),run=null,starting=null,reportFocus='finite_difference';
 const nativeFetch=window.fetch.bind(window), el=id=>document.getElementById(id);
 const fields=['seed','case','mode','delivery_ms','jitter_ms','detection_extra_ms','solver_extra_ms','command_ms','reaction_ms','queue_policy','target_x','target_y','target_z','target_duration_s','target_tolerance_m','hit_ms'];
 function save(){for(const id of fields){if(experiment==='comparison'&&['mode'].includes(id))continue;const e=el(id);if(e)shared[id]=e.value}sessionStorage.setItem(key,JSON.stringify(shared))}
 window.labRestore=()=>{for(const id of fields){if(experiment==='comparison'&&id==='mode')continue;const e=el(id);if(e&&shared[id]!=null)e.value=shared[id]}if(el('direction'))el('direction').value=Number(el('case').value)%2;const playback=el(experiment==='comparison'?'rate':'speed'),rate=Number(shared.playback_speed);if(playback&&Number.isFinite(rate)&&rate>0){let option=Array.from(playback.options).find(o=>Number(o.value)===rate);if(!option){option=new Option(rate+'×',String(rate));playback.add(option)}playback.value=option.value}const camera=el('camera');if(camera&&Array.from(camera.options).some(o=>o.value===shared.playback_camera))camera.value=shared.playback_camera};
 function params(){save();const p=new URLSearchParams(shared);if(shared.hit_ms!=null)p.set('hit_time_s',Number(shared.hit_ms)/1000);p.delete('hit_ms');return p}
 async function record(response){if(response.ok){const b=await response.clone().json();if(b.provenance){run=b;el('labProvenance').textContent=JSON.stringify(b.provenance,null,2);el('labNotice').textContent=b.provenance.deviations.join(' ');sessionStorage.setItem('lab-last-run',b.revision)}}return response}
+function comparisonReport(){const pair=run.report.comparison,selected=pair?.[reportFocus];if(!selected)throw Error('Missing recorded solver report: '+reportFocus);const report=structuredClone(selected);report.comparison=structuredClone(pair);return report}
 async function ensureComparison(){if(!starting)starting=nativeFetch('./generate?'+params()).then(record).then(async r=>{if(!r.ok)throw Error(await r.text());return r.json()});return starting}
 window.fetch=async(input,init)=>{
  const url=new URL(typeof input==='string'?input:input.url,location.href);
@@ -24,8 +25,8 @@ window.fetch=async(input,init)=>{
   if(experiment==='comparison'){
    if(['state','clip','control','new'].includes(action)){
     if(action==='new'){shared.case=String(Number(shared.case||0)+1);sessionStorage.setItem(key,JSON.stringify(shared));starting=null}
-    if(action==='control'&&init?.body){const b=JSON.parse(init.body);if(b.action==='rescale'){el('labNotice').textContent='Historical scales are fixed in the unified app; change the shared seed/case to generate another paired run.'}if(b.action==='solver'){await ensureComparison();const report=structuredClone(run.report);report.flight.gradient_mode=b.value;return new Response(JSON.stringify({report}),{headers:{'Content-Type':'application/json'}})}}
-    await ensureComparison();url.pathname=url.pathname.replace(/(?:control|new)$/,'state');url.searchParams.set('run',run.revision);return nativeFetch(url)
+    if(action==='control'&&init?.body){const b=JSON.parse(init.body);if(b.action==='rescale'){el('labNotice').textContent='Historical scales are fixed in the unified app; change the shared seed/case to generate another paired run.'}if(b.action==='solver'){await ensureComparison();if(!['finite_difference','backprop'].includes(b.value))throw Error('Invalid report focus');reportFocus=b.value;return new Response(JSON.stringify({report:comparisonReport()}),{headers:{'Content-Type':'application/json'}})}}
+    await ensureComparison();if(action!=='clip')return new Response(JSON.stringify({report:comparisonReport()}),{headers:{'Content-Type':'application/json'}});url.searchParams.set('run',run.revision);return nativeFetch(url)
    }
   }
  }

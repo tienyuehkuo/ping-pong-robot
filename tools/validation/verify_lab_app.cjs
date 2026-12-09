@@ -30,8 +30,11 @@ const artifacts=process.env.ARTIFACT_DIR||path.resolve(__dirname,'../../results/
   assert.equal(await page.locator('iframe').count(),0);assert(await page.locator('#backprop-view').isVisible());
   await page.waitForFunction(()=>demoStats.distinctFrames>=5,{timeout:15000});
   const paired=await page.evaluate(()=>demoStats.viewFrames);assert.equal(paired.length,2);assert.equal(paired[0],paired[1]);
+  await page.locator('#solver').selectOption('backprop');
+  await page.waitForFunction(()=>JSON.parse(document.getElementById('report').textContent).flight.gradient_mode==='backprop');
+  const focused=await page.evaluate(async()=>{const shown=JSON.parse(document.getElementById('report').textContent);const recorded=await(await fetch('/api/runs/'+sessionStorage.getItem('lab-last-run'))).json();return {shown:shown.flight,expected:recorded.report.comparison.backprop.flight}});assert.deepEqual(focused.shown,focused.expected);
   await page.locator('#camera').selectOption('top');await ready();await progress();
-  await page.locator('#solver').selectOption('backprop');assert.match(await page.locator('#report').innerText(),/backprop/);
+  assert.equal(await page.locator('#solver').inputValue(),'backprop');
   const after=await page.evaluate(()=>demoStats.viewFrames);assert.equal(after[0],after[1]);
   await page.screenshot({path:path.join(artifacts,'comparison.png'),fullPage:true});
   assert.match(await page.locator('#labNotice').innerText(),/Historical|omniscient/);
