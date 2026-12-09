@@ -3,12 +3,12 @@
 Use the [unified Lab](lab.md). With Docker running, from repository root:
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open **http://localhost:8776/lab/camera/**. Stop with Ctrl+C, then
 ```sh
-docker compose -f docker/compose/compose.lab.yaml down
+docker compose down
 ```
 
 No GPU is required: native MuJoCo rendering uses CPU OSMesa. The build installs

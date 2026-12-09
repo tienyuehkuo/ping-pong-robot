@@ -3,7 +3,7 @@
 **Use [Ping-Pong Lab](lab.md): one process, port and Compose launch.**
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open http://localhost:8776 and select physical camera return, RGB estimation, timing diagnostic, table contact, or historical simultaneous solver comparison in the common navigation.

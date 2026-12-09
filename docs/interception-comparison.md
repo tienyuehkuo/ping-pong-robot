@@ -5,7 +5,7 @@ Use the [unified Lab](demos/lab.md) and select **Historical simultaneous solver 
 For the supported app, run:
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open http://localhost:8776/lab/comparison/. Dedicated standalone container packaging was removed. The research-only Python entrypoint remains:

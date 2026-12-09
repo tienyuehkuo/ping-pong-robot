@@ -85,6 +85,10 @@ position/time target, not a guarantee of legal table landing.
 
 ## Packaging consolidation follow-up
 
-Removed the eight legacy Dockerfiles and eight standalone Compose definitions instead of retaining duplicate launchers under an “archived” label. The only supported pair is now `docker/Dockerfile.lab` and `docker/compose/compose.lab.yaml`; the recipe and localhost port mapping are unchanged. Historical Python studies and numerical evidence remain intact; old packaging is recoverable in Git history. Guides no longer advertise deleted launch commands. Layout regressions enforce exactly one pair and audit Docker build/Compose commands across every Markdown guide/report.
+Removed the eight legacy Dockerfiles and eight standalone Compose definitions instead of retaining duplicate launchers under an “archived” label. The only supported pair is now `Dockerfile` and `compose.yaml`; the recipe and localhost port mapping are unchanged. Historical Python studies and numerical evidence remain intact; old packaging is recoverable in Git history. Guides no longer advertise deleted launch commands. Layout regressions enforce exactly one pair and audit Docker build/Compose commands across every Markdown guide/report.
 
 Focused layout, repository, package-entrypoint and Lab regression: **140 passed, 1 skipped in 9.13 s**. The skip is the opt-in native renderer; this packaging-only follow-up does not claim another native/browser run or container execution. Docker is still unavailable on this host.
+
+### Root-level launch simplification
+
+Moved the actual sole recipe/definition to repository-root `Dockerfile` and `compose.yaml`, with build context `.` and no wrappers or aliases. Launch is now `docker compose up --build`; URL remains http://localhost:8776. Root-layout/package/app checks: **140 passed, 1 opt-in native-render skip in 9.25 s**. Dockerfile contents and runtime code are unchanged; container execution remains unverified.

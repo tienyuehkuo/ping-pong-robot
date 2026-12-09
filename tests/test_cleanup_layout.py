@@ -4,8 +4,8 @@ import re
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCKERFILE = "docker/Dockerfile.lab"
-COMPOSE = "docker/compose/compose.lab.yaml"
+DOCKERFILE = "Dockerfile"
+COMPOSE = "compose.yaml"
 
 
 def test_only_one_supported_container_recipe_and_launch():
@@ -16,7 +16,7 @@ def test_only_one_supported_container_recipe_and_launch():
     assert not (ROOT / DOCKERFILE).is_symlink()
     assert not (ROOT / COMPOSE).is_symlink()
     config = (ROOT / COMPOSE).read_text()
-    assert "context: ../.." in config
+    assert re.search(r"^      context: \.$", config, re.MULTILINE)
     assert "include:" not in config
     assert re.search(r"dockerfile: (.+)", config).group(1) == DOCKERFILE
     assert '"127.0.0.1:8776:8080"' in config
@@ -30,7 +30,12 @@ def test_only_one_supported_container_recipe_and_launch():
 
 @pytest.mark.parametrize("guide", [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))], ids=lambda p: p.relative_to(ROOT).as_posix())
 def test_all_documented_docker_commands_use_supported_packaging(guide):
-    for command_path in re.findall(r"docker (?:compose|build) -f ([\w./-]+)", guide.read_text()):
+    content = guide.read_text()
+    if "docker compose " in content:
+        assert (ROOT / COMPOSE).is_file()
+    if "docker build " in content:
+        assert (ROOT / DOCKERFILE).is_file()
+    for command_path in re.findall(r"docker (?:compose|build) -f ([\w./-]+)", content):
         assert command_path in {DOCKERFILE, COMPOSE}, (guide, command_path)
         assert (ROOT / command_path).is_file()
 

@@ -8,7 +8,7 @@ Preserved from the pre-cleanup README. Status counts and development horizons be
 
 [Closed-loop Docker demo](demos/closed-loop.md): RGB estimates → delay-aware
 return plan → finite moving racket → independently stepped contact → outgoing RGB.
-Run `docker compose -f docker/compose/compose.lab.yaml up --build`, then open
+Run `docker compose up --build`, then open
 http://localhost:8776. Racket limits excluded; actual Docker execution unverified.
 
 
@@ -20,7 +20,7 @@ This is **not a scripted animation**. A successful return must come from camera 
 
 ## Incoming-ball solver comparison (full interaction)
 
-    docker compose -f docker/compose/compose.lab.yaml up --build
+    docker compose up --build
 
 Open http://localhost:8776/lab/comparison/. Uses the existing interception scene and controls:
 **incoming ball → moving racket collision → outgoing flight**, independently
@@ -134,14 +134,14 @@ bounce or arm feasibility is claimed, and this is not a real-time controller.
 
 ## Virtual-time latency demo
 
-Run the Lab with `docker compose -f docker/compose/compose.lab.yaml up --build`, then open http://localhost:8776/lab/timing/.
+Run the Lab with `docker compose up --build`, then open http://localhost:8776/lab/timing/.
 See [timing demo semantics and limits](demos/timing.md): timestamped RGB delivery,
 measured computation charged 1:1 to virtual time, queues, command/reaction delay
 and paired ideal contact-point prediction. This does not execute a racket return.
 
 ## Docker RGB viewer
 
-Run the Lab with `docker compose -f docker/compose/compose.lab.yaml up --build`, then open http://localhost:8776/lab/camera/.
+Run the Lab with `docker compose up --build`, then open http://localhost:8776/lab/camera/.
 See [RGB demo instructions and limits](demos/rgb.md). This is a native RGB pipeline
 viewer, separate from the earlier ideal-bearing solver comparison.
 

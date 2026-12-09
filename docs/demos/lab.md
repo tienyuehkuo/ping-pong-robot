@@ -5,7 +5,7 @@
 From repository root:
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open http://localhost:8776. Local installed alternative: `ping-pong-lab --port 8776` (or `python -m ping_pong_sim.demos.lab_app`). Headless Linux requires OSMesa and `MUJOCO_GL=osmesa`; an Xvfb/GLFW software-rendering display is another supported native path.
