@@ -9,6 +9,10 @@ INERTIA = 2/3 * MASS * RADIUS**2  # Uniform thin shell, not a solid sphere.
 CONTACT_SOLREF = '-100000000 -1000'  # Direct acceleration-format stiffness/damping.
 CONTACT_SOLIMP = '.999 .999 .001 .5 2'
 TIMESTEP = .000015625
+# Shared provisional MuJoCo numerical contact model (not experimentally validated).
+CONTACT_PROFILE = {'id': 'mujoco-direct-acceleration-v1', 'solref': CONTACT_SOLREF,
+                   'solimp': CONTACT_SOLIMP, 'friction': '.3 .3 .005 .0001 .0001',
+                   'timestep_s': TIMESTEP}
 
 
 @dataclass(frozen=True)

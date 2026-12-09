@@ -1,7 +1,7 @@
 """Native regulation-size table scene. Truth is rendering/scoring only."""
 import mujoco
 import numpy as np
-from ..ball_physics import Aerodynamics, MASS, INERTIA, RADIUS
+from ..ball_physics import Aerodynamics, MASS, INERTIA, RADIUS, CONTACT_PROFILE
 from ..camera_bearing import CameraCalibration
 from ..multiview_bearing import Observer
 
@@ -32,7 +32,7 @@ def scene_xml():
 <geom type="capsule" fromto="0 -.8 .1525 0 .8 .1525" size=".003" rgba="1 1 1 1"/>
 {''.join(tags)}
 <body name="ball"><freejoint/><inertial pos="0 0 0" mass="{MASS}" diaginertia="{INERTIA} {INERTIA} {INERTIA}"/><geom name="ball" type="sphere" size="{RADIUS}" rgba="1 .4 .05 1"/></body>
-</worldbody></mujoco>'''
+</worldbody><contact><pair name="ball_table" geom1="ball" geom2="table" condim="3" friction="{CONTACT_PROFILE['friction']}" solref="{CONTACT_PROFILE['solref']}" solimp="{CONTACT_PROFILE['solimp']}"/></contact></mujoco>'''
 
 
 FLIGHT_FAMILIES = (

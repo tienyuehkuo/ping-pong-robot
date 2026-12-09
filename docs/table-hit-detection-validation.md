@@ -36,3 +36,17 @@ Installed-wheel HTTP server + Chromium validator passed all 23 checks with no pa
 ## Demo limitation
 
 The existing demo captures only the early incoming interval. Its launch, cameras, materials, and hit deadline remain unchanged. Consequently it may show a predicted event without post-bounce evidence. The interface/export must not label that a confirmed table hit or claim a legal return. Detection decisions appear only after their measured processing completes and follow animation pause/scrub.
+
+## Production table-contact profile
+
+RGB-scene bounce validation now steps the same explicit ball/table pair used by
+that production scene; it no longer injects a test-only elastic pair. The
+profile identifier `mujoco-direct-acceleration-v1` is centralized in
+`ping_pong_sim.ball_physics.CONTACT_PROFILE` and used by the RGB scene. The
+playground uses the same shared solver coefficients through its existing
+constants; the random-launch viewer no longer silently overwrites them. Its
+4 kHz timestep remains a lower-fidelity rendering/playback setting, so contact
+outcomes can differ numerically from the 64 kHz profile. This provisional
+MuJoCo contact law is not experimentally validated and is not a material
+calibration. Flight prediction still models table impact analytically; it is
+not asserted to match MuJoCo's finite-step compliant contact at impact.
