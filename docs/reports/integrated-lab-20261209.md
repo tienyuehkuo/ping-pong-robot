@@ -82,3 +82,9 @@ Single-threaded native generation can be slow and is not a hard-real-time servic
 Arm limits, full legal-rally sequencing and continuous two-robot play remain
 outside this correction. The main return experiment uses a specified 3D
 position/time target, not a guarantee of legal table landing.
+
+## Packaging consolidation follow-up
+
+Removed the eight legacy Dockerfiles and eight standalone Compose definitions instead of retaining duplicate launchers under an “archived” label. The only supported pair is now `docker/Dockerfile.lab` and `docker/compose/compose.lab.yaml`; the recipe and localhost port mapping are unchanged. Historical Python studies and numerical evidence remain intact; old packaging is recoverable in Git history. Guides no longer advertise deleted launch commands. Layout regressions enforce exactly one pair and audit Docker build/Compose commands across every Markdown guide/report.
+
+Focused layout, repository, package-entrypoint and Lab regression: **140 passed, 1 skipped in 9.13 s**. The skip is the opt-in native renderer; this packaging-only follow-up does not claim another native/browser run or container execution. Docker is still unavailable on this host.

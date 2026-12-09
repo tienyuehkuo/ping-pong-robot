@@ -4,25 +4,36 @@ import re
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DEMOS = ["bearing-flight", "calibrated", "closed-loop", "interception-comparison", "multiview", "rgb", "solver-flight", "timing"]
+DOCKERFILE = "docker/Dockerfile.lab"
+COMPOSE = "docker/compose/compose.lab.yaml"
 
-@pytest.mark.parametrize("name", DEMOS)
-def test_compose_has_one_canonical_location(name):
-    canonical = ROOT / "docker" / "compose" / f"compose.{name}.yaml"
-    assert not (ROOT / f"compose.{name}.yaml").exists()
-    config = canonical.read_text()
+
+def test_only_one_supported_container_recipe_and_launch():
+    assert sorted(p.relative_to(ROOT).as_posix() for p in ROOT.rglob("Dockerfile*")) == [DOCKERFILE]
+    assert sorted(p.relative_to(ROOT).as_posix() for p in ROOT.rglob("compose*.yaml")) == [COMPOSE]
+    assert not list(ROOT.glob("compose*.yml"))
+    assert not list((ROOT / "docker").rglob("*.yml"))
+    assert not (ROOT / DOCKERFILE).is_symlink()
+    assert not (ROOT / COMPOSE).is_symlink()
+    config = (ROOT / COMPOSE).read_text()
     assert "context: ../.." in config
     assert "include:" not in config
-    dockerfile = re.search(r"dockerfile: (.+)", config).group(1)
-    assert (ROOT / dockerfile).is_file()
-    assert "127.0.0.1:" in config
+    assert re.search(r"dockerfile: (.+)", config).group(1) == DOCKERFILE
+    assert '"127.0.0.1:8776:8080"' in config
+    recipe = (ROOT / DOCKERFILE).read_text()
+    assert 'ENTRYPOINT ["ping-pong-lab"]' in recipe
+    assert "pip wheel" in recipe
+    assert "cd /tmp && TEST_NATIVE_RENDER=1" in recipe
+    assert "USER demo" in recipe
+    assert "HEALTHCHECK" in recipe
 
-@pytest.mark.parametrize("name", ["Dockerfile"] + [f"Dockerfile.{n}" for n in DEMOS if n != "interception-comparison"])
-def test_dockerfiles_have_no_root_aliases(name):
-    assert not (ROOT / name).exists()
-    canonical = ROOT / "docker" / name
-    assert canonical.is_file()
-    assert not canonical.is_symlink()
+
+@pytest.mark.parametrize("guide", [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))], ids=lambda p: p.relative_to(ROOT).as_posix())
+def test_all_documented_docker_commands_use_supported_packaging(guide):
+    for command_path in re.findall(r"docker (?:compose|build) -f ([\w./-]+)", guide.read_text()):
+        assert command_path in {DOCKERFILE, COMPOSE}, (guide, command_path)
+        assert (ROOT / command_path).is_file()
+
 
 def test_only_main_readme_is_at_root():
     assert sorted(p.name for p in ROOT.glob("README*.md")) == ["README.md"]

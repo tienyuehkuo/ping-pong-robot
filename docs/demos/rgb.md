@@ -17,12 +17,7 @@ begins when the browser opens. The first image batch can take several seconds,
 especially for false-detection cases. This is a local single-user shared batch,
 not a public server. The Compose port binds to **127.0.0.1**, not all interfaces.
 
-Archived standalone alternative (deprecated for integrated use):
-
-```sh
-docker build -f docker/Dockerfile.rgb -t ping-pong-rgb .
-docker run --rm --init -p 127.0.0.1:8774:8080 ping-pong-rgb
-```
+Standalone container packaging has been removed; use the Lab command above.
 
 ## Table scene and flight direction
 

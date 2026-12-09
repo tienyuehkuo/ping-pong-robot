@@ -1,23 +1,10 @@
 # Saved flight-solver comparison
 
-## Docker on your computer
+## Historical study packaging
 
-Extract the supplied source archive, open a terminal in its ping-pong-robot folder, and run:
+> Historical standalone study: its dedicated Docker packaging was removed. Use [Ping-Pong Lab](demos/lab.md) for the supported application; this study remains available through native Python with project dependencies and a working MuJoCo graphics backend.
 
-    docker compose -f docker/compose/compose.solver-flight.yaml up --build
-
-Open http://localhost:8770. Startup and new-case preparation can take tens of seconds. Docker Desktop must be running on macOS/Windows; Linux needs Docker Engine with the Compose plugin. No Python, X server or GPU setup is required on the host. Stop with Ctrl-C; remove the container with:
-
-    docker compose -f docker/compose/compose.solver-flight.yaml down
-
-Without Compose:
-
-    docker build -f docker/Dockerfile.solver-flight -t ping-pong-solver-flight .
-    docker run --rm --init -p 127.0.0.1:8770:8080 ping-pong-solver-flight
-
-The image builds and installs a wheel, bundles all 2,000 saved candidates, runs reconstruction and native-render smoke tests against the installed wheel, and serves as a non-root user with CPU-only OSMesa rendering. No benchmark rerun or external data mount is needed. The container starts at case 1 (an airborne placement example). All 1,000 case pairs remain selectable.
-
-**Verification limit:** Docker is not installed in the authoring environment, so the image build and container runtime have not been executed here. Reconstruction, dataset coverage and native GLFW/Xvfb rendering are tested locally; this is not a claim of Docker/OSMesa verification.
+The bundled 2,000 saved candidates remain available without a benchmark rerun or external data mount. Startup and new-case preparation can take tens of seconds. This is not the integrated app’s incoming-ball interaction comparison.
 
 ## Direct Python launch
 

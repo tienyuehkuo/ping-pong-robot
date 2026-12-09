@@ -36,7 +36,7 @@ Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also nee
 - `src/ping_pong_sim/`: core physics, observation, estimation, planning and timing modules.
 - `src/ping_pong_sim/demos/`: canonical browser demos, rendering and scene integration. Use these canonical module paths; former flat demo module paths have been removed.
 - `src/ping_pong_sim/experiments/`: offline research commands, invoked with `python -m`.
-- `docker/`: the only Dockerfiles and Compose configurations. Launch directly from `docker/compose/`; keep repository root as the Docker build context.
+- `docker/`: one supported Dockerfile (`Dockerfile.lab`) and one Compose configuration (`compose/compose.lab.yaml`). Launch directly from `docker/compose/`; keep repository root as the Docker build context.
 - `docs/`: guides, design notes and indexed research evidence.
 - `tests/` and `tools/validation/`: numerical, native-render and optional browser checks.
 - `reports/`, `results/`: ignored generated artifacts; no historical results were deleted by this cleanup.

@@ -17,6 +17,6 @@ Open http://localhost:8776 and select physical camera return, RGB estimation, ti
 
 ## Archived standalone entrypoints
 
-Standalone Compose files and Python modules remain for regression/research compatibility; they are deprecated as application launch instructions. Do not launch separate component servers for the integrated workflow. Older studies not yet incorporated: [two-camera bearings](multiview.md), [monocular flight](../bearing-flight-demo.md), [saved pure-flight benchmark](../solver-flight-demo.md), [calibrated contact](../calibrated-demo.md), [original playground](../playground.md). These have different scopes, not interchangeable implementations of the same experiment.
+Standalone Dockerfiles and Compose files have been removed; Git history preserves them. Python modules remain for regression/research compatibility, not as additional supported application launchers. Do not launch separate component servers for the integrated workflow. Older studies not yet incorporated: [two-camera bearings](multiview.md), [monocular flight](../bearing-flight-demo.md), [saved pure-flight benchmark](../solver-flight-demo.md), [calibrated contact](../calibrated-demo.md), [original playground](../playground.md). These have different scopes, not interchangeable implementations of the same experiment.
 
 Browser checks live in `tools/validation/`; see [verification](../repository-layout.md#verification).
