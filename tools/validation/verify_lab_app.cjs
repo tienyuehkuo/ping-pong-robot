@@ -24,6 +24,8 @@ const base=process.env.DEMO_URL||'http://127.0.0.1:8780';
   await page.waitForFunction(()=>demoStats.distinctFrames>=5,{timeout:15000});
   const paired=await page.evaluate(()=>demoStats.viewFrames);assert.equal(paired.length,2);assert.equal(paired[0],paired[1]);
   await page.locator('#camera').selectOption('top');await ready();await progress();
+  await page.locator('#solver').selectOption('backprop');assert.match(await page.locator('#report').innerText(),/backprop/);
+  const after=await page.evaluate(()=>demoStats.viewFrames);assert.equal(after[0],after[1]);
   assert.match(await page.locator('#labNotice').innerText(),/Historical|omniscient/);
   assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,experiments:5,controls:'progression/pause/scrub/replay, synchronized pair + camera',configPreserved:true,export:true}));
  }finally{await browser.close()}
