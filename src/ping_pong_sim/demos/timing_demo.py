@@ -3,7 +3,7 @@ import argparse
 from dataclasses import asdict
 from http.server import ThreadingHTTPServer
 from threading import RLock
-from time import perf_counter, process_time
+from time import perf_counter, thread_time
 import numpy as np
 from ..camera_bearing import frame_to_bearing
 from ..multiview_bearing import estimate
@@ -57,9 +57,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
 
     def detect(capture):
         camera = capture['camera']
-        wall, cpu = perf_counter(), process_time()
+        wall, cpu = perf_counter(), thread_time()
         obs = frame_to_bearing(capture['payload'], 1+capture['capture_s']-cameras[camera].observer.clock_offset_s, cameras[camera])
-        duration, cpu_s = perf_counter()-wall, process_time()-cpu
+        duration, cpu_s = perf_counter()-wall, thread_time()-cpu
         value = dict(camera=camera, capture_s=capture['capture_s'], row=obs.row,
                      detection=asdict(obs.detection), measured_wall_s=duration, measured_cpu_s=cpu_s)
         observation_audit.append(dict(id=capture['id'], **value))
@@ -73,7 +73,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             streams.append(np.array(rows, dtype=float).reshape(-1, 3))
         if min(map(len, streams)) < 2:
             return None
-        wall, cpu = perf_counter(), process_time()
+        wall, cpu = perf_counter(), thread_time()
         stages = []
         try:
             table_hit = None
@@ -86,7 +86,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                 return dict(status='table_hit_waiting',retained=[len(s) for s in streams],
                             curve_times_s=[],curve_world=[],return_plan=None,table_hit=table_hit,
                             blocks_previous_plan=True,
-                            measured_wall_s=duration,measured_cpu_s=process_time()-cpu,
+                            measured_wall_s=duration,measured_cpu_s=thread_time()-cpu,
                             processing_stages=[dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration)]),duration
             # A precomputed policy curve allows causal dispatch after variable runtime.
             curve_end = 1+config.hit_time_s
@@ -117,12 +117,12 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         elif stages[-1]['stage']=='incoming_estimation' and physical and result['status']=='fit_failed':
             stages.append(dict(stage='return_hit',start_offset_s=stages[-1]['end_offset_s'],end_offset_s=duration))
         stages[-1]['end_offset_s'] = duration
-        result.update(measured_wall_s=duration, measured_cpu_s=process_time()-cpu, processing_stages=stages)
+        result.update(measured_wall_s=duration, measured_cpu_s=thread_time()-cpu, processing_stages=stages)
         return result, duration
 
-    pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case)
+    pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True)
     for job in pipeline['jobs']:
-        if 'solver_result' in job:
+        if job.get('solver_result') is not None:
             job['processing_stages'] = job['solver_result'].get('processing_stages', [])
     for update in pipeline['updates']:
         failed = not update['result']['curve_times_s']
@@ -141,17 +141,19 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         for camera in range(2):
             arrived = [d for d in deliveries if d['camera'] == camera and d['arrival_s'] <= t+1e-12]
             delivered.append(max(arrived, key=lambda d: d['capture_s']) if arrived else None)
-        running = [j for j in pipeline['jobs'] if 'detection_start_s' in j and j['detection_start_s'] <= t < j.get('solver_end_s', j['detection_end_s'])]
-        worker = 'idle'
-        if running:
-            j = running[0]
-            worker = ('detect ' if t < j['detection_end_s'] else 'solve ')+str(j['id'])
+        running = [stage+' '+str(j['id']) for j in pipeline['jobs']
+                   for stage in ('detection','solver')
+                   if j.get(stage+'_start_s',float('inf')) <= t < j.get(stage+'_end_s',0.)]
+        worker = ' + '.join(running) or 'idle'
         # Replay queue depth includes only jobs actually pending at this instant.
         delivered_ids = {d['id'] for d in deliveries if d['arrival_s'] <= t}
         processed_ids = {j['id'] for j in pipeline['jobs'] if j.get('detection_start_s', float('inf')) <= t}
         # Exact queue/drop state is reconstructed below from timestamped scheduler trace.
         dropped_ids = {j['id'] for j in pipeline['jobs'] if j.get('status') in ('superseded_pending', 'stale_delivery', 'stale_pending', 'stale_dropped') and j.get('drop_s', float('inf')) <= t}
         queued = max(0, len(delivered_ids-processed_ids-dropped_ids))
+        if 'queue_history' in pipeline:
+            states = [q for q in pipeline['queue_history'] if q['time_s'] <= t]
+            queued = states[-1]['depth'] if states else 0
         event = dict(time_s=float(t), worker=worker, queued=queued, delivered=delivered,
                      active_update=None if active is None else active['id'],
                      observation_age_ms=None if active is None else 1000*(t-active['latest_capture_s']),
@@ -184,9 +186,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     jobs = [{k: v for k, v in j.items() if k not in ('payload', 'solver_result')} for j in pipeline['jobs']]
     return dict(settings=dict(seed=seed, case=case, mode=mode), timing=asdict(config),
                 flight=flight_info(seed, case), captures=metadata, events=events,
-                deliveries=deliveries, jobs=jobs, updates=pipeline['updates'], trace=pipeline['trace'],
-                detections=observation_audit, summary=summary,
-                note='Virtual clock excludes physics/rendering overhead. Measured detector+fit+curve planning wall time charged 1:1 plus configured extras; serial worker. Zero-cost command interpolation. Fixed reaction delay, no actuator limits. Native truth is diagnostic/scoring only; no claim of hard-real-time hardware or actual return-hit execution.'), assets
+                deliveries=deliveries, jobs=jobs, updates=pipeline['updates'], trace=pipeline['trace'],queue_history=pipeline.get('queue_history',[]),
+                detections=observation_audit, summary=summary, scheduler_execution=pipeline.get('execution',dict(backend='serial_virtual')),
+                note='Virtual clock excludes physics/rendering overhead. Measured detector+fit+curve planning wall time charged 1:1 plus configured extras; separate perception and estimation/planning lanes. Zero-cost command interpolation. Fixed reaction delay, no actuator limits. Native truth is diagnostic/scoring only; no claim of hard-real-time hardware or actual return-hit execution.'), assets
 
 
 class Demo:
@@ -205,7 +207,7 @@ def generate_query(demo, query):
     values = {}
     for key, field in TimingConfig.__dataclass_fields__.items():
         if key in query:
-            values[key] = query[key][0] if key == 'queue_policy' else float(query[key][0])
+            values[key] = query[key][0] if key in ('queue_policy','scheduler') else float(query[key][0])
     config = TimingConfig(**values)
     return demo.generate(int(query.get('seed', ['20261207'])[0]),
                          int(query.get('case', ['0'])[0]), query.get('mode', ['clean'])[0], config)

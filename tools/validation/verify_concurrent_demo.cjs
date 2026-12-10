@@ -1,0 +1,44 @@
+// Native concurrency acceptance: host-load misses remain visible, never resampled.
+let chromium;try{({chromium}=require('playwright'))}catch{({chromium}=require('/app/node_modules/playwright-core'))}
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+(async()=>{
+ const output=process.env.OUTPUT_DIR||'results/concurrent-scheduling/browser';fs.mkdirSync(output,{recursive:true});
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox']});
+ try {
+  const page=await browser.newPage({viewport:{width:1440,height:1100},acceptDownloads:true});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(process.env.DEMO_URL||'http://127.0.0.1:18776/');
+  await page.waitForFunction(()=>window.demoStats&&(demoStats.ready||demoStats.error),null,{timeout:300000});
+  assert(!await page.evaluate(()=>demoStats.error));
+  const b=await page.evaluate(()=>fetch('./batch').then(r=>r.json()));
+  assert.equal(b.scheduler_execution.backend,'threaded');
+  assert.equal(b.timing.scheduler,'concurrent');
+  assert(b.detections.length>0);
+  assert(b.queue_history.length>0);
+  assert(b.queue_history.every(q=>q.depth<=2));
+  assert(b.events.every(e=>e.queued<=2));
+  const detect=b.trace.filter(t=>t.stage==='detection');const solve=b.trace.filter(t=>t.stage==='solver');
+  const overlap=detect.some(d=>solve.some(s=>Math.max(d.start_s,s.start_s)<Math.min(d.end_s,s.end_s)));
+  assert(overlap,'native callbacks must actually overlap in this recorded run');
+  for(const lane of [detect,solve])for(let i=1;i<lane.length;i++)assert(lane[i].start_s>=lane[i-1].end_s-1e-8);
+  const jobs=new Map(b.jobs.filter(j=>j.detection_end_s!=null).map(j=>[j.id,j]));
+  for(const j of b.jobs.filter(j=>j.solver_start_s!=null))for(const cid of j.consumed_capture_ids)assert(jobs.get(cid).detection_end_s<=j.solver_start_s+1e-8);
+  for(let i=1;i<b.updates.length;i++)assert(b.updates[i].observation_version>b.updates[i-1].observation_version);
+  for(const e of b.events){assert(e.delivered.every(d=>!d||d.arrival_s<=e.time_s+1e-8));if(e.table_hit_detection)assert(e.table_hit_detection.available_s<=e.time_s)}
+  assert(await page.locator('#processingSection').isVisible());
+  assert.equal(await page.locator('#ignored').count(),0);
+  await page.click('#replay');await page.waitForFunction(()=>demoStats.currentFrame>=5&&!demoStats.paused);
+  await page.click('#pause');const frame=await page.evaluate(()=>demoStats.currentFrame);await page.waitForTimeout(150);assert.equal(await page.evaluate(()=>demoStats.currentFrame),frame);
+  await page.locator('#scrub').evaluate(el=>{el.value=35;el.dispatchEvent(new Event('input'))});
+  assert.equal(await page.evaluate(()=>demoStats.currentFrame),35);
+  const cursor=await page.locator('#processingPlayhead').getAttribute('data-time');assert(Math.abs(Number(cursor)-b.events[35].time_s)<1e-8);
+  await page.screenshot({path:output+'/concurrent-timeline.png',fullPage:true});
+  const download=page.waitForEvent('download');await page.click('#download');await(await download).saveAs(output+'/export.json');
+  assert.equal(JSON.parse(fs.readFileSync(output+'/export.json')).scheduler_execution.backend,'threaded');
+  assert.deepEqual(errors,[]);
+  const result={actualCallbackOverlap:overlap,serializedWithinEachLane:true,causalSnapshots:true,increasingVersions:true,animation:true,pause:true,scrub:true,playhead:true,export:true,errors,
+   recordedPhysicalOutcome:b.summary.aware,metrics:b.summary.scheduler};
+  fs.writeFileSync(output+'/acceptance.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

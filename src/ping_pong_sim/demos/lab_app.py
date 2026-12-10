@@ -35,7 +35,7 @@ def configuration(query):
     def value(key, default): return query.get(key, [default])[0]
     seed, case, mode = int(value('seed', 20261207)), int(value('case', 0)), value('mode', 'clean')
     validate(seed, case, mode)
-    timing = TimingConfig(**{k: value(k, '') if k == 'queue_policy' else float(value(k, 0))
+    timing = TimingConfig(**{k: value(k, '') if k in ('queue_policy','scheduler') else float(value(k, 0))
                              for k in TimingConfig.__dataclass_fields__ if k in query})
     target = ReturnTarget(**{k: float(value('target_'+k, 0)) for k in ReturnTarget.__dataclass_fields__
                              if 'target_'+k in query})

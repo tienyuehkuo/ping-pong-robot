@@ -1,7 +1,7 @@
-"""Deterministic causal virtual-time model for a serialized vision/solver pipeline.
+"""Scheduler configuration, concurrent entrypoint, and historical serial baseline.
 
-Times in the trace are seconds. Configured latency values are milliseconds. Callback
-durations are simulated (callbacks run synchronously, but cannot reveal future captures).
+Trace times are seconds; configurable delays are milliseconds. Production demos
+use actual concurrent workers. Deterministic virtual fixtures are explicitly separate.
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ class TimingConfig:
     solver_extra_ms: float = 0.0
     hit_time_s: float = .45
     queue_policy: str = "latest"
+    scheduler: str = "concurrent"
 
     def __post_init__(self):
         _validate(self)
@@ -35,11 +36,13 @@ def _validate(config: TimingConfig) -> None:
             raise ValueError(f"{name} must be finite and in [0, 1000]")
     if not math.isfinite(config.hit_time_s) or not .32 <= config.hit_time_s <= .45:
         raise ValueError("hit_time_s must be finite and in [.32, .45]")
+    if config.scheduler not in ("concurrent", "serial"):
+        raise ValueError("scheduler must be concurrent or serial")
     if config.queue_policy not in ("latest", "fifo"):
         raise ValueError("queue_policy must be 'latest' or 'fifo'")
 
 
-def run_pipeline(
+def _run_serial_pipeline(
     captures: Iterable[dict[str, Any]],
     config: TimingConfig = TimingConfig(),
     detect: Callable[[dict[str, Any]], tuple[Any, float]] | None = None,
@@ -228,3 +231,14 @@ def run_pipeline(
     trace.sort(key=lambda x: (x["start_s"], x["end_s"], x["stage"]))
     return {"trace": trace, "jobs": jobs, "updates": updates, "metrics": metrics,
             "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"])))}
+
+
+def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False):
+    """Concurrent lanes by default; realtime uses actual overlapping worker threads.
+
+    Deterministic virtual callbacks are for modeled-cost tests, not a contention benchmark.
+    """
+    if config.scheduler == "serial":
+        return _run_serial_pipeline(captures, config, detect, solve, seed)
+    from .concurrent_pipeline import run_concurrent
+    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime)

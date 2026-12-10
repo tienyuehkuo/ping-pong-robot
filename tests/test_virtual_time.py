@@ -96,10 +96,82 @@ def test_long_solve_cannot_consume_frames_arriving_during_it():
     assert first['consumed_capture_ids'] == ['0']
     assert first['available_s'] == pytest.approx(.11)
     second = out['updates'][1]
-    assert second['consumed_capture_ids'] == ['0', '2']
+    assert second['consumed_capture_ids'] == ['0', '1', '2']
+    assert out['metrics']['detections_completed'] == 3
 
 
 def test_invalid_capture_times_and_duplicate_ids():
     for data in (caps([-1]), caps([float('nan')]), [*caps([0]), *caps([.1])]):
         with pytest.raises(ValueError):
             run_pipeline(data)
+
+
+def test_actual_threaded_pipeline_overlaps_and_preserves_snapshot():
+    from threading import Event
+    import time
+    solving = Event()
+    overlap = Event()
+    snapshots = []
+    def detect(c):
+        if solving.is_set(): overlap.set()
+        return {'id': c['id']}, 0.
+    def solve(obs):
+        snapshots.append([o['id'] for o in obs])
+        if len(snapshots)==1:
+            solving.set()
+            assert overlap.wait(2)
+            time.sleep(.02)
+            solving.clear()
+        return {'count':len(obs)}, 0.
+    out=run_pipeline(caps([0,.03,.04]),TimingConfig(delivery_ms=0,jitter_ms=0),detect,solve,realtime=True)
+    assert overlap.is_set()
+    assert snapshots[0]==['0']
+    assert snapshots[-1]==['0','1','2']
+    assert out['execution']['backend']=='threaded'
+    assert out['metrics']['detections_completed']==3
+    assert all(q['depth']<=1 for q in out['queue_history'])
+    assert out['queue_history'][-1]['depth']==0
+    d=[t for t in out['trace'] if t['stage']=='detection']
+    sol=[t for t in out['trace'] if t['stage']=='solver']
+    assert any(max(a['start_s'],b['start_s'])<min(a['end_s'],b['end_s']) for a in d for b in sol)
+
+
+def test_snapshot_mutation_cannot_corrupt_history_and_solver_backlog_coalesces():
+    def solve(obs):
+        ids=[o['id'] for o in obs]
+        obs[0]['observation']['value']=-99
+        return ids,.1
+    out=run_pipeline(caps([0,.02,.04,.06]),TimingConfig(delivery_ms=0,jitter_ms=0),
+                     lambda c:({'value':int(c['id'])},.001),solve)
+    assert out['updates'][-1]['result']==['0','1','2','3']
+    assert out['observations'][0]['observation']['value']==0
+    assert out['metrics']['solver_requests_coalesced']>0
+    assert len(out['updates'])==2
+    for j in out['jobs']:
+        if 'solver_start_s' in j:
+            for cid in j['consumed_capture_ids']:
+                o=next(o for o in out['observations'] if o['id']==cid)
+                assert o['available_s']<=j['solver_start_s']
+
+
+@pytest.mark.parametrize('stage',['detect','solve'])
+def test_threaded_failure_propagates_and_workers_shut_down(stage):
+    import threading
+    def fail(_): raise RuntimeError('expected worker failure')
+    with pytest.raises(RuntimeError,match='expected worker failure'):
+        run_pipeline(caps([0]),TimingConfig(delivery_ms=0,jitter_ms=0),
+                     fail if stage=='detect' else lambda c:(c['id'],0.),
+                     fail if stage=='solve' else lambda obs:(None,0.),realtime=True)
+    assert not any(t.name.startswith('ping-pong') for t in threading.enumerate())
+
+
+def test_all_reordered_drops_have_audit_records():
+    out=run_pipeline(caps([i*.01 for i in range(10)]),
+        TimingConfig(delivery_ms=80,jitter_ms=80),lambda c:(c['id'],.2),seed=0)
+    assert {j['id'] for j in out['jobs'] if not j['id'].startswith('solve:')}=={str(i) for i in range(10)}
+
+
+def test_serial_baseline_retains_previous_dropping_semantics():
+    out=run_pipeline(caps([0,.03,.06]),TimingConfig(delivery_ms=0,jitter_ms=0,scheduler='serial'),
+                     lambda c:(c['id'],.01),lambda obs:(None,.1))
+    assert out['updates'][1]['consumed_capture_ids']==['0','2']

@@ -18,8 +18,14 @@ const assert=require('assert');
   assert(await page.evaluate(()=>document.querySelector('#aware').getBoundingClientRect().bottom<=document.querySelector('#processingSection').getBoundingClientRect().top));
   for(const stage of ['image','incoming_estimation','return_hit','command','stroke'])assert(await page.locator('#processingTimeline rect[data-stage="'+stage+'"]').count()>0);
   const timed=await page.evaluate(()=>timingBlocks(batch));
-  const incoming=timed.filter(t=>['image','incoming_estimation','return_hit','extra'].includes(t.row)).sort((a,b)=>a.start-b.start);
-  for(let i=1;i<incoming.length;i++)assert(incoming[i].start>=incoming[i-1].end-1e-8,'serialized processing must not overlap');
+  // Detection may overlap a solve, but each lane must remain serialized.
+  for(const rows of [['image'],['incoming_estimation','return_hit']]) {
+   const lane=timed.filter(t=>rows.includes(t.row)).sort((a,b)=>a.start-b.start);
+   for(let i=1;i<lane.length;i++)assert(lane[i].start>=lane[i-1].end-1e-8,'work within a lane must not overlap');
+  }
+  const imageBlocks=timed.filter(t=>t.row==='image');
+  const solveBlocks=timed.filter(t=>['incoming_estimation','return_hit'].includes(t.row));
+  checks.perceptionSolverOverlap=imageBlocks.some(d=>solveBlocks.some(s=>Math.max(d.start,s.start)<Math.min(d.end,s.end)));
   checks.measuredProcessingTimeBlocks=true;
   assert.equal(await page.locator('#target_x').inputValue(),'-.8');
   assert.equal(await page.locator('#target_duration_s').inputValue(),'.4');

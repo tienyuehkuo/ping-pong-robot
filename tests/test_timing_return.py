@@ -70,8 +70,10 @@ def test_frozen_contact_model_and_timestep_convergence():
     assert u['result']['return_plan']['contact_model']['type']=='existing frozen calibrated-contact.json'
     records=[execute_return(20261207,0,[u],TimingConfig(),follow=.4,contact_dt=dt)
              for dt in (TIMESTEP,TIMESTEP/2)]
-    for r in records:
-        assert r['incoming_timestep_s']==.0001
+    for r, dt in zip(records, (TIMESTEP, TIMESTEP/2)):
+        # The integrated production world uses the shared contact step throughout.
+        assert r['incoming_timestep_s']==dt
+        assert r['contact_timestep_s']==dt
         assert r['contact_count']==1
         assert np.linalg.norm(np.asarray(r['positions'][-1])-[-.8,.2,.35])<.05
     # Numerical refinement, not fitting the world/contact material to this target.

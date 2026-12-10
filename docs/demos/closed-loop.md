@@ -1,5 +1,7 @@
 # Camera → physical racket → observed return
 
+**Scheduling update (2026-12-10):** production uses actual concurrent perception and estimation/planning lanes with private snapshots and coalesced solve requests. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+
 This corrects the scope gap in the point-only timing demo: a finite moving racket
 now collides with the ball in continuously stepped MuJoCo. It is not a point
 marker, outgoing-state substitution, or a playback of the requested trajectory.
@@ -45,7 +47,7 @@ starts a fresh measured run. Keep the tab open while the first run generates.
    a best-effort candidate is explicitly reported, not relabeled target_met.
    Existing solver numerical search bounds are not actuator-feasibility claims.
 4. Detection + fit + incoming curve + inverse planning wall durations are charged
-   1:1 on the serialized virtual worker. Image delivery/jitter, backlog, command
+   1:1 on the concurrent processing lanes. Image delivery/jitter, backlog, command
    and fixed reaction delay remain modeled. Rendering, simulation stepping, PNG
    encoding and web playback are excluded. Physics may execute slower than real
    time without slowing the modeled ball or making controller work free.
