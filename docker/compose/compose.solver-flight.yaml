@@ -1,9 +1,0 @@
-services:
-  solver-flight-demo:
-    build:
-      context: ../..
-      dockerfile: docker/Dockerfile.solver-flight
-    ports:
-      - "127.0.0.1:8770:8080"
-    init: true
-    shm_size: "256mb"

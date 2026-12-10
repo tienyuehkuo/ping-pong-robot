@@ -1,8 +1,8 @@
 services:
   ping-pong-lab:
     build:
-      context: ../..
-      dockerfile: docker/Dockerfile.lab
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "127.0.0.1:8776:8080"
     init: true

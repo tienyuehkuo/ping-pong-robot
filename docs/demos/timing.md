@@ -1,17 +1,19 @@
 # Virtual-real-time RGB timing demo
 
+**Scheduling update (2026-12-10):** production uses actual concurrent perception and estimation/planning lanes with private snapshots and coalesced solve requests. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+
 **Point-only diagnostic baseline. For camera-driven physical racket contact and
 outgoing observations, use [the closed-loop demo](closed-loop.md), port8776.**
 
 From the repository root with Docker running:
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open **http://localhost:8776/lab/timing/**. Stop with Ctrl+C, then
 ```sh
-docker compose -f docker/compose/compose.lab.yaml down
+docker compose down
 ```
 
 The service is localhost-only, uses CPU OSMesa and a non-root user, and needs no
@@ -25,8 +27,8 @@ on the development host because Docker is unavailable there.
 
 Two real native MuJoCo table-camera RGB streams feed the existing orange-ball
 component detector and calibrated two-view estimator. A **discrete-event virtual
-clock** models 30 Hz capture schedules, delivery/jitter, a serialized computation
-worker, queued images, command delay and a fixed reaction delay. Simulation
+clock** models 30 Hz capture schedules, delivery/jitter, separate perception and estimation/planning
+workers, queued images, command delay and a fixed reaction delay. Simulation
 stepping/rendering may run slower than real time, without slowing the modeled
 ball or making computation artificially free.
 
@@ -62,8 +64,8 @@ detection completes; a solve snapshots only completed detections. Its result is
 unavailable until solve completion. Command effect adds command + fixed reaction
 delay. Activation after the deadline is expired and cannot rescue the hit.
 
-One serialized worker models contention: solving blocks image processing, but
-camera arrivals continue. Latest mode stores only the newest pending image per
+A perception lane processes images while the estimation/planning lane is busy.
+New observations coalesce into the next solver snapshot; running inputs never change. Latest mode stores only the newest pending image per
 camera; FIFO preserves arrivals for a backlog comparison. Frames cannot silently
 be reused with new timestamps. Queues are bounded by the finite capture batch.
 No hard-real-time guarantee follows from the measured times, especially on a
@@ -79,7 +81,7 @@ modeled zero for both policies. No simulator rollout is used for planning.
 
 Excluded from latency: native physics stepping, synthetic image rendering,
 image degradation, PNG encoding, web transfer, UI playback, diagnostic rendering
-and scoring. Measured wall time includes host interruptions; process CPU time
+and scoring. Measured wall time includes host interruptions; calling-thread CPU time
 is exported for diagnosis, but is NOT substituted for wall time. Synthetic image
 exposure/rolling shutter are not modeled. Camera delivery can represent an
 aggregate acquisition/transport delay; this is not measured hardware latency.

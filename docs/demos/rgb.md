@@ -3,12 +3,12 @@
 Use the [unified Lab](lab.md). With Docker running, from repository root:
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open **http://localhost:8776/lab/camera/**. Stop with Ctrl+C, then
 ```sh
-docker compose -f docker/compose/compose.lab.yaml down
+docker compose down
 ```
 
 No GPU is required: native MuJoCo rendering uses CPU OSMesa. The build installs
@@ -17,12 +17,7 @@ begins when the browser opens. The first image batch can take several seconds,
 especially for false-detection cases. This is a local single-user shared batch,
 not a public server. The Compose port binds to **127.0.0.1**, not all interfaces.
 
-Archived standalone alternative (deprecated for integrated use):
-
-```sh
-docker build -f docker/Dockerfile.rgb -t ping-pong-rgb .
-docker run --rm --init -p 127.0.0.1:8774:8080 ping-pong-rgb
-```
+Standalone container packaging has been removed; use the Lab command above.
 
 ## Table scene and flight direction
 

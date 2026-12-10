@@ -16,13 +16,7 @@ With dependencies and CPU OSMesa installed:
 
     MUJOCO_GL=osmesa python -m ping_pong_sim.demos.inverse_replay --port 8080 --seed 7
 
-Open http://localhost:8080. With Docker:
-
-    docker build -f docker/Dockerfile -t ping-pong-demo .
-    docker run --rm -p 127.0.0.1:8080:8080 --entrypoint python ping-pong-demo \
-      -m ping_pong_sim.demos.inverse_replay --host 0.0.0.0 --port 8080 --seed 7
-
-Docker itself remains unverified on this development host (Docker absent).
+Open http://localhost:8080. The standalone container recipe was removed; use the native command above. The supported application is [Ping-Pong Lab](demos/lab.md).
 
 ## Search latency and budget
 

@@ -1,19 +1,21 @@
 # Camera → physical racket → observed return
 
+**Scheduling update (2026-12-10):** production uses actual concurrent perception and estimation/planning lanes with private snapshots and coalesced solve requests. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+
 This corrects the scope gap in the point-only timing demo: a finite moving racket
 now collides with the ball in continuously stepped MuJoCo. It is not a point
 marker, outgoing-state substitution, or a playback of the requested trajectory.
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open **http://localhost:8776**. Stop with Ctrl+C, then
-`docker compose -f docker/compose/compose.lab.yaml down`. Localhost-only, CPU OSMesa,
+`docker compose down`. Localhost-only, CPU OSMesa,
 non-root image; no GPU required. **Actual Docker build/run is unverified** on
 the development host because Docker is unavailable. First generation may take
 a minute or more; generation speed is not the modeled real-time clock. Joseph
-confirmed a successful Mac Docker build and server startup on 2026-12-08;
+confirmed a successful Mac build/server startup of the now-removed standalone recipe on 2026-12-08;
 the subsequent HTTP and specified-target corrections still need a Mac rebuild.
 
 A reload/navigation may close a connection before generation finishes. The HTTP
@@ -45,7 +47,7 @@ starts a fresh measured run. Keep the tab open while the first run generates.
    a best-effort candidate is explicitly reported, not relabeled target_met.
    Existing solver numerical search bounds are not actuator-feasibility claims.
 4. Detection + fit + incoming curve + inverse planning wall durations are charged
-   1:1 on the serialized virtual worker. Image delivery/jitter, backlog, command
+   1:1 on the concurrent processing lanes. Image delivery/jitter, backlog, command
    and fixed reaction delay remain modeled. Rendering, simulation stepping, PNG
    encoding and web playback are excluded. Physics may execute slower than real
    time without slowing the modeled ball or making controller work free.
@@ -143,7 +145,7 @@ crossings, missing views, delayed old captures, and immutable pre-impact fits.
   post-separation state for scoring, separately labeled from camera estimates.
   Full yellow trajectories include future diagnostic states, never planner input.
 
-The original point-only demo (`docker/compose/compose.timing.yaml`, port 8775) remains available
+The point-only experiment is available in the Lab at `/lab/timing/`
 as a diagnostic baseline, **not completion of physical closed-loop execution**.
 
 Native launch after installing the project and OSMesa:

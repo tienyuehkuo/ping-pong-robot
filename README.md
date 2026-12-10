@@ -5,7 +5,7 @@ Camera-based table-tennis estimation and return planning, evaluated in an indepe
 ## Start here: unified experiment lab
 
 ```sh
-docker compose -f docker/compose/compose.lab.yaml up --build
+docker compose up --build
 ```
 
 Open http://localhost:8776. One application runs table-contact measurements, RGB camera estimation, timing diagnostics, physical return, and historical simultaneous solver comparison. Switch experiments without losing seed/case/stress/timing/target settings. Each recorded run exports configuration, world-profile hashes and diagnostics. The default pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
@@ -22,6 +22,10 @@ Open http://localhost:8776. One application runs table-contact measurements, RGB
 - World truth is evaluation instrumentation, never controller input. Production physics are not changed to match controller predictions.
 - Docker recipes are provided; actual container execution was not verified on the development host.
 
+## Concurrent scheduling
+
+Incoming image detection runs alongside flight estimation/return planning on separate actual worker lanes. Solver inputs are private completed-observation snapshots; new observations coalesce into the next solve. [Scheduling and measurement boundaries](docs/concurrent-scheduling.md). Warm-starting and adaptive interception timing are not included.
+
 ## Develop and test
 
 ```sh
@@ -36,7 +40,7 @@ Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also nee
 - `src/ping_pong_sim/`: core physics, observation, estimation, planning and timing modules.
 - `src/ping_pong_sim/demos/`: canonical browser demos, rendering and scene integration. Use these canonical module paths; former flat demo module paths have been removed.
 - `src/ping_pong_sim/experiments/`: offline research commands, invoked with `python -m`.
-- `docker/`: the only Dockerfiles and Compose configurations. Launch directly from `docker/compose/`; keep repository root as the Docker build context.
+- `Dockerfile` and `compose.yaml`: the sole container configuration, directly in the repository root; launch with `docker compose up --build`.
 - `docs/`: guides, design notes and indexed research evidence.
 - `tests/` and `tools/validation/`: numerical, native-render and optional browser checks.
 - `reports/`, `results/`: ignored generated artifacts; no historical results were deleted by this cleanup.

@@ -51,7 +51,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     for event in events:
         t=event['time_s']; event['outgoing_delivered']={}; event['outgoing_observed']={}
         if t > config.hit_time_s:
-            running=[j for j in pipeline['jobs'] if j.get('detection_start_s',float('inf'))<=t<j.get('solver_end_s',j.get('detection_end_s',0.))]
+            running=[j for j in pipeline['jobs'] if any(j.get(s+'_start_s',float('inf'))<=t<j.get(s+'_end_s',0.) for s in ('detection','solver'))]
             if running:event['worker']='draining incoming '+running[0]['id']
             observer=observations['aware']
             if any(d['detection_start_s']<=t<d['available_s'] for d in observer['detections']):event['worker']='outgoing RGB detection'
@@ -97,8 +97,9 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
                    execution='Physical MuJoCo moving-racket contact, no ball-state substitution; outgoing RGB observation. Specified position/time target via accepted direct-contact solver; predictor and physical target errors are separate.')
     jobs=[{k:v for k,v in j.items() if k not in ('payload','solver_result')} for j in pipeline['jobs']]
     return dict(settings=dict(seed=seed,case=case,mode=mode),target=asdict(target),timing=asdict(config),duration_s=end,flight=flight_info(seed,case),
-                captures=captures,events=events,deliveries=pipeline['deliveries'],jobs=jobs,updates=pipeline['updates'],trace=pipeline['trace'],
+                captures=captures,events=events,deliveries=pipeline['deliveries'],jobs=jobs,updates=pipeline['updates'],trace=pipeline['trace'],queue_history=pipeline.get('queue_history',[]),
                 detections=detections,summary=summary,observations=observations,executions=executions,
+                scheduler_execution=pipeline.get('execution',dict(backend='serial_virtual')),
                 table_hit_detection=dict(history=table_hits,scope='Prediction-led camera-only incoming segmentation; current short capture sequence need not observe a table hit. This does not add legal-rally hit enforcement.'),
                 note='Incoming detector+fit+inverse planning wall time charged 1:1. Commit at max(310ms,deadline-40ms), then prescribed unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO on same virtual worker after incoming drains.'),assets
 
@@ -141,7 +142,7 @@ class Demo(TimingDemo):
 
 
 def generate_query(demo,query):
-    values={key:(query[key][0] if key=='queue_policy' else float(query[key][0]))
+    values={key:(query[key][0] if key in ('queue_policy','scheduler') else float(query[key][0]))
             for key in TimingConfig.__dataclass_fields__ if key in query}
     target=ReturnTarget(**{key:float(query['target_'+key][0])
                          for key in ReturnTarget.__dataclass_fields__ if 'target_'+key in query})

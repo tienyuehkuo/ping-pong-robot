@@ -1,5 +1,7 @@
 # Canonical-only repository cleanup — 2026-12-08
 
+> Historical 2026-12-08 verification. Superseded packaging: the eight standalone image/Compose recipes were removed on 2026-12-09. The sole supported root-level pair is now `Dockerfile` and `compose.yaml` (not aliases or include wrappers). The sole supported application is [Ping-Pong Lab](demos/lab.md); counts below describe the older revision, not the cleanup.
+
 ## Final layout and migration
 
 The repository has one implementation and one maintained location per demo/configuration/guide. The initial cleanup retained compatibility entrypoints; Joseph explicitly requested their removal. That revision is superseded.
@@ -9,7 +11,7 @@ Removed: 18 flat Python forwarding modules, eight root Dockerfile symlinks, eigh
 Old flat Python demo paths and old root file paths intentionally no longer work. Run the recommended demo from the repository root:
 
 ```sh
-docker compose -f docker/compose/compose.closed-loop.yaml up --build
+docker compose up --build
 ```
 
 Or, from an installed Python package:

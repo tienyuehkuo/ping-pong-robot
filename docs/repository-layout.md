@@ -7,8 +7,8 @@
 - Former flat demo modules have been removed. Source, tests, console scripts and container entrypoints import `ping_pong_sim.demos` directly; there are no forwarding modules or import aliases.
 - `src/ping_pong_sim/experiments/`: offline acquisition/evaluation/report commands. Original module names are retained; use `python -m`.
 - `src/ping_pong_sim/data/`: wheel-bundled runtime assets and frozen models. Never move these into generated report directories.
-- `docker/Dockerfile*`: the only image recipes. For example, `docker build -f docker/Dockerfile.lab -t ping-pong-lab .`. Keep build context at repository root; no root Dockerfile symlinks remain.
-- `docker/compose/`: the only Compose definitions, with build context resolved back to repository root. Launch directly: `docker compose -f docker/compose/compose.lab.yaml up --build`. Root include wrappers were removed, so no Compose `include` feature is needed. The unified Lab is the primary application; standalone component recipes remain archived for regression.
+- `Dockerfile`: the single supported image recipe. For example, `docker build -t ping-pong-lab .`. The actual recipe lives in the repository root, not a wrapper or symlink.
+- `compose.yaml`: the single Compose definition, with build context `.`. Launch directly: `docker compose up --build`. Root include wrappers were removed, so no Compose `include` feature is needed. The unified Lab is the primary application; standalone component recipes have been removed (recoverable in Git history); their Python study modules remain.
 - `docs/demos/`: maintained launch guides. Former root demo READMEs have been removed rather than retained as redirects. [README](../README.md) is the single project entrypoint; [demo catalog](demos/README.md) distinguishes diagnostic baselines from the recommended physical return.
 - `tests/fixtures/`: versioned reproducibility inputs, including contact calibration/validation data.
 - `tools/validation/`: optional browser acceptance and report export, not runtime dependencies.

@@ -7,18 +7,7 @@ python -m ping_pong_sim.demos.inverse_contact_demo --host 0.0.0.0 --port 8765
 ```
 
 Open http://localhost:8765. The default CLI binding without --host is loopback.
-The existing Dockerfile selects CPU-only OSMesa, so its entrypoint must be overridden:
-
-```bash
-docker build -f docker/Dockerfile -t ping-pong-robot .
-docker run --rm -p 127.0.0.1:8765:8765 --entrypoint python ping-pong-robot \
-  -m ping_pong_sim.demos.inverse_contact_demo --host 0.0.0.0 --port 8765
-```
-
-Docker execution must be checked on a host with an accessible Docker daemon; do
-not infer it from non-container rendering tests. The Dockerfile now runs interaction
-and headless native-render tests during image build, failing the build if either
-breaks.
+> Historical standalone study: its dedicated Docker packaging was removed. Use [Ping-Pong Lab](demos/lab.md) for the supported application; this study remains available through native Python with project dependencies and a working MuJoCo graphics backend.
 
 ## Actual interaction, not predictor substitution
 

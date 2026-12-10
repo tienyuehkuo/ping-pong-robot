@@ -1,36 +1,14 @@
-# Dockerized bearing-only MuJoCo flight demo
+# Historical bearing-only MuJoCo flight study
 
-## Run
+> Historical standalone study: its dedicated Docker packaging was removed. Use [Ping-Pong Lab](demos/lab.md) for the supported application; this study remains available through native Python with project dependencies and a working MuJoCo graphics backend.
 
-From this source checkout (or extracted demo source bundle), with Docker Desktop
-or Docker Engine + Compose installed:
+## Native research launch
 
 ```sh
-docker compose -f docker/compose/compose.bearing-flight.yaml up --build
+MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 python -m ping_pong_sim.demos.bearing_demo --port 8772 --noise 0.001 --observations 16
 ```
 
-Open http://localhost:8772 after the container logs say Ready. First launch
-builds a wheel, installs dependencies and runs estimator + native-render tests.
-No GPU, X server, Python installation or host graphics drivers are needed.
-Stop with Ctrl-C, then docker compose -f docker/compose/compose.bearing-flight.yaml down.
-
-Default is 0.001 rad synthetic tangent-plane noise and 16 observations at 30 FPS
-(0..0.5 seconds), with 20 seeded random launches. Change these settings in the
-browser without rebuilding. To change startup defaults, edit the environment
-values in docker/compose/compose.bearing-flight.yaml, or create a .env file alongside it:
-
-```text
-BEARING_NOISE=0
-BEARING_OBSERVATIONS=16
-```
-
-Restart with docker compose -f docker/compose/compose.bearing-flight.yaml up --build --force-recreate.
-Compare noise 0, 0.0001 and 0.001; even zero noise does not guarantee
-exact recovery or unique spin. Try 6 observations to expose short-window depth sensitivity. Accepted
-observation counts: 4..25 (four samples are retained as an explicit
-insufficient-data failure for this nine-state estimator). The seed controls random position, velocity, spin and an
-independent measurement-noise stream. Use the multi-case controls below to
-compare performance across different flights.
+Open http://localhost:8772; Ctrl-C stops the server. Change noise, observation count, seed and cases in the browser. Short observation windows and spin ambiguity remain explicit failure cases, not resampled successes.
 
 ## What is displayed
 
@@ -71,13 +49,11 @@ MuJoCo is simulated reference truth, not a real-world validation claim.
 
 Run tests: python -m pytest tests/test_bearing_flight.py tests/test_bearing_aero.py tests/test_bearing_demo.py.
 Native render test requires TEST_NATIVE_RENDER=1 and a supported MuJoCo GL backend.
-The Docker build runs it with CPU OSMesa from the installed wheel outside src.
+The standalone Docker recipe was removed; run native tests with a working graphics backend.
 Optional browser acceptance: node tools/validation/verify_bearing_demo.cjs
 (after installing tools/validation/package.json dependencies and Playwright Chromium).
 
-Docker runtime itself was unavailable in the development environment; the
-Docker build/run must still be verified on a Docker-capable computer. Native
-rendering and browser controls are tested separately on the development host.
+Historical native rendering and browser checks are not container build/run evidence.
 
 
 ## Multi-case experiment bench
@@ -112,8 +88,7 @@ requests are rejected rather than silently mixed with another batch. Reload a
 second browser after regeneration. This is a local experiment server, not a
 multi-user hosted service.
 
-Docker maps container port 8080 to **http://localhost:8772** on your computer;
-0.0.0.0 is the server bind address, not the browser URL.
+The native command above serves **http://localhost:8772** on loopback.
 
 
 ## Spin-aware estimation (current default)

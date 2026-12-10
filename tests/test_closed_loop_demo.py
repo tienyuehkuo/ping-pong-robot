@@ -19,6 +19,7 @@ def test_camera_to_physical_contact_to_outgoing_rgb(monkeypatch):
         def fixed_solve(snapshot):
             value=solve(snapshot)
             return None if value is None else (value[0],.005)
+        kwargs['realtime']=False  # Functional physics fixture, not measured concurrency.
         return real_pipeline(captures,config,fixed_detect,fixed_solve,**kwargs)
     monkeypatch.setattr(demo,'run_pipeline',fixed_cost_pipeline)
     # Functional accuracy is not a build-host wall-budget benchmark either.
