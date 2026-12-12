@@ -1,6 +1,7 @@
 """Controller receives bearings only; synthetic/native truth is test scoring only."""
 import json
 import os
+from pathlib import Path
 import numpy as np
 import pytest
 from ping_pong_sim.table_hit_detection import TableHitDetector
@@ -36,7 +37,79 @@ def through(streams,observers,t):
 def test_empty_input_waits():
     fit,a=TableHitDetector().update([[],[]],[Observer([2,-1,1]),Observer([2,1,1])])
     assert fit is None and a['confirmed_time_s'] is None
+    assert a['bootstrap']['reason'] == 'insufficient_observations'
     json.dumps(a,allow_nan=False)
+
+
+@pytest.mark.parametrize('spacing', [.05, .08])
+def test_sparse_clean_bootstrap_has_no_capture_span_deadline(spacing):
+    # Four observations/camera become available only after 157 or 247 ms.
+    initial = BallState([.3, 1.2, .8], [1.2, 0, .3], [0, 15, 0], 1.)
+    observers = [Observer([2.25, -.6, .85]),
+                 Observer([2.25, .6, .85], clock_offset_s=.023)]
+    streams = []
+    for c, observer in enumerate(observers):
+        times = 1 + np.arange(6) * spacing + .007 * c
+        positions = np.array([s.position for s in predict_states(initial, times)])
+        streams.append(bearings(positions, times, observer))
+    detector = TableHitDetector()
+    fit, _ = detector.update([s[:3] for s in streams], observers)
+    assert fit is None
+    fit, audit = detector.update([s[:4] for s in streams], observers)
+    assert fit is not None, audit
+    assert audit['bootstrap']['reason'] == 'ready'
+    assert audit['segment'] == 'pre'
+    assert audit['retained_pre'] == 8
+    fit, audit = detector.update(streams, observers)
+    assert fit is not None, audit
+    assert audit['retained_pre'] == 12
+    assert len(detector._rows) == 12
+    assert audit['confirmed_time_s'] is None
+
+
+def test_uploaded_case22_bootstraps_and_refines_all_recorded_measurements():
+    fixture = json.loads((Path(__file__).parent / 'fixtures/bootstrap-case22.json').read_text())
+    observers = [Observer(**o) for o in fixture['observers']]
+    detector = TableHitDetector()
+    streams = [[], []]
+    first = None
+    for detection in fixture['detections']:
+        streams[detection['camera']].append(detection['row'])
+        fit, audit = detector.update(streams, observers)
+        if fit is not None and first is None:
+            first = detection['capture_s']
+    assert first == pytest.approx(.1664058996459958)
+    assert fit is not None, audit
+    assert audit['bootstrap']['reason'] == 'ready'
+    assert audit['retained_pre'] == 17
+    assert audit['bootstrap']['observations_per_camera'] == [8, 9]
+    assert len(detector._rows) == 17
+    assert fit.status in ('ok', 'weak_spin')
+    assert fit.angular_rms_rad < .004
+    assert audit['predicted_time_s'] is None
+    json.dumps(audit, allow_nan=False)
+
+
+def test_bootstrap_still_rejects_possible_impact_overlap(sequence, monkeypatch):
+    streams, _, observers, _ = sequence
+    detector = TableHitDetector()
+    monkeypatch.setattr(detector, '_predict_hit', lambda fit: (1.02, np.zeros(3)))
+    fit, audit = detector.update(through(streams, observers, 1.14), observers)
+    assert fit is None and detector.prefit is None
+    assert audit['bootstrap']['reason'] == 'impact_overlap'
+    assert 'overlaps' in audit['error']
+
+
+def test_bootstrap_exposes_fit_rejection(sequence, monkeypatch):
+    streams, _, observers, _ = sequence
+    detector = TableHitDetector()
+    def reject(*args):
+        raise ValueError('test untrusted fit')
+    monkeypatch.setattr(detector, '_fit', reject)
+    fit, audit = detector.update(through(streams, observers, 1.14), observers)
+    assert fit is None
+    assert audit['bootstrap']['reason'] == 'fit_rejected'
+    assert audit['error'] == 'test untrusted fit'
 
 
 def test_prediction_is_not_confirmation_and_window_is_quarantined(sequence):
