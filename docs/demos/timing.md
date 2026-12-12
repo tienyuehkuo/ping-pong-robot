@@ -162,3 +162,23 @@ and no-ball/no-plan checks. This verifies the native application, not Docker.
 See `docs/reports/virtual-time-20261208.md` for the frozen timing audit.
 
 The original RGB and old/new solver demos remain unchanged on their own ports.
+
+## Experimental iteration-boundary refresh
+
+The physical-return demo has a **Flight estimator** selector: **Finish then refit** (default), or **Experimental refresh on new observations**. It is also available through `TimingConfig(estimator_refresh=True)` and the demo query `estimator_refresh=true`. Shared Lab configuration and timing exports preserve this choice. The timing-only/camera experiments and serial baseline do not run cooperative refresh.
+
+An established refit may stop after at least two completed optimizer iterations when a newer frame has finished processing. Its unaccepted trust-region iterate seeds the next fit against all available same-segment observations; the last accepted estimate remains available to return planning. At most two consecutive interruptions are allowed before a complete attempt is forced. The whole initial bootstrap update and the first post-bounce fit are protected. Checkpoints are dropped when the accepted owner, epoch or model changes. Objective, acceptance tests, impact gates, physics and deadlines are unchanged.
+
+This is default-off because small recorded comparisons do not establish a general benefit: fewer published accepted estimates and longer update gaps can outweigh saved work. It uses the native SciPy least-squares callback (SciPy >=1.16, not a custom optimizer); interruption waits for an iteration boundary and is not a hard-time-budget guarantee. Interrupted work is charged and exported in `jobs[].refresh`, scheduler counters and estimation timing blocks.
+
+Reproduce the recorded-bearing comparison (no world-state input or return search):
+
+```sh
+python -m ping_pong_sim.experiments.estimator_refresh_audit --input tests/fixtures/bootstrap-case22.json --output results/estimator-refresh/comparison.json --repeats 5
+```
+
+Use `--iteration-delay-ms 10` only for an explicitly artificial per-iteration stress test applied equally to both policies. Native full-demo audit: `python -m ping_pong_sim.experiments.planning_lane_audit --estimator-policy refresh --output results/estimator-refresh/native.json` (or `--estimator-policy finish`). Native rendering must be configured. See [comparison report](../reports/estimator-refresh-20261212.md).
+
+## Experimental anytime pipeline
+
+In the physical-return demo, select **Anytime pipeline → Experimental best-so-far updates** with restart-only refresh disabled. This enables provisional, quality-checked flight estimates and predictor-feasible return-hit candidates while each worker continues its current solve. Same-segment hit solutions are revalidated as warm starts on the next fit; superseded outputs are rejected. Snapshots remain immutable and every delivered observation is retained. This is a bounded first prototype, not instantaneous mid-solve input replacement or proven improved deadline performance. The [architecture and measured report](../reports/anytime-pipeline-20261212.md) explains the current validation overhead and reproduction commands.

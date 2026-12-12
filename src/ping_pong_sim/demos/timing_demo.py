@@ -6,11 +6,11 @@ from threading import RLock
 from time import perf_counter, thread_time
 import numpy as np
 from ..camera_bearing import frame_to_bearing
-from ..multiview_bearing import estimate
+from ..multiview_bearing import estimate, EstimationInterrupted
 from ..experiments.rgb_bearing_audit import degrade
 from .rgb_demo import png, handler, validate
 from .rgb_table_scene import render_case, flight_info
-from ..virtual_time import TimingConfig, run_pipeline
+from ..virtual_time import TimingConfig, run_pipeline, timing_query_values
 from .timing_render import render
 
 
@@ -51,9 +51,14 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             assets[(camera, frame, False)] = png(image)
     observation_audit, solve_errors = [], []
     table_hit_detector = None
+    refresh = None
     if physical:
         from ..table_hit_detection import TableHitDetector
-        table_hit_detector = TableHitDetector()
+        from ..estimation_refresh import EstimationRefresh
+        if config.estimator_refresh and config.scheduler == 'concurrent':
+            refresh = EstimationRefresh()
+        table_hit_detector = TableHitDetector(
+            refresh_check=None if refresh is None else refresh.should_interrupt)
 
     def detect(capture):
         camera = capture['camera']
@@ -65,7 +70,27 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         observation_audit.append(dict(id=capture['id'], **value))
         return value, duration
 
-    def solve(snapshot):
+    def flight_result(fit, table_hit, streams):
+        # A precomputed policy curve allows causal dispatch after variable runtime.
+        curve_end = 1+config.hit_time_s
+        if table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):
+            curve_end = min(curve_end,table_hit['window_s'][0])
+        grid = np.linspace(fit.epoch, max(fit.epoch,curve_end), 451)
+        points = fit.predict(grid)
+        if not np.isfinite(points).all():
+            raise ValueError('nonfinite fitted curve')
+        result = dict(status=fit.status, retained=[len(s) for s in streams],
+                      estimator=dict(angular_rms_rad=fit.angular_rms_rad,
+                                     evaluations=fit.evaluations),
+                      curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
+                      blocks_previous_plan=curve_end < 1+config.hit_time_s)
+        if physical:
+            result['_fit'] = fit
+            result['return_plan'] = None
+        result['provisional'] = bool(fit.evaluations.get('provisional'))
+        return result
+
+    def solve(snapshot, emit=None):
         streams = []
         for camera in range(2):
             rows = [o['observation']['row'] for o in snapshot
@@ -77,6 +102,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         stages = []
         try:
             table_hit = None
+            if table_hit_detector is not None:
+                table_hit_detector.iteration_callback = (None if emit is None else
+                    lambda candidate, audit: emit(flight_result(candidate, audit, streams)))
             if table_hit_detector is None:
                 fit = estimate(streams, [c.observer for c in cameras], angular_sigma_rad=.0015, spin_sigma_rad_s=100.)
             else:
@@ -88,24 +116,15 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                             blocks_previous_plan=True,
                             measured_wall_s=duration,measured_cpu_s=thread_time()-cpu,
                             processing_stages=[dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration)]),duration
-            # A precomputed policy curve allows causal dispatch after variable runtime.
-            curve_end = 1+config.hit_time_s
-            if table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):
-                curve_end = min(curve_end,table_hit['window_s'][0])
-            grid = np.linspace(fit.epoch, max(fit.epoch,curve_end), 451)
-            points = fit.predict(grid)
-            if not np.isfinite(points).all():
-                raise ValueError('nonfinite fitted curve')
-            result = dict(status=fit.status, retained=[len(s) for s in streams],
-                          estimator=dict(angular_rms_rad=fit.angular_rms_rad,
-                                         evaluations=fit.evaluations),
-                          curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
-                          blocks_previous_plan=curve_end < 1+config.hit_time_s)
+            result = flight_result(fit, table_hit, streams)
             estimate_end = perf_counter()-wall
             stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=estimate_end))
             if physical:
                 result['_fit'] = fit
                 result['return_plan'] = None
+        except EstimationInterrupted as exc:
+            refresh.interrupted(exc)
+            return None, perf_counter()-wall
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             solve_errors.append(str(exc))
             # A failed solve still consumes its measured runtime, but cannot command.
@@ -120,13 +139,33 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         result.update(measured_wall_s=duration, measured_cpu_s=thread_time()-cpu, processing_stages=stages)
         return result, duration
 
-    def plan(result):
+    incumbent = None
+    incumbent_segment = None
+
+    def plan(result, emit=None):
+        nonlocal incumbent, incumbent_segment
         from ..timing_return import plan_return
         fit = result.pop('_fit', None)
+        segment = ((result.get('table_hit') or {}).get('segment'),
+                   None if fit is None else fit.epoch, result.get('plan_epoch'))
+        if result.get('blocks_previous_plan') or segment != incumbent_segment:
+            incumbent = None
+        incumbent_segment = segment
         wall, cpu = perf_counter(), thread_time()
         try:
-            result['return_plan'] = (plan_return(fit, config.hit_time_s, target)
+            def candidate(plan):
+                nonlocal incumbent
+                incumbent = plan
+                if emit is not None:
+                    from copy import deepcopy
+                    update = deepcopy(result)
+                    update.update(return_plan=deepcopy(plan), provisional=True)
+                    emit(update)
+            options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
+            result['return_plan'] = (plan_return(fit, config.hit_time_s, target, **options)
                 if fit is not None and not result.get('blocks_previous_plan') else None)
+            if emit is not None and result['return_plan'] is not None:
+                incumbent = result['return_plan']
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             solve_errors.append(str(exc))
             result.update(status='plan_failed', return_plan=None, error=str(exc))
@@ -136,7 +175,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         return result, duration
 
     pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True,
-                            plan=plan if physical else None)
+                            plan=plan if physical else None, refresh=refresh)
     # Fit objects are private controller state, never JSON export payloads.
     for item in pipeline.get('estimates', []):
         item['result'].pop('_fit', None)
@@ -147,6 +186,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         if value is not None:
             value.pop('_fit', None)
             job['processing_stages'] = value.get('processing_stages', [])
+        elif job.get('refresh', {}).get('interrupted'):
+            job['processing_stages'] = [dict(stage='incoming_estimation',
+                start_offset_s=0., end_offset_s=job['estimation_end_s']-job['estimation_start_s'])]
     for update in pipeline['updates']:
         failed = not update['result']['curve_times_s']
         update['usable'] = update['activated'] and not failed
@@ -227,11 +269,7 @@ class Demo:
 
 
 def generate_query(demo, query):
-    values = {}
-    for key, field in TimingConfig.__dataclass_fields__.items():
-        if key in query:
-            values[key] = query[key][0] if key in ('queue_policy','scheduler') else float(query[key][0])
-    config = TimingConfig(**values)
+    config = TimingConfig(**timing_query_values(query))
     return demo.generate(int(query.get('seed', ['20261207'])[0]),
                          int(query.get('case', ['0'])[0]), query.get('mode', ['clean'])[0], config)
 

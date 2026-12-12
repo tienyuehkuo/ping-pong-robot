@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import math
 import numpy as np
-from .multiview_bearing import estimate
+from .multiview_bearing import estimate, EstimationInterrupted
 from .bearing_aero import directions
 from .forward_flight import BallState, predict_states, _rk4_step, GRAVITY
 from .ball_physics import RADIUS, MASS, INERTIA
@@ -23,7 +23,7 @@ class TableHitDetector:
     def __init__(self, *, surface_z=0., half_length=1.37, half_width=.7625,
                  window_s=.035, horizon_s=.9, min_per_camera=4,
                  angular_gate_rad=.006, max_fit_rms_rad=.004,
-                 position_tolerance_m=.08):
+                 position_tolerance_m=.08, refresh_check=None, iteration_callback=None):
         vals=(surface_z,half_length,half_width,window_s,horizon_s,
               angular_gate_rad,max_fit_rms_rad,position_tolerance_m)
         if not all(math.isfinite(v) for v in vals) or min(vals[1:])<=0 or min_per_camera<3:
@@ -35,6 +35,10 @@ class TableHitDetector:
         self._rows={}; self.prefit=None; self.postfit=None; self._window=None
         self._predicted=None; self._confirmed=None; self._frozen=False
         self._pre_rows=[]; self._status='tracking'; self._last_error=None
+        self.refresh_check=refresh_check
+        self.iteration_callback=iteration_callback
+        self._checkpoint=None
+        self._refresh_allowed=True
 
     @staticmethod
     def _streams(rows, observers):
@@ -53,19 +57,57 @@ class TableHitDetector:
 
     def _fit(self, rows, observers, previous=None):
         streams=self._streams(rows,observers)
-        def attempt(initial):
+        saved = self._checkpoint
+        self._checkpoint = None
+        checkpoint = saved[1] if saved is not None and saved[0] is previous else None
+        def attempt(initial, resume=None):
+            options = {}
+            # Bootstrap and first post-bounce fits must complete once.
+            if previous is not None and self.refresh_check is not None and self._refresh_allowed:
+                options.update(refresh_check=self.refresh_check, checkpoint=resume)
+            if self.iteration_callback is not None:
+                def publish(candidate):
+                    # Never mutate segmentation ownership from a provisional fit.
+                    if candidate.angular_rms_rad > self.max_rms or not self._agrees(candidate, rows, observers):
+                        return
+                    if previous is self.postfit and self.postfit is not None:
+                        if self._rebound_event(candidate) is None:
+                            return
+                        segment = 'post'
+                        window = self._window
+                    else:
+                        predicted = self._predict_hit(candidate)
+                        window = None if predicted is None else (predicted[0]-self.window_width, predicted[0]+self.window_width)
+                        latest = max(self._world(r, observers) for r in self._rows.values())
+                        # No provisional pre-flight publication across a possible impact.
+                        if self._frozen or (window is not None and latest >= window[0]):
+                            return
+                        if not self._agrees(candidate, list(self._rows.values()), observers):
+                            return
+                        segment = 'pre'
+                    self.iteration_callback(candidate, dict(segment=segment,
+                        window_s=None if window is None else list(window), provisional=True,
+                        status='tracking' if window is None else 'predicted',
+                        fitted_observations=len(rows)))
+                options['iteration_callback'] = publish
             fit=estimate(streams,observers,angular_sigma_rad=.0015,
-                         spin_sigma_rad_s=100.,initial_estimate=initial)
+                         spin_sigma_rad_s=100.,initial_estimate=initial, **options)
             if fit.status not in ('ok','weak_spin') or fit.angular_rms_rad>self.max_rms:
                 raise ValueError(f'Untrusted camera flight fit: {fit.status}, rms={fit.angular_rms_rad:.6g}')
             return fit
         try:
-            return attempt(previous)
-        except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
-            if previous is None:raise
-            fit=attempt(None)
-            fit.evaluations['warm_start_retry_reason']=str(exc)
-            return fit
+            try:
+                return attempt(previous, checkpoint)
+            except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
+                if previous is None:raise
+                fit=attempt(None)
+                fit.evaluations['warm_start_retry_reason']=str(exc)
+                return fit
+        except EstimationInterrupted as exc:
+            # Owner identity prevents carrying checkpoints between pre/post
+            # flights, new accepted estimates or different rallies.
+            self._checkpoint=(previous, exc.checkpoint)
+            raise
 
     def _predict_hit(self, fit):
         times=np.linspace(fit.epoch,fit.epoch+self.horizon,181)
@@ -110,6 +152,9 @@ class TableHitDetector:
         return None
 
     def update(self, streams, observers):
+        # Finish the whole first bootstrap update, including an immediate
+        # same-snapshot refit, before allowing cooperative interruption.
+        self._refresh_allowed = self.prefit is not None
         if len(streams)!=len(observers) or len(observers)<2:
             raise ValueError('At least two calibrated streams required')
         for c,s in enumerate(streams):

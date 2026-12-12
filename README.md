@@ -24,7 +24,7 @@ Open http://localhost:8776. One application runs table-contact measurements, RGB
 
 ## Concurrent scheduling
 
-The physical-return demo uses independent image detection, flight estimation and return-planning worker lanes. Every delivered camera frame is retained; estimation continues while planning runs. Each plan owns a private estimate snapshot and takes the newest completed estimate when ready; only redundant requests coalesce. Same-segment estimation refits use warm starts. [Scheduling and measurement boundaries](docs/concurrent-scheduling.md). Adaptive interception timing is not included.
+The physical-return demo uses independent image detection, flight estimation and return-planning worker lanes. Every delivered camera frame is retained; estimation continues while planning runs. Each plan owns a private estimate snapshot and takes the newest completed estimate when ready; only redundant requests coalesce. Same-segment estimation refits use warm starts. The opt-in [anytime pipeline prototype](docs/reports/anytime-pipeline-20261212.md) also publishes validated intermediate estimates and feasible return-hit candidates. An experimental, default-off iteration-boundary refresh policy is available in the physical demo; see the [measured comparison](docs/reports/estimator-refresh-20261212.md). [Scheduling and measurement boundaries](docs/concurrent-scheduling.md). Adaptive interception timing is not included.
 
 ## Develop and test
 

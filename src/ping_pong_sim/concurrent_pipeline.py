@@ -1,16 +1,22 @@
 """Causal perception/solver lanes with virtual fixtures and actual threaded execution."""
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from collections import deque
 import heapq
 import math
 import random
 import time
+from queue import SimpleQueue, Empty
+from threading import Event
 
 
-def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None):
+def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None, refresh=None, anytime=False):
     from .virtual_time import _validate
     _validate(config)
+    if refresh is not None and plan is None:
+        raise ValueError('refresh requires separate estimation/planning lanes')
+    if anytime and (not realtime or plan is None):
+        raise ValueError('anytime requires actual threaded separate lanes')
     detect = detect or (lambda c: (c.get('payload'), 0.))
     solve = solve or (lambda obs: (list(obs), 0.))
     captures = sorted((dict(c) for c in captures), key=lambda c: (float(c['capture_s']), str(c['id'])))
@@ -36,31 +42,50 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
     busy = {'detection':False, 'solver':False, 'estimation':False}
     estimates, pending_plan = [], None
     blocked_version = -1
+    estimate_revision = 0
     dirty = False
     version = 0
     metrics = dict(captures=len(captures), delivered=0, stale_dropped=0, queue_dropped=0,
         detections_completed=0, solves_completed=0, updates_eligible=0, updates_activated=0,
         updates_expired=0, worker_busy_s=0., detection_busy_s=0., solver_busy_s=0., solver_requests_coalesced=0)
-    metrics.update(estimation_busy_s=0., estimates_completed=0, planner_requests_coalesced=0)
+    metrics.update(estimation_busy_s=0., estimates_completed=0, planner_requests_coalesced=0,
+                   estimation_interruptions=0, interrupted_nfev=0, interrupted_rollouts=0)
     execution = dict(backend='threaded' if realtime else 'virtual',
         timing='monotonic elapsed time including concurrent callback contention and dispatch; rendering excluded' if realtime else
                'modeled concurrent lanes using callback-reported costs; not measured concurrent throughput',
         lanes=['perception','estimation','return_planning'] if plan is not None else ['perception','estimation_planning'])
+    execution['anytime'] = anytime
+    metrics.update(provisional_estimates=0, provisional_solutions=0, superseded_solutions=0)
+    execution['estimator_refresh'] = dict(enabled=refresh is not None,
+        min_iterations=None if refresh is None else refresh.min_iterations,
+        max_consecutive_interruptions=None if refresh is None else refresh.max_interruptions)
     pool = ThreadPoolExecutor(max_workers=3 if plan is not None else 2, thread_name_prefix='ping-pong') if realtime else None
     futures = {}
     epoch = time.perf_counter()
+    publications = SimpleQueue()
+    wake = Event()
+    publication_serial = 0
 
-    def invoke(fn, value):
+    def invoke(fn, value, stage, job):
         start = time.perf_counter()-epoch
-        result = fn(value)
-        return result, start, time.perf_counter()-epoch
+        def emit(candidate):
+            # Copy before crossing the worker/scheduler ownership boundary.
+            publications.put((stage, job, deepcopy(candidate), time.perf_counter()-epoch))
+            wake.set()
+        try:
+            result = fn(value, emit) if anytime and stage != 'detection' else fn(value)
+            return result, start, time.perf_counter()-epoch
+        finally:
+            wake.set()
 
     def schedule(stage, job, value, fn, now):
         busy[stage] = True
         # Private ownership: callbacks may mutate their copy, never published history.
         value = deepcopy(value)
         if realtime:
-            futures[pool.submit(invoke, fn, value)] = (stage, job)
+            future = pool.submit(invoke, fn, value, stage, job)
+            futures[future] = (stage, job)
+            future.add_done_callback(lambda completed: wake.set())
         else:
             complete(stage, job, fn(value), now, now)
 
@@ -112,19 +137,25 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             observation_version=version,consumed_capture_ids=[o['id'] for o in snapshot],
             latest_capture_s=max(o['capture_s'] for o in snapshot),status='solving')
         jobs.append(job)
+        if refresh is not None:
+            refresh.start()
         schedule(estimate_stage,job,snapshot,solve,now)
 
     def dispatch_plan(now):
-        nonlocal pending_plan
+        nonlocal pending_plan, publication_serial
         if busy['solver'] or pending_plan is None:
             return
         source, value = pending_plan
         pending_plan = None
         job = {k:deepcopy(source[k]) for k in ('camera','capture_s','observation_version',
                'consumed_capture_ids','latest_capture_s')}
-        job.update(id='plan:'+str(source['observation_version']), status='planning',
-                   estimate_id=source['id'], estimate_available_s=source['estimation_available_s'])
+        publication_serial += 1
+        job.update(id=('plan:'+str(source['observation_version'])+':'+str(publication_serial)) if anytime else 'plan:'+str(source['observation_version']), status='planning',
+                   estimate_id=source['id'], estimate_available_s=source['estimation_available_s'],
+                   estimate_revision=source.get('estimate_revision'))
         jobs.append(job)
+        if anytime and isinstance(value, dict):
+            value['plan_epoch'] = blocked_version
         schedule('solver',job,value,plan,now)
 
     def publish(job, result, now):
@@ -134,15 +165,53 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             capture_s=job['capture_s'],latest_capture_s=job['latest_capture_s'],
             observation_version=job['observation_version'],consumed_capture_ids=job['consumed_capture_ids'],
             result=deepcopy(result),expired=expired,activated=not expired)
+        update['estimate_id'] = job.get('estimate_id')
+        update['provisional'] = job.get('provisional', False)
         updates.append(update)
         metrics['updates_expired' if expired else 'updates_activated'] += 1
         metrics['updates_eligible'] += int(not expired)
         trace.append(dict(stage='command',lane='command',start_s=now,end_s=effective,
             id=job['id'],camera=job['camera'],capture_s=job['capture_s'],activated=not expired,expired=expired))
 
+    def accept_estimate(job, result, now):
+        nonlocal blocked_version, pending_plan, estimate_revision
+        estimate_revision += 1
+        job['estimate_revision'] = estimate_revision
+        estimates.append(dict(id=job['id'], available_s=now,
+            provisional=job.get('provisional', False),
+            observation_version=job['observation_version'], result=deepcopy(result)))
+        if isinstance(result, dict) and result.get('blocks_previous_plan'):
+            blocked_version = job['observation_version']
+            publish(job, result, now)
+            pending_plan = None
+        elif job['observation_version'] > blocked_version:
+            if pending_plan is not None:
+                metrics['planner_requests_coalesced'] += 1
+            pending_plan = (job, deepcopy(result))
+        dispatch_plan(now)
+
     try:
-        while events or futures:
+        while events or futures or not publications.empty():
             if realtime:
+                wake.clear()
+                while True:
+                    try:
+                        stage, source, candidate, available = publications.get_nowait()
+                    except Empty:
+                        break
+                    publication_serial += 1
+                    job = {k:deepcopy(source[k]) for k in ('camera','capture_s',
+                        'observation_version','consumed_capture_ids','latest_capture_s')}
+                    job.update(id=source['id']+':update:'+str(publication_serial),
+                        provisional=True, parent_job_id=source['id'])
+                    if stage == 'estimation':
+                        job['estimation_available_s'] = available
+                    else:
+                        job['estimate_id'] = source['estimate_id']
+                        job['estimate_revision'] = source.get('estimate_revision')
+                        available += config.solver_extra_ms/1000
+                    jobs.append(job)
+                    push(available, 0, 'estimate_update' if stage == 'estimation' else 'plan_update', (job,candidate))
                 # Discover completed callbacks before advancing availability. No future inputs.
                 for future in list(futures):
                     if future.done():
@@ -153,7 +222,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 if not events or events[0][0] > now:
                     timeout = max(0.,events[0][0]-now) if events else None
                     if futures:
-                        wait(tuple(futures),timeout=timeout,return_when=FIRST_COMPLETED)
+                        wake.wait(timeout=timeout)
                     elif timeout is not None:
                         time.sleep(timeout)
                     continue
@@ -174,26 +243,41 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 if dirty:
                     metrics['solver_requests_coalesced'] += 1
                 dirty = True
+                if refresh is not None and busy['estimation']:
+                    refresh.request()
                 dispatch_solver(now)
                 dispatch_detection(now)
+            elif kind == 'estimate_update':
+                job, result = data
+                job['status'] = 'provisional_estimate'
+                metrics['provisional_estimates'] += 1
+                accept_estimate(job, result, now)
+            elif kind == 'plan_update':
+                job, result = data
+                job['status'] = 'provisional_solution'
+                if job['observation_version'] > blocked_version and job.get('estimate_revision') == estimate_revision:
+                    metrics['provisional_solutions'] += 1
+                    publish(job, result, now)
+                else:
+                    job['status'] = 'invalidated_by_estimate'
+                    metrics['superseded_solutions'] += 1
             elif kind == 'estimation':
                 job, result = data
                 busy['estimation'] = False
                 job['status'] = 'estimated'
                 job['estimation_available_s'] = now
+                if refresh is not None:
+                    detail = refresh.finish(result)
+                    job['refresh'] = detail
+                    if detail['interrupted']:
+                        job['status'] = 'interrupted_for_refresh'
+                        metrics['estimation_interruptions'] += 1
+                        costs = detail['interrupted_evaluations']
+                        metrics['interrupted_nfev'] += costs['solver_nfev']
+                        metrics['interrupted_rollouts'] += costs['sensitivity_rollouts']
                 if result is not None:
                     metrics['estimates_completed'] += 1
-                    estimates.append(dict(id=job['id'],available_s=now,
-                        observation_version=job['observation_version'],result=deepcopy(result)))
-                    if isinstance(result, dict) and result.get('blocks_previous_plan'):
-                        blocked_version = job['observation_version']
-                        publish(job, result, now)
-                        pending_plan = None
-                    else:
-                        if pending_plan is not None:
-                            metrics['planner_requests_coalesced'] += 1
-                        pending_plan = (job, deepcopy(result))
-                    dispatch_plan(now)
+                    accept_estimate(job, result, now)
                 dispatch_solver(now)
             elif kind == 'solver':
                 job,result = data
@@ -201,10 +285,12 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 job['status'] = 'solved'
                 if result is not None:
                     metrics['solves_completed'] += 1
-                    if plan is None or job['observation_version'] > blocked_version:
+                    if (plan is None or job['observation_version'] > blocked_version) and (
+                            not anytime or job.get('estimate_revision') == estimate_revision):
                         publish(job, result, now)
                     else:
                         job['status'] = 'invalidated_by_estimate'
+                        metrics['superseded_solutions'] += int(anytime)
                 if plan is not None:
                     dispatch_plan(now)
                 else:

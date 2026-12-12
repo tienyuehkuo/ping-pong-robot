@@ -23,6 +23,8 @@ class TimingConfig:
     hit_time_s: float = .45
     queue_policy: str = "fifo"
     scheduler: str = "concurrent"
+    estimator_refresh: bool = False
+    anytime: bool = False
 
     def __post_init__(self):
         if self.queue_policy == "latest":
@@ -30,7 +32,29 @@ class TimingConfig:
         _validate(self)
 
 
+def timing_query_values(query):
+    """Parse shared demo query fields without treating booleans as floats."""
+    values = {}
+    for key in TimingConfig.__dataclass_fields__:
+        if key not in query:
+            continue
+        value = query[key][0]
+        if key in ("estimator_refresh", "anytime"):
+            if value not in ("true", "false", "1", "0"):
+                raise ValueError(f"{key} must be true or false")
+            values[key] = value in ("true", "1")
+        else:
+            values[key] = value if key in ("queue_policy", "scheduler") else float(value)
+    return values
+
+
 def _validate(config: TimingConfig) -> None:
+    if type(config.anytime) is not bool:
+        raise ValueError("anytime must be boolean")
+    if config.anytime and (config.estimator_refresh or config.scheduler != "concurrent"):
+        raise ValueError("anytime requires concurrent mode without restart-only refresh")
+    if type(config.estimator_refresh) is not bool:
+        raise ValueError("estimator_refresh must be boolean")
     for name in ("delivery_ms", "jitter_ms", "command_ms", "reaction_ms",
                  "detection_extra_ms", "solver_extra_ms"):
         value = getattr(config, name)
@@ -204,7 +228,7 @@ def _run_serial_pipeline(
             "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"]))) }
 
 
-def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False, plan=None):
+def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False, plan=None, refresh=None):
     """Concurrent lanes by default; realtime uses actual overlapping worker threads.
 
     With plan supplied, solve is an estimator over completed observation history;
@@ -216,6 +240,8 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
     Deterministic virtual callbacks are for modeled-cost tests, not a contention benchmark.
     """
     if config.scheduler == "serial":
+        if refresh is not None:
+            raise ValueError("cooperative refresh requires the concurrent scheduler")
         if plan is not None:
             estimate = solve or (lambda obs: (list(obs), 0.))
             def combined(observations):
@@ -238,4 +264,4 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
             solve = combined
         return _run_serial_pipeline(captures, config, detect, solve, seed)
     from .concurrent_pipeline import run_concurrent
-    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan)
+    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime)
