@@ -32,7 +32,7 @@ class AuditedDetector(TableHitDetector):
         return fit
 
 
-def replay(fixture, enabled, *, iteration_delay_ms=0., detection_delay_ms=0.):
+def replay(fixture, enabled, *, iteration_delay_ms=0., detection_delay_ms=0., anytime=False):
     policy = EstimationRefresh() if enabled else None
     def check(iteration):
         if iteration_delay_ms:
@@ -43,10 +43,14 @@ def replay(fixture, enabled, *, iteration_delay_ms=0., detection_delay_ms=0.):
     captures = [dict(id=d['id'], camera=d['camera'], capture_s=d['capture_s'],
                      payload=d['row']) for d in fixture['detections']]
     errors = []
-    def estimate(snapshot):
+    def estimate(snapshot, emit=None):
         start = perf_counter()
         streams = [np.asarray([o['observation'] for o in snapshot if int(o['camera'])==c],
                               dtype=float).reshape(-1,3) for c in range(2)]
+        if emit is not None:
+            detector.iteration_callback = lambda fit, audit: emit(dict(
+                status=fit.status, retained=len(detector._rows), provisional=True,
+                point=fit.predict([1.45])[0].tolist(), rms_rad=fit.angular_rms_rad))
         try:
             fit, audit = detector.update(streams, observers)
         except EstimationInterrupted as exc:
@@ -59,8 +63,8 @@ def replay(fixture, enabled, *, iteration_delay_ms=0., detection_delay_ms=0.):
             return dict(status='waiting',blocks_previous_plan=True),perf_counter()-start
         return dict(status=fit.status,retained=len(detector._rows),
             point=fit.predict([1.45])[0].tolist(),rms_rad=fit.angular_rms_rad),perf_counter()-start
-    out = run_pipeline(captures,TimingConfig(),lambda c:(c['payload'],detection_delay_ms/1000),
-        estimate,plan=lambda value:(value,0.),realtime=True,refresh=policy)
+    out = run_pipeline(captures,TimingConfig(anytime=anytime),lambda c:(c['payload'],detection_delay_ms/1000),
+        estimate,plan=lambda value, emit=None:(value,0.),realtime=True,refresh=policy)
     jobs = {j['id']:j for j in out['jobs']}
     accepted = []
     for e in out['estimates']:

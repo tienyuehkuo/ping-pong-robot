@@ -178,3 +178,7 @@ python -m ping_pong_sim.experiments.estimator_refresh_audit --input tests/fixtur
 ```
 
 Use `--iteration-delay-ms 10` only for an explicitly artificial per-iteration stress test applied equally to both policies. Native full-demo audit: `python -m ping_pong_sim.experiments.planning_lane_audit --estimator-policy refresh --output results/estimator-refresh/native.json` (or `--estimator-policy finish`). Native rendering must be configured. See [comparison report](../reports/estimator-refresh-20261212.md).
+
+## Experimental anytime pipeline
+
+In the physical-return demo, select **Anytime pipeline → Experimental best-so-far updates** with restart-only refresh disabled. This enables provisional, quality-checked flight estimates and predictor-feasible return-hit candidates while each worker continues its current solve. Same-segment hit solutions are revalidated as warm starts on the next fit; superseded outputs are rejected. Snapshots remain immutable and every delivered observation is retained. This is a bounded first prototype, not instantaneous mid-solve input replacement or proven improved deadline performance. The [architecture and measured report](../reports/anytime-pipeline-20261212.md) explains the current validation overhead and reproduction commands.

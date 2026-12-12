@@ -58,7 +58,8 @@ class Lab:
             args = (config['seed'], config['case'], config['mode'])
             if experiment == 'camera': batch, assets = rgb_demo.make_batch(*args)
             else:
-                batch, assets = timing_demo.make_batch(*args, TimingConfig(**config['timing']),
+                batch, assets = timing_demo.make_batch(*args, TimingConfig(**(config['timing'] if experiment == 'return' else
+                    dict(config['timing'], anytime=False))),
                     physical=experiment == 'return', target=ReturnTarget(**config['target']))
         elif experiment == 'comparison':
             from .interception_demo import make_pair
@@ -74,6 +75,8 @@ class Lab:
         if experiment == 'comparison':
             deviations = ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
                           'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.']
+        if experiment != 'return' and config['timing'].get('anytime'):
+            deviations.append('Anytime mode is retained but applies only to the concurrent physical-return experiment.')
         if experiment != 'return' and config['timing'].get('estimator_refresh'):
             deviations.append('Experimental estimator refresh retained in config but applies only to the concurrent physical-return experiment.')
         if experiment in ('camera', 'table'):

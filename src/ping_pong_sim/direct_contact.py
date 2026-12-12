@@ -77,7 +77,8 @@ class _Budget(Exception):pass
 
 def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLaw(.8,.3),
                           ball=BallProperties(), *, config=DirectContactConfig(),
-                          seed=7, duration=None, initial_surfaces=(), aerodynamics=Aerodynamics()):
+                          seed=7, duration=None, initial_surfaces=(), aerodynamics=Aerodynamics(),
+                          on_feasible_candidate=None, warm_start=None):
     """Optimize racket normal/point velocity against the ORIGINAL final-state goals.
 
     Public inputs/results are world-frame. The entire search, contact predictor,
@@ -98,6 +99,12 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
     guesses = tuple(initial_surfaces)
     if any(not isinstance(s, SurfaceContact) for s in guesses):
         raise ValueError('initial_surfaces must contain SurfaceContact')
+    if on_feasible_candidate is not None and not callable(on_feasible_candidate):
+        raise ValueError('on_feasible_candidate must be callable or None')
+    if warm_start is not None and not isinstance(warm_start, (DirectContactCandidate, SurfaceContact)):
+        raise ValueError('warm_start must be a DirectContactCandidate, SurfaceContact, or None')
+    if warm_start is not None:
+        guesses = ((warm_start.surface if isinstance(warm_start, DirectContactCandidate) else warm_start),) + guesses
     origin = incoming.position
     displacement = target.position.value-origin if target.position else np.zeros(3)
     frame = FlightFrame.from_displacement(displacement)
@@ -111,9 +118,19 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
     # direction. The isotropic default needs no adapter; gravity is yaw invariant.
     local_aero = (aerodynamics if aerodynamics is None or type(aerodynamics) is Aerodynamics
                   or frame.yaw == 0. else _RotatedAerodynamics(aerodynamics, frame))
+    def publish_local(candidate, metadata):
+        def world_state(state):
+            return BallState(origin+frame.from_canonical(state.position),
+                             frame.from_canonical(state.velocity),
+                             frame.from_canonical(state.spin), state.time)
+        callback_candidate = replace(candidate,
+            surface=_rotate_surface(candidate.surface, frame.from_canonical),
+            launch=world_state(candidate.launch), arrival=world_state(candidate.arrival))
+        on_feasible_candidate(callback_candidate, metadata)
     result = _search_local_contact(local_incoming, local_target, law, ball,
         config=config, seed=seed, duration=duration, initial_surfaces=local_guesses,
-        aerodynamics=local_aero, _started=started)
+        aerodynamics=local_aero, _started=started,
+        on_feasible_candidate=publish_local if on_feasible_candidate is not None else None)
     candidate = result.candidate
     if candidate is not None:
         def world_state(state):
@@ -133,7 +150,7 @@ def _rotate_surface(surface, rotate):
 
 
 def _search_local_contact(incoming, target, law, ball, *, config, seed, duration,
-                          initial_surfaces, aerodynamics, _started):
+                          initial_surfaces, aerodynamics, _started, on_feasible_candidate=None):
     """Entire contact/flight/objective chain in the fixed launch-yaw frame."""
     started = _started
     if not isinstance(incoming,BallState) or not isinstance(target,ShotTarget):raise ValueError('Expected BallState and ShotTarget')
@@ -187,6 +204,32 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
         # Distinct nearby starts still compete; keep the lowest coarse costs.
         hall.append(c);hall.sort(key=lambda c:c.cost)
         del hall[reserve:]
+    published_cost = float('inf')
+    published_best = None
+    checked = set()
+    def publish_best(stage):
+        nonlocal published_cost, published_best, count
+        if on_feasible_candidate is None:
+            return
+        # Re-run against this invocation's fit; stale launch/arrival values are never reused.
+        for coarse in hall:
+            key = (*coarse.surface.normal, *coarse.surface.point_velocity, coarse.duration)
+            if key in checked or count >= search_limit or time.monotonic()-started >= config.wall_time_s:
+                continue
+            checked.add(key)
+            count += 1  # Fine replay for publication is real search work.
+            try:
+                fine,valid,_=roll(coarse.surface,coarse.duration,config.verify_dt)
+                difference=max(abs(fine.normalized_errors[k]-coarse.normalized_errors[k]) for k in fine.normalized_errors)
+                if not valid or difference>config.replay_error_limit or fine.cost>=published_cost:
+                    continue
+                fine=replace(fine,replay_error=difference)
+                published_cost=fine.cost
+                published_best=fine
+            except (UnsupportedRegime,ValueError,FloatingPointError,OverflowError):
+                continue
+            on_feasible_candidate(fine, dict(provisional=True,status='feasible_candidate',
+                quality_source='predictor_fine_replay_current_input_fit',stage=stage))
     def objective(x):
         nonlocal count,unsupported
         if count>=search_limit:raise _Budget('evaluation_budget')
@@ -208,16 +251,19 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
         local_limit=count+max(1,(search_limit-count)//(len(seeds)-index))
         try:
             objective(x)
+            publish_best('optimizer_start')
             result=minimize(objective,x,method='SLSQP',bounds=bounds,
                 constraints=[{'type':'ineq','fun':lambda z:1.-np.dot(z[2:5],z[2:5])}],
+                callback=(None if on_feasible_candidate is None else lambda x: publish_best('optimizer_iteration')),
                 options={'maxiter':config.max_iterations,'ftol':1e-10})
             reports.append(str(result.message));completed+=1
+            publish_best('optimizer_boundary')
         except _Budget as exc:
             reason=str(exc);reports.append(reason)
             if reason=='start_budget':continue
             termination=reason;break
     if count>=search_limit:termination='evaluation_budget'
-    best=None;rejected=0
+    best=published_best;rejected=0
     for coarse in hall:
         count+=1
         try:
