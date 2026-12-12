@@ -53,17 +53,23 @@ def test_native_timing_demo_and_expired_plan(monkeypatch):
     assert batch['summary']['ignored_contact_error_m'] > batch['summary']['compensated_contact_error_m']
     deliveries = {d['id']: d for d in batch['deliveries']}
     detections = {j['id']: j for j in batch['jobs'] if 'detection_end_s' in j}
+    assert batch['scheduler_execution']['backend']=='threaded'
+    assert batch['timing']['queue_policy']=='fifo'
+    assert batch['summary']['scheduler']['queue_dropped']==0
+    assert batch['summary']['scheduler']['stale_dropped']==0
+    assert sorted(j['id'] for j in batch['jobs'] if 'detection_end_s' in j)==sorted(d['id'] for d in batch['deliveries'])
     for j in detections.values():
         assert j['detection_start_s'] >= deliveries[j['id']]['arrival_s']
-        if 'solver_start_s' in j:
+    for j in batch['jobs']:
+        if j.get('processing_stages'):
             stages=j['processing_stages']
             assert [s['stage'] for s in stages]==['incoming_estimation']
             assert stages[0]['start_offset_s']==0
-            assert stages[0]['end_offset_s']==pytest.approx(j['solver_end_s']-j['solver_start_s'])
+            assert stages[0]['end_offset_s']<=j['solver_end_s']-j['solver_start_s']+1e-6
             assert all(detections[cid]['detection_end_s'] <= j['solver_start_s']+1e-10 for cid in j['consumed_capture_ids'])
     for event in batch['events']:
         assert all(d is None or d['arrival_s'] <= event['time_s']+1e-10 for d in event['delivered'])
-        assert event['queued'] <= 2
+        assert 0 <= event['queued'] <= len(batch['deliveries'])
         if event['active_update'] is not None:
             assert any(u['id'] == event['active_update'] and u['effective_s'] <= event['time_s']+1e-10 for u in batch['updates'])
     assert assets[(2, 0, False)] != assets[(2, 60, False)]

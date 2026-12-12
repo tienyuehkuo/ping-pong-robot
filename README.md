@@ -22,6 +22,10 @@ Open http://localhost:8776. One application runs table-contact measurements, RGB
 - World truth is evaluation instrumentation, never controller input. Production physics are not changed to match controller predictions.
 - Docker recipes are provided; actual container execution was not verified on the development host.
 
+## Concurrent scheduling
+
+Incoming image detection runs alongside flight estimation/return planning on separate actual worker lanes. Every delivered camera frame is retained for processing; newer frames never replace flight history. Solver inputs are private completed-observation snapshots; only solver requests coalesce into the next solve. [Scheduling and measurement boundaries](docs/concurrent-scheduling.md). Warm-starting and adaptive interception timing are not included.
+
 ## Develop and test
 
 ```sh

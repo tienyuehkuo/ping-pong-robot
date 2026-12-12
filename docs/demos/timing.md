@@ -1,5 +1,7 @@
 # Virtual-real-time RGB timing demo
 
+**Scheduling update (2026-12-10):** production uses actual concurrent perception and estimation/planning lanes with private snapshots and coalesced solve requests. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+
 **Point-only diagnostic baseline. For camera-driven physical racket contact and
 outgoing observations, use [the closed-loop demo](closed-loop.md), port8776.**
 
@@ -25,8 +27,8 @@ on the development host because Docker is unavailable there.
 
 Two real native MuJoCo table-camera RGB streams feed the existing orange-ball
 component detector and calibrated two-view estimator. A **discrete-event virtual
-clock** models 30 Hz capture schedules, delivery/jitter, a serialized computation
-worker, queued images, command delay and a fixed reaction delay. Simulation
+clock** models 30 Hz capture schedules, delivery/jitter, separate perception and estimation/planning
+workers, queued images, command delay and a fixed reaction delay. Simulation
 stepping/rendering may run slower than real time, without slowing the modeled
 ball or making computation artificially free.
 
@@ -62,10 +64,11 @@ detection completes; a solve snapshots only completed detections. Its result is
 unavailable until solve completion. Command effect adds command + fixed reaction
 delay. Activation after the deadline is expired and cannot rescue the hit.
 
-One serialized worker models contention: solving blocks image processing, but
-camera arrivals continue. Latest mode stores only the newest pending image per
-camera; FIFO preserves arrivals for a backlog comparison. Frames cannot silently
-be reused with new timestamps. Queues are bounded by the finite capture batch.
+A perception lane processes images while the estimation/planning lane is busy.
+New observations coalesce into the next solver snapshot; running inputs never change.
+Every unique delivered frame is processed in arrival FIFO order; legacy `latest`
+settings normalize to FIFO. Frames cannot silently be replaced or reused with new
+timestamps. Queues are bounded by the finite capture batch.
 No hard-real-time guarantee follows from the measured times, especially on a
 shared host. Different runs can have different computation durations and plans.
 
@@ -79,20 +82,36 @@ modeled zero for both policies. No simulator rollout is used for planning.
 
 Excluded from latency: native physics stepping, synthetic image rendering,
 image degradation, PNG encoding, web transfer, UI playback, diagnostic rendering
-and scoring. Measured wall time includes host interruptions; process CPU time
+and scoring. Measured wall time includes host interruptions; calling-thread CPU time
 is exported for diagnosis, but is NOT substituted for wall time. Synthetic image
 exposure/rolling shutter are not modeled. Camera delivery can represent an
 aggregate acquisition/transport delay; this is not measured hardware latency.
 
+## Flight-estimator initialization
+
+The physical-return pipeline initializes from the earliest identifiable observation
+prefix, then updates the fit as safe observations arrive. There is no maximum
+bootstrap capture-time span: sparse/asynchronous cameras must not deadlock merely
+because collecting four observations per camera takes more than 130 ms.
+
+The existing minimum of four valid observations per camera, 35 ms minimum temporal
+span, fit-quality checks, and possible-impact overlap guard remain. Pre/post-bounce
+segmentation and quarantine are unchanged; this is not a bounce-model upgrade.
+The exported table-hit evidence includes `bootstrap.reason`, per-camera counts,
+and capture span. Reasons distinguish insufficient observations, insufficient
+temporal span, rejected fits, impact overlap, and completed initialization. Fit
+rejection errors are exported rather than silently discarded. An initialized fit
+is not by itself proof that a physical hit is possible or that its command is timely.
+
 ## Controls and exports
 
 Adjust delivery, jitter, extra image/solver cost, command and fixed reaction
-latency, 320–450 ms contact deadline, latest/FIFO queues, eight flight families,
+latency, 320–450 ms contact deadline, history-preserving FIFO queues, eight flight families,
 direction, seed and image stresses. Re-generate after changing latency controls.
 Pause, scrub, replay and change playback speed without changing the experiment.
 Camera panels show the most recent **delivered** image, not privileged current
 RGB. Export includes captures, actual arrivals, measured stage durations, starts,
-completions, consumed capture IDs, drops, expired commands, activated plans and
+completions, consumed capture IDs, backlog, expired commands, activated plans and
 post-deadline work. Trace results after the deadline cannot affect earlier frames.
 
 No-ball images have no contact accuracy score; orange clutter remains a known
