@@ -104,10 +104,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             estimate_end = perf_counter()-wall
             stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=estimate_end))
             if physical:
-                from ..timing_return import plan_return
-                result['return_plan'] = (plan_return(fit, config.hit_time_s, target)
-                                         if curve_end >= 1+config.hit_time_s else None)
-                stages.append(dict(stage='return_hit',start_offset_s=estimate_end,end_offset_s=perf_counter()-wall))
+                result['_fit'] = fit
+                result['return_plan'] = None
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             solve_errors.append(str(exc))
             # A failed solve still consumes its measured runtime, but cannot command.
@@ -116,16 +114,39 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         duration = perf_counter()-wall
         if not stages:
             stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration))
-        elif stages[-1]['stage']=='incoming_estimation' and physical and result['status']=='fit_failed':
-            stages.append(dict(stage='return_hit',start_offset_s=stages[-1]['end_offset_s'],end_offset_s=duration))
+        if physical and result['status']=='fit_failed':
+            result.update(blocks_previous_plan=True, return_plan=None)
         stages[-1]['end_offset_s'] = duration
         result.update(measured_wall_s=duration, measured_cpu_s=thread_time()-cpu, processing_stages=stages)
         return result, duration
 
-    pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True)
+    def plan(result):
+        from ..timing_return import plan_return
+        fit = result.pop('_fit', None)
+        wall, cpu = perf_counter(), thread_time()
+        try:
+            result['return_plan'] = (plan_return(fit, config.hit_time_s, target)
+                if fit is not None and not result.get('blocks_previous_plan') else None)
+        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+            solve_errors.append(str(exc))
+            result.update(status='plan_failed', return_plan=None, error=str(exc))
+        duration = perf_counter()-wall
+        result.update(measured_wall_s=duration, measured_cpu_s=thread_time()-cpu,
+            processing_stages=[dict(stage='return_hit',start_offset_s=0.,end_offset_s=duration)])
+        return result, duration
+
+    pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True,
+                            plan=plan if physical else None)
+    # Fit objects are private controller state, never JSON export payloads.
+    for item in pipeline.get('estimates', []):
+        item['result'].pop('_fit', None)
+    for update in pipeline['updates']:
+        update['result'].pop('_fit', None)
     for job in pipeline['jobs']:
-        if job.get('solver_result') is not None:
-            job['processing_stages'] = job['solver_result'].get('processing_stages', [])
+        value = job.get('estimation_result', job.get('solver_result'))
+        if value is not None:
+            value.pop('_fit', None)
+            job['processing_stages'] = value.get('processing_stages', [])
     for update in pipeline['updates']:
         failed = not update['result']['curve_times_s']
         update['usable'] = update['activated'] and not failed
@@ -144,7 +165,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             arrived = [d for d in deliveries if d['camera'] == camera and d['arrival_s'] <= t+1e-12]
             delivered.append(max(arrived, key=lambda d: d['capture_s']) if arrived else None)
         running = [stage+' '+str(j['id']) for j in pipeline['jobs']
-                   for stage in ('detection','solver')
+                   for stage in ('detection','estimation','solver')
                    if j.get(stage+'_start_s',float('inf')) <= t < j.get(stage+'_end_s',0.)]
         worker = ' + '.join(running) or 'idle'
         # Replay queue depth includes only jobs actually pending at this instant.

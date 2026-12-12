@@ -1,6 +1,6 @@
 # Camera → physical racket → observed return
 
-**Scheduling update (2026-12-10):** production uses actual concurrent perception and estimation/planning lanes with private snapshots and coalesced solve requests. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+**Scheduling update (2026-12-12):** the physical-return demo uses independent perception, flight-estimation and return-planning lanes. Planning consumes a private estimate snapshot; estimation continues while planning is busy. The timing-only diagnostic still uses perception and a combined estimation/curve lane. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
 
 This corrects the scope gap in the point-only timing demo: a finite moving racket
 now collides with the ball in continuously stepped MuJoCo. It is not a point

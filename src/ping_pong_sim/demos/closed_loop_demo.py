@@ -25,13 +25,13 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     # Table-hit decisions are camera-only solver outputs. Replay exposes them
     # at solver completion, never at image capture or command effect time.
     table_hits=[dict(update_id=u['id'],available_s=u['available_s'],
-                     evidence=u['result']['table_hit']) for u in pipeline['updates']
+                     evidence=u['result']['table_hit']) for u in (pipeline.get('estimates') or pipeline['updates'])
                 if u['result'].get('table_hit') is not None]
     for event in events:
         available=[a for a in table_hits if a['available_s']<=event['time_s']]
         event['table_hit_detection']=available[-1] if available else None
     executions={}; observations={}
-    worker_free=max((j.get('solver_end_s',j.get('detection_end_s',0.)) for j in pipeline['jobs']),default=0.)
+    worker_free=max((max(j.get(s+'_end_s',0.) for s in ('detection','estimation','solver')) for j in pipeline['jobs']),default=0.)
     for side,policy in ((2,'aware'),(3,'ignored')):
         record=execute_return(seed,case,pipeline['updates'],config,policy=policy)
         for event in events:
@@ -51,7 +51,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     for event in events:
         t=event['time_s']; event['outgoing_delivered']={}; event['outgoing_observed']={}
         if t > config.hit_time_s:
-            running=[j for j in pipeline['jobs'] if any(j.get(s+'_start_s',float('inf'))<=t<j.get(s+'_end_s',0.) for s in ('detection','solver'))]
+            running=[j for j in pipeline['jobs'] if any(j.get(s+'_start_s',float('inf'))<=t<j.get(s+'_end_s',0.) for s in ('detection','estimation','solver'))]
             if running:event['worker']='draining incoming '+running[0]['id']
             observer=observations['aware']
             if any(d['detection_start_s']<=t<d['available_s'] for d in observer['detections']):event['worker']='outgoing RGB detection'
@@ -95,10 +95,11 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
                             outgoing_fit_available_s=observations[policy]['fit_available_s'])
     summary.update(scheduler=pipeline['metrics'],solve_errors=errors,offline_generation_wall_s=perf_counter()-started,
                    execution='Physical MuJoCo moving-racket contact, no ball-state substitution; outgoing RGB observation. Specified position/time target via accepted direct-contact solver; predictor and physical target errors are separate.')
-    jobs=[{k:v for k,v in j.items() if k not in ('payload','solver_result')} for j in pipeline['jobs']]
+    jobs=[{k:v for k,v in j.items() if k not in ('payload','solver_result','estimation_result')} for j in pipeline['jobs']]
     return dict(settings=dict(seed=seed,case=case,mode=mode),target=asdict(target),timing=asdict(config),duration_s=end,flight=flight_info(seed,case),
                 captures=captures,events=events,deliveries=pipeline['deliveries'],jobs=jobs,updates=pipeline['updates'],trace=pipeline['trace'],queue_history=pipeline.get('queue_history',[]),
                 detections=detections,summary=summary,observations=observations,executions=executions,
+                estimates=pipeline.get('estimates',[]),
                 scheduler_execution=pipeline.get('execution',dict(backend='serial_virtual')),
                 table_hit_detection=dict(history=table_hits,scope='Prediction-led camera-only incoming segmentation; current short capture sequence need not observe a table hit. This does not add legal-rally hit enforcement.'),
                 note='Incoming detector+fit+inverse planning wall time charged 1:1. Commit at max(310ms,deadline-40ms), then prescribed unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO on same virtual worker after incoming drains.'),assets
