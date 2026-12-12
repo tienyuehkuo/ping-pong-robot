@@ -38,6 +38,13 @@ def test_both_rails_publish_before_completion_and_copy_snapshots():
     assert update['effective_s'] >= update['available_s']+.015-1e-9
     assert provisional['result']['items'] == [1]
     assert batch['observations'][0]['id'] == 'a'
+    observation_handoff = next(h for h in batch['handoffs'] if h['source'] == 'image')
+    assert observation_handoff['available_s'] == batch['observations'][0]['available_s']
+    handoff = next(h for h in batch['handoffs'] if h['id'] == provisional['id'])
+    assert handoff['available_s'] == provisional['available_s']
+    assert handoff['destination'] == 'return_hit'
+    assert handoff['provisional']
+    assert handoff['available_s'] < fit_job['estimation_end_s']
 
 
 def test_persistent_rails_publish_callbacks_then_consume_new_snapshot_once():

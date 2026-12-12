@@ -97,6 +97,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
     for c,d in zip(captures, deliveries):
         push(d['arrival_s'], 1, 'delivery', (c,d))
     jobs, updates, trace, observations = [], [], [], []
+    handoffs = []
     queue_history = []
     fifo = deque()
     estimate_stage = 'estimation' if plan is not None else 'solver'
@@ -409,12 +410,18 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             observation_version=job['observation_version'], result=deepcopy(result)))
         if isinstance(result, dict) and result.get('blocks_previous_plan'):
             blocked_version = job['observation_version']
+            handoffs.append(dict(source='incoming_estimation', destination='return_hit',
+                available_s=now, id=job['id'], kind='safety_hold',
+                provisional=job.get('provisional', False)))
             publish(job, result, now)
             pending_plan = None
         elif job['observation_version'] > blocked_version:
             if pending_plan is not None:
                 metrics['planner_requests_coalesced'] += 1
             pending_plan = (job, deepcopy(result))
+            handoffs.append(dict(source='incoming_estimation', destination='return_hit',
+                available_s=now, id=job['id'], kind='estimate',
+                provisional=job.get('provisional', False)))
         dispatch_plan(now)
 
     if detector_pool is not None:
@@ -490,6 +497,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 metrics['detections_completed'] += 1
                 observations.append(dict(id=job['id'],camera=job['camera'],capture_s=job['capture_s'],available_s=now,observation=deepcopy(value)))
                 observations.sort(key=lambda o:(o['capture_s'],str(o['camera']),str(o['id'])))
+                handoffs.append(dict(source='image', destination='incoming_estimation' if plan is not None else 'return_hit',
+                    available_s=now, id=job['id'], kind='observation', provisional=False))
                 boundary_wake.set()
                 if dirty:
                     metrics['solver_requests_coalesced'] += 1
@@ -583,7 +592,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                                       depth=len(queued_items),solver_pending=dirty,planner_pending=pending_plan is not None))
         return dict(jobs=jobs,updates=updates,trace=sorted(trace,key=lambda t:(t['start_s'],t['end_s'])),
             deliveries=sorted(deliveries,key=lambda d:(d['arrival_s'],str(d['id']))),metrics=metrics,execution=execution,
-            observations=observations,estimates=estimates,queue_history=queue_history)
+            observations=observations,estimates=estimates,queue_history=queue_history,handoffs=handoffs)
     finally:
         for mailbox in persistent_mailboxes.values():
             mailbox.put(None)
