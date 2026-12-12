@@ -94,6 +94,18 @@ prefix, then updates the fit as safe observations arrive. There is no maximum
 bootstrap capture-time span: sparse/asynchronous cameras must not deadlock merely
 because collecting four observations per camera takes more than 130 ms.
 
+The physical-return tracker warm-starts each segment refit from that segment’s
+previous accepted position, velocity and spin. Bootstrap and the first post-bounce
+fit start fresh; no estimate is shared between rallies. A changed earliest epoch
+(e.g. a delayed old image), changed aerodynamic model or invalid prior fit uses a
+fresh linear seed. The warm start changes initialization only, not the residual,
+spin regularization or retained observations. A warm fit rejected by existing
+quality checks is retried once cold, with both attempts charged to measured solve
+time. Exports include `estimator.evaluations.initialization` and fallback/retry
+reasons. Evaluation counts describe the returned optimizer run, not an exception
+that prevented an earlier attempt from returning. Other direct `estimate` callers
+remain cold unless they pass `initial_estimate`.
+
 The existing minimum of four valid observations per camera, 35 ms minimum temporal
 span, fit-quality checks, and possible-impact overlap guard remain. Pre/post-bounce
 segmentation and quarantine are unchanged; this is not a bounce-model upgrade.
@@ -125,6 +137,20 @@ Native launch (project installed; OSMesa available):
 MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 OPENBLAS_NUM_THREADS=1 \
 python -m ping_pong_sim.demos.timing_demo --port 8775
 ```
+
+## Warm-start comparison
+
+Run identical observation-prefix replays (without rendering or world-state input):
+
+```sh
+python -m ping_pong_sim.experiments.warm_start_audit \
+  --input tests/fixtures/bootstrap-case22.json \
+  --output results/warm-start-case22.json --repeats 5
+```
+
+The audit alternates warm/cold order and reports optimizer work, measured fit wall
+time and prediction differences. Small or mixed timing changes are not a general
+throughput guarantee. See `docs/reports/warm-start-20261212.md`.
 
 ## Development verification (2026-12-08)
 

@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import numpy as np
 import pytest
+from dataclasses import replace
+from ping_pong_sim import table_hit_detection as detector_module
 from ping_pong_sim.table_hit_detection import TableHitDetector
 from ping_pong_sim.multiview_bearing import Observer
 from ping_pong_sim.forward_flight import BallState, TableGeometry, simulate_flight, predict_states
@@ -139,6 +141,58 @@ def test_confirmed_postfit_does_not_modify_frozen_prefit(sequence):
     assert d.prefit is frozen
     assert before==(frozen.position.tobytes(),frozen.velocity.tobytes(),frozen.spin.tobytes())
     json.dumps(a,allow_nan=False)
+
+
+def test_warm_start_is_segment_local_and_new_detector_starts_fresh(sequence, monkeypatch):
+    streams, _, obs, event = sequence
+    original = detector_module.estimate
+    calls = []
+    def recorded(*args, **kwargs):
+        fit = original(*args, **kwargs)
+        calls.append((kwargs['initial_estimate'], fit))
+        return fit
+    monkeypatch.setattr(detector_module, 'estimate', recorded)
+    detector = TableHitDetector()
+    detector.update(through(streams, obs, 1.10), obs)
+    assert calls[0][0] is None
+    previous = detector.prefit
+    detector.update(through(streams, obs, 1.14), obs)
+    assert calls[-1][0] is previous
+    detector.update(through(streams, obs, event.state.time + .02), obs)
+    frozen = detector.prefit
+    calls.clear()
+    fit, audit = detector.update(streams, obs)
+    assert audit['status'] == 'confirmed'
+    assert calls[0][0] is None  # Never seed post-bounce state from the prefit.
+    post = detector.postfit
+    detector.update(streams, obs)
+    assert calls[-1][0] is post
+    assert detector.prefit is frozen
+    calls.clear()
+    TableHitDetector().update(through(streams, obs, 1.10), obs)
+    assert calls[0][0] is None
+
+
+@pytest.mark.parametrize('failure', ['bad_status', 'exception'])
+def test_untrusted_warm_fit_retries_once_from_fresh_seed(sequence, monkeypatch, failure):
+    streams, _, obs, _ = sequence
+    detector = TableHitDetector()
+    detector.update(through(streams, obs, 1.10), obs)
+    previous = detector.prefit
+    original = detector_module.estimate
+    calls = []
+    def reject_warm(*args, **kwargs):
+        calls.append(kwargs['initial_estimate'])
+        if kwargs['initial_estimate'] is not None and failure == 'exception':
+            raise RuntimeError('Untrusted warm numerical failure')
+        fit = original(*args, **kwargs)
+        return replace(fit, status='not_converged') if kwargs['initial_estimate'] is not None else fit
+    monkeypatch.setattr(detector_module, 'estimate', reject_warm)
+    fit, audit = detector.update(through(streams, obs, 1.14), obs)
+    assert fit is not None, audit
+    assert len(calls) == 2 and calls[0] is previous and calls[1] is None
+    assert fit.evaluations['initialization'] == 'linear_seed'
+    assert 'Untrusted' in fit.evaluations['warm_start_retry_reason']
 
 
 def test_uninterrupted_flight_cannot_confirm_predicted_impact(sequence):
