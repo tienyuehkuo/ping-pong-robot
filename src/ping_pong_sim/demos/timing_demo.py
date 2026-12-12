@@ -97,6 +97,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             if not np.isfinite(points).all():
                 raise ValueError('nonfinite fitted curve')
             result = dict(status=fit.status, retained=[len(s) for s in streams],
+                          estimator=dict(angular_rms_rad=fit.angular_rms_rad,
+                                         evaluations=fit.evaluations),
                           curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
                           blocks_previous_plan=curve_end < 1+config.hit_time_s)
             estimate_end = perf_counter()-wall

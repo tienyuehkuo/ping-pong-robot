@@ -51,12 +51,21 @@ class TableHitDetector:
                 and max((self._world(r,observers) for r in rows),default=0)
                     -min((self._world(r,observers) for r in rows),default=0)>=.035)
 
-    def _fit(self, rows, observers):
-        fit=estimate(self._streams(rows,observers),observers,
-                     angular_sigma_rad=.0015,spin_sigma_rad_s=100.)
-        if fit.status not in ('ok','weak_spin') or fit.angular_rms_rad>self.max_rms:
-            raise ValueError(f'Untrusted camera flight fit: {fit.status}, rms={fit.angular_rms_rad:.6g}')
-        return fit
+    def _fit(self, rows, observers, previous=None):
+        streams=self._streams(rows,observers)
+        def attempt(initial):
+            fit=estimate(streams,observers,angular_sigma_rad=.0015,
+                         spin_sigma_rad_s=100.,initial_estimate=initial)
+            if fit.status not in ('ok','weak_spin') or fit.angular_rms_rad>self.max_rms:
+                raise ValueError(f'Untrusted camera flight fit: {fit.status}, rms={fit.angular_rms_rad:.6g}')
+            return fit
+        try:
+            return attempt(previous)
+        except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
+            if previous is None:raise
+            fit=attempt(None)
+            fit.evaluations['warm_start_retry_reason']=str(exc)
+            return fit
 
     def _predict_hit(self, fit):
         times=np.linspace(fit.epoch,fit.epoch+self.horizon,181)
@@ -141,7 +150,7 @@ class TableHitDetector:
                     if not self._agrees(self.prefit,safe,observers):
                         self._frozen=True; self._status='unconfirmed'
                     elif len(safe)>len(self._pre_rows):
-                        candidate=self._fit(safe,observers); predicted=self._predict_hit(candidate)
+                        candidate=self._fit(safe,observers,self.prefit); predicted=self._predict_hit(candidate)
                         # A revised earlier boundary must never admit contaminated
                         # observations: keep the old clean fit and quarantine.
                         if predicted and predicted[0]-self.window_width<=self._world(safe[-1],observers):
@@ -156,7 +165,7 @@ class TableHitDetector:
                     self._status='suspected' if self._confirmed is None else 'confirmed'
                     post=[r for r in rows if self._world(r,observers)>self._window[1]]
                     if self._enough(post,observers):
-                        candidate=self._fit(post,observers)
+                        candidate=self._fit(post,observers,self.postfit)
                         event=self._rebound_event(candidate)
                         if event is not None:
                             self.postfit=candidate; self._confirmed=event; self._status='confirmed'

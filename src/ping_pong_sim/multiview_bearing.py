@@ -90,7 +90,7 @@ def _seed(origins, rays, elapsed, sigma):
 def estimate(streams, observers, *, angular_sigma_rad=1e-3,
              aerodynamics=Aerodynamics(), spin_sigma_rad_s=None,
              max_nfev=100, integration_rtol=1e-7, integration_atol=1e-9,
-             prediction_dt=.001):
+             prediction_dt=.001, initial_estimate=None):
     """Estimate world-frame state at earliest corrected timestamp.
 
     streams[k] contains Nx3 (theta, phi, local capture timestamp) rows.
@@ -99,7 +99,11 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
     scalar or per-observer marginal sigma. Gaussian likelihood; no outlier or
     correlated-noise model. Optional spin prior is explicit, not sensor data.
     Scope: fixed poses, calibrated clocks, one associated ball, no intervening
-    impacts. Does not certify spin identifiability or interception reliability.
+    impacts. Optional initial_estimate is a previous accepted same-segment fit.
+    It seeds optimization only (not a prior or extra observation); incompatible
+    epochs/models or invalid states use the normal linear seed instead. Callers
+    must not pass estimates across impact/ball boundaries. Does not certify spin
+    identifiability or interception reliability.
     """
     if type(aerodynamics) is not Aerodynamics:
         raise TypeError("built-in Aerodynamics required")
@@ -115,7 +119,27 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
     epoch = float(times[0])
     # Relative integration times avoid losing precision with Unix timestamps.
     elapsed = times - epoch
-    x0 = _seed(origins, rays, elapsed, sigma)
+    initialization = 'linear_seed'
+    warm_start_fallback = None
+    x0 = None
+    if initial_estimate is not None:
+        if not isinstance(initial_estimate, BearingAeroEstimate):
+            raise TypeError('initial_estimate must be a BearingAeroEstimate')
+        if initial_estimate.status not in ('ok', 'weak_spin'):
+            warm_start_fallback = 'unaccepted_fit'
+        elif initial_estimate.epoch != epoch:
+            warm_start_fallback = 'epoch_changed'
+        elif initial_estimate.aerodynamics != aerodynamics:
+            warm_start_fallback = 'model_changed'
+        else:
+            state = np.r_[initial_estimate.position, initial_estimate.velocity, initial_estimate.spin]
+            if state.shape != (9,) or not np.isfinite(state).all():
+                warm_start_fallback = 'invalid_state'
+            else:
+                x0 = state.copy()
+                initialization = 'previous_estimate'
+    if x0 is None:
+        x0 = _seed(origins, rays, elapsed, sigma)
     cache = [None, None, None]
     rollouts = 0
     def joint(x):
@@ -163,4 +187,5 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
     return BearingAeroEstimate(epoch, fit.x[:3].copy(), fit.x[3:6].copy(), fit.x[6:].copy(),
         status, float(np.sqrt(np.mean(angles**2))), rank, condition, std, aerodynamics,
         prediction_dt, dict(solver_nfev=fit.nfev, solver_njev=fit.njev,
-                            sensitivity_rollouts=rollouts, observations=len(times)))
+                            sensitivity_rollouts=rollouts, observations=len(times),
+                            initialization=initialization, warm_start_fallback=warm_start_fallback))
