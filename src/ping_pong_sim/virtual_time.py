@@ -204,12 +204,38 @@ def _run_serial_pipeline(
             "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"]))) }
 
 
-def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False):
+def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False, plan=None):
     """Concurrent lanes by default; realtime uses actual overlapping worker threads.
 
+    With plan supplied, solve is an estimator over completed observation history;
+    plan consumes a private copy of its newest completed non-None result. Both
+    callbacks return (value, duration_s). A dict with blocks_previous_plan=True
+    publishes a hold without planning and invalidates older in-flight plans.
+    Legacy solver_* trace/job keys identify the return-planning lane in this mode.
+    Serial mode composes the callbacks without concurrency for baseline fixtures.
     Deterministic virtual callbacks are for modeled-cost tests, not a contention benchmark.
     """
     if config.scheduler == "serial":
+        if plan is not None:
+            estimate = solve or (lambda obs: (list(obs), 0.))
+            def combined(observations):
+                estimated = estimate(observations)
+                if estimated is None:
+                    return None
+                value, cost = estimated
+                if value is None:
+                    return None, cost
+                from copy import deepcopy
+                estimate_stages = deepcopy(value.get('processing_stages', [])) if isinstance(value, dict) else []
+                planned, plan_cost = plan(deepcopy(value))
+                if any(not math.isfinite(float(t)) or float(t)<0 for t in (cost, plan_cost)):
+                    raise ValueError('callback duration must be finite and nonnegative')
+                if isinstance(planned, dict) and estimate_stages:
+                    planned['processing_stages'] = estimate_stages + [dict(s,
+                        start_offset_s=s['start_offset_s']+cost, end_offset_s=s['end_offset_s']+cost)
+                        for s in planned.get('processing_stages', [])]
+                return planned, cost+plan_cost
+            solve = combined
         return _run_serial_pipeline(captures, config, detect, solve, seed)
     from .concurrent_pipeline import run_concurrent
-    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime)
+    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan)

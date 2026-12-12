@@ -28,18 +28,28 @@ const assert=require('node:assert/strict');
   assert.deepEqual(processed.map(j=>j.id).sort(),deliveredIds,'every delivered frame must be processed exactly once');
   assert(b.queue_history.every(q=>q.depth>=0&&q.depth<=b.deliveries.length));
   assert(b.events.every(e=>e.queued>=0&&e.queued<=b.deliveries.length));
+  assert.deepEqual(b.scheduler_execution.lanes,['perception','estimation','return_planning']);
+  const estimate=b.trace.filter(t=>t.stage==='estimation');
   const detect=b.trace.filter(t=>t.stage==='detection');const solve=b.trace.filter(t=>t.stage==='solver');
+  const estimatorPlannerOverlap=estimate.some(e=>solve.some(s=>Math.max(e.start_s,s.start_s)<Math.min(e.end_s,s.end_s)));
+  assert(estimatorPlannerOverlap,'flight estimation must actually overlap return planning');
   const overlap=detect.some(d=>solve.some(s=>Math.max(d.start_s,s.start_s)<Math.min(d.end_s,s.end_s)));
   assert(overlap,'native callbacks must actually overlap in this recorded run');
-  for(const lane of [detect,solve])for(let i=1;i<lane.length;i++)assert(lane[i].start_s>=lane[i-1].end_s-1e-8);
+  for(const lane of [detect,estimate,solve])for(let i=1;i<lane.length;i++)assert(lane[i].start_s>=lane[i-1].end_s-1e-8);
   const jobs=new Map(b.jobs.filter(j=>j.detection_end_s!=null).map(j=>[j.id,j]));
   const solveJobs=b.jobs.filter(j=>j.solver_start_s!=null);
+  const estimateJobs=b.jobs.filter(j=>j.estimation_start_s!=null);
   for(const j of solveJobs){
-   for(const cid of j.consumed_capture_ids)assert(jobs.get(cid).detection_end_s<=j.solver_start_s+1e-8);
+   const source=estimateJobs.find(e=>e.id===j.estimate_id);assert(source);
+   assert(source.estimation_end_s<=j.solver_start_s+1e-8);
+   assert.deepEqual(j.consumed_capture_ids,source.consumed_capture_ids);
+  }
+  for(const j of estimateJobs){
+   for(const cid of j.consumed_capture_ids)assert(jobs.get(cid).detection_end_s<=j.estimation_start_s+1e-8);
    const times=j.consumed_capture_ids.map(cid=>jobs.get(cid).capture_s);
    assert(times.every((t,i)=>i===0||t>=times[i-1]),'snapshot must preserve capture-time order');
   }
-  assert.deepEqual([...solveJobs.at(-1).consumed_capture_ids].sort(),deliveredIds,'final solve must contain the complete delivered history');
+  assert.deepEqual([...estimateJobs.at(-1).consumed_capture_ids].sort(),deliveredIds,'final solve must contain the complete delivered history');
   for(let i=1;i<b.updates.length;i++)assert(b.updates[i].observation_version>b.updates[i-1].observation_version);
   for(const e of b.events){assert(e.delivered.every(d=>!d||d.arrival_s<=e.time_s+1e-8));if(e.table_hit_detection)assert(e.table_hit_detection.available_s<=e.time_s)}
   assert(await page.locator('#processingSection').isVisible());
@@ -53,7 +63,7 @@ const assert=require('node:assert/strict');
   const download=page.waitForEvent('download');await page.click('#download');await(await download).saveAs(output+'/export.json');
   assert.equal(JSON.parse(fs.readFileSync(output+'/export.json')).scheduler_execution.backend,'threaded');
   assert.deepEqual(errors,[]);
-  const result={actualCallbackOverlap:overlap,serializedWithinEachLane:true,causalSnapshots:true,completeDeliveredHistory:true,chronologicalSnapshots:true,increasingVersions:true,animation:true,pause:true,scrub:true,playhead:true,export:true,errors,
+  const result={actualCallbackOverlap:overlap,estimatorPlannerOverlap,serializedWithinEachLane:true,causalSnapshots:true,completeDeliveredHistory:true,chronologicalSnapshots:true,increasingVersions:true,animation:true,pause:true,scrub:true,playhead:true,export:true,errors,
    recordedPhysicalOutcome:b.summary.aware,metrics:b.summary.scheduler};
   fs.writeFileSync(output+'/acceptance.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
  }finally{await browser.close()}

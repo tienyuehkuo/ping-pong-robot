@@ -19,7 +19,7 @@ const assert=require('assert');
   for(const stage of ['image','incoming_estimation','return_hit','command','stroke'])assert(await page.locator('#processingTimeline rect[data-stage="'+stage+'"]').count()>0);
   const timed=await page.evaluate(()=>timingBlocks(batch));
   // Detection may overlap a solve, but each lane must remain serialized.
-  for(const rows of [['image'],['incoming_estimation','return_hit']]) {
+  for(const rows of [['image'],['incoming_estimation'],['return_hit']]) {
    const lane=timed.filter(t=>rows.includes(t.row)).sort((a,b)=>a.start-b.start);
    for(let i=1;i<lane.length;i++)assert(lane[i].start>=lane[i-1].end-1e-8,'work within a lane must not overlap');
   }
