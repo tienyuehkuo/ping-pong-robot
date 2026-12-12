@@ -142,7 +142,10 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                 result = flight_result(exc.candidate, exc.audit, streams)
             else:
                 result = dict(status='flight_step_pending', retained=[len(s) for s in streams],
-                    curve_times_s=[], curve_world=[], return_plan=None, rail_publish=False)
+                    curve_times_s=[], curve_world=[], return_plan=None,
+                    table_hit=exc.audit,
+                    blocks_previous_plan=bool((exc.audit or {}).get('blocks_previous_plan')),
+                    rail_publish=bool((exc.audit or {}).get('blocks_previous_plan')))
             result.update(rail_continue=True, optimizer_converged=False)
         except EstimationInterrupted as exc:
             refresh.interrupted(exc)

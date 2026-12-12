@@ -46,6 +46,8 @@ class TableHitDetector:
         self._checkpoint=None
         self._refresh_allowed=True
         self.rail_loops=rail_loops
+        self._tracking=None
+        self._disagreement=False
 
     @staticmethod
     def _streams(rows, observers):
@@ -79,6 +81,9 @@ class TableHitDetector:
             if self.iteration_callback is not None or sliced:
                 def publish(candidate):
                     # Never mutate segmentation ownership from a provisional fit.
+                    validation = candidate.evaluations.get('validation_status', candidate.status)
+                    if validation not in ('ok', 'weak_spin'):
+                        return
                     if candidate.angular_rms_rad > self.max_rms or not self._agrees(candidate, rows, observers):
                         return
                     if previous is self.postfit and self.postfit is not None:
@@ -91,7 +96,13 @@ class TableHitDetector:
                         window = None if predicted is None else (predicted[0]-self.window_width, predicted[0]+self.window_width)
                         latest = max(self._world(r, observers) for r in self._rows.values())
                         # No provisional pre-flight publication across a possible impact.
-                        if self._frozen or (window is not None and latest >= window[0]):
+                        if self._frozen:
+                            return
+                        if window is not None and latest >= window[0]:
+                            self._frozen=True
+                            self._window=window; self._predicted=predicted
+                            pending[:] = [None, dict(status='suspected', segment='buffer',
+                                window_s=list(window), blocks_previous_plan=True)]
                             return
                         if not self._agrees(candidate, list(self._rows.values()), observers):
                             return
@@ -100,6 +111,11 @@ class TableHitDetector:
                         window_s=None if window is None else list(window), provisional=True,
                         status='tracking' if window is None else 'predicted',
                         fitted_observations=len(rows))
+                    if segment == 'pre':
+                        self._tracking = candidate
+                        self._disagreement = False
+                        self._predicted = predicted
+                        self._window = window
                     pending[:] = [candidate, audit]
                     if self.iteration_callback is not None:
                         self.iteration_callback(candidate, audit)
@@ -112,6 +128,9 @@ class TableHitDetector:
                     np.r_[fit.position, fit.velocity, fit.spin]))
                 if fit.evaluations['validation_status'] in ('ok', 'weak_spin'):
                     publish(fit)
+                if pending[0] is None and pending[1] is None and self._disagreement:
+                    pending[1] = dict(status='tracking_disagreement', segment='buffer',
+                                      blocks_previous_plan=True)
                 raise FlightStepPending(*pending)
             if fit.status not in ('ok','weak_spin') or fit.angular_rms_rad>self.max_rms:
                 raise ValueError(f'Untrusted camera flight fit: {fit.status}, rms={fit.angular_rms_rad:.6g}')
@@ -206,26 +225,46 @@ class TableHitDetector:
                         bootstrap_reason='impact_overlap'
                         raise ValueError('Bootstrap overlaps possible table impact')
                     bootstrap_reason='ready'; self._last_error=None
-                    self.prefit=candidate; self._pre_rows=early; self._predicted=predicted
+                    self.prefit=candidate; self._tracking=candidate
+                    self._pre_rows=early; self._predicted=predicted
                     self._window=None if predicted is None else (predicted[0]-self.window_width,predicted[0]+self.window_width)
                     break
             if self.prefit is not None:
+                # Boundary holds take priority over any unfinished numerical slice.
+                if self._window is not None and latest>=self._window[0]:
+                    self._frozen=True
                 if not self._frozen:
                     safe=[r for r in rows if self._window is None or self._world(r,observers)<self._window[0]]
-                    # Pre-gate observations against trusted old fit BEFORE refit.
-                    if not self._agrees(self.prefit,safe,observers):
+                    # Completed segment ownership may lag validated loop iterates.
+                    # Use the live fit for gating, never the stale completed owner.
+                    agrees = self._agrees(self._tracking or self.prefit,safe,observers)
+                    self._disagreement = not agrees
+                    if not agrees and self._window is not None:
                         self._frozen=True; self._status='unconfirmed'
                     elif len(safe)>len(self._pre_rows):
+                        # Without a predicted impact, disagreement is a recoverable
+                        # hold, not proof of a bounce. A replacement must explain
+                        # EVERY retained ray and predict no overlapping impact.
                         candidate=self._fit(safe,observers,self.prefit); predicted=self._predict_hit(candidate)
                         # A revised earlier boundary must never admit contaminated
                         # observations: keep the old clean fit and quarantine.
-                        if predicted and predicted[0]-self.window_width<=self._world(safe[-1],observers):
+                        if self._frozen:
+                            pass  # A callback already quarantined a possible impact.
+                        elif not self._agrees(candidate,safe,observers):
+                            self._disagreement=True
+                        elif predicted and predicted[0]-self.window_width<=self._world(safe[-1],observers):
                             self._frozen=True
+                            self._predicted=predicted
+                            self._window=(predicted[0]-self.window_width,predicted[0]+self.window_width)
                         else:
-                            self.prefit=candidate; self._pre_rows=safe; self._predicted=predicted
+                            self.prefit=candidate; self._tracking=candidate
+                            self._disagreement=False
+                            self._pre_rows=safe; self._predicted=predicted
                             self._window=None if predicted is None else (predicted[0]-self.window_width,predicted[0]+self.window_width)
                 if self._window is not None and latest>=self._window[0]:self._frozen=True
-                if not self._frozen:
+                if self._disagreement and not self._frozen:
+                    self._status='tracking_disagreement'
+                elif not self._frozen:
                     fit=self.prefit; segment='pre'; self._status='predicted' if self._window else 'tracking'
                 elif self._window is not None:
                     self._status='suspected' if self._confirmed is None else 'confirmed'
@@ -239,7 +278,11 @@ class TableHitDetector:
                         else:self._status='unconfirmed'
                     if latest>self._window[1]+.25 and self._confirmed is None:self._status='unconfirmed'
         except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
-            self._last_error=str(exc); fit=None; self._status='unconfirmed'; self._frozen=True
+            self._last_error=str(exc); fit=None
+            if self.prefit is not None and self._window is None:
+                self._status='tracking_disagreement'; self._disagreement=True
+            else:
+                self._status='unconfirmed'; self._frozen=True
         audit=dict(status=self._status,segment=segment,latest_capture_s=latest,
                    bootstrap=dict(reason=bootstrap_reason,observations_per_camera=counts,
                                   min_per_camera=self.min_per_camera,capture_span_s=span,
