@@ -21,10 +21,12 @@ class TimingConfig:
     detection_extra_ms: float = 0.0
     solver_extra_ms: float = 0.0
     hit_time_s: float = .45
-    queue_policy: str = "latest"
+    queue_policy: str = "fifo"
     scheduler: str = "concurrent"
 
     def __post_init__(self):
+        if self.queue_policy == "latest":
+            object.__setattr__(self, "queue_policy", "fifo")
         _validate(self)
 
 
@@ -38,8 +40,8 @@ def _validate(config: TimingConfig) -> None:
         raise ValueError("hit_time_s must be finite and in [.32, .45]")
     if config.scheduler not in ("concurrent", "serial"):
         raise ValueError("scheduler must be concurrent or serial")
-    if config.queue_policy not in ("latest", "fifo"):
-        raise ValueError("queue_policy must be 'latest' or 'fifo'")
+    if config.queue_policy != "fifo":
+        raise ValueError("queue_policy must be 'fifo' (legacy 'latest' is normalized)")
 
 
 def _run_serial_pipeline(
@@ -51,8 +53,8 @@ def _run_serial_pipeline(
 ) -> dict[str, Any]:
     """Simulate captures through delivery, serialized detection/solve and command activation.
 
-    Delivery jitter is deterministic per capture. Deliveries may reorder; stale
-    frames are discarded rather than assigned invented arrival times. Callbacks return (opaque value, duration_s);
+    Delivery jitter is deterministic per capture. Arrivals are processed FIFO,
+    including reordered capture timestamps. Callbacks return (opaque value, duration_s);
     durations, not wall time, advance the virtual clock. Solver snapshots contain only
     completed detections. Opaque payload/results are retained in jobs/updates.
     """
@@ -89,11 +91,8 @@ def _run_serial_pipeline(
         heapq.heappush(events, (arrival, 1, serial, "delivery", c))
 
     observations: list[dict[str, Any]] = []
-    last_processed: dict[str, float] = {}
     worker = False
     waiting: list[dict[str, Any]] = []
-    # one pending job per camera for latest mode
-    pending: dict[str, dict[str, Any]] = {}
 
     def record(stage: str, start: float, end: float, c: dict[str, Any], **extra: Any) -> None:
         trace.append({"stage": stage, "start_s": start, "end_s": end, "id": c["id"],
@@ -104,14 +103,6 @@ def _run_serial_pipeline(
         nonlocal worker, serial
         c = item["capture"]
         cam = str(c.get("camera", ""))
-        previous = last_processed.get(cam, -math.inf)
-        if float(c["capture_s"]) <= previous:
-            metrics["stale_dropped"] += 1
-            jobs.append({"id": c["id"], "status": "stale_dropped", "drop_s": now})
-            worker = False
-            dispatch(now)
-            return
-        last_processed[cam] = float(c["capture_s"])
         output, duration = detect(c)
         duration = float(duration)
         if not math.isfinite(duration) or duration < 0:
@@ -133,16 +124,9 @@ def _run_serial_pipeline(
         nonlocal worker
         if worker:
             return
-        if config.queue_policy == "latest":
-            if not pending:
-                return
-            # Earliest arrival across cameras; latest captures per-camera already collapsed.
-            item = min(pending.values(), key=lambda x: (x["arrival"], str(x["capture"]["id"])))
-            del pending[str(item["capture"].get("camera", ""))]
-        else:
-            if not waiting:
-                return
-            item = waiting.pop(0)
+        if not waiting:
+            return
+        item = waiting.pop(0)
         launch(item, now)
 
     while events:
@@ -152,24 +136,8 @@ def _run_serial_pipeline(
             metrics["delivered"] += 1
             item = {"capture": c, "arrival": now}
             cam = str(c.get("camera", ""))
-            if float(c["capture_s"]) <= last_processed.get(cam, -math.inf):
-                metrics["stale_dropped"] += 1
-                jobs.append({"id": c["id"], "status": "stale_delivery", "drop_s": now})
-                continue
             if worker:
-                cam = str(c.get("camera", ""))
-                if config.queue_policy == "latest":
-                    old = pending.get(cam)
-                    if old is not None and float(old["capture"]["capture_s"]) >= float(c["capture_s"]):
-                        metrics["stale_dropped"] += 1
-                        jobs.append({"id": c["id"], "status": "stale_pending", "drop_s": now})
-                        continue
-                    if old is not None:
-                        metrics["queue_dropped"] += 1
-                        jobs.append({"id": old["capture"]["id"], "status": "superseded_pending", "drop_s": now})
-                    pending[cam] = item
-                else:
-                    waiting.append(item)
+                waiting.append(item)
                 jobs.append({"id": c["id"], "status": "queued"})
             else:
                 launch(item, now)
@@ -181,6 +149,7 @@ def _run_serial_pipeline(
             obs = {"id": job["id"], "camera": job["camera"], "capture_s": job["capture_s"],
                    "available_s": now, "observation": output}
             observations.append(obs)
+            observations.sort(key=lambda o: (o["capture_s"], str(o["camera"]), str(o["id"])))
             try:
                 solved = solve(list(observations))
             except Exception:
@@ -229,8 +198,10 @@ def _run_serial_pipeline(
                 metrics["updates_expired"] += 1
             dispatch(now)
     trace.sort(key=lambda x: (x["start_s"], x["end_s"], x["stage"]))
+    observations.sort(key=lambda o: (o["capture_s"], str(o["camera"]), str(o["id"])))
     return {"trace": trace, "jobs": jobs, "updates": updates, "metrics": metrics,
-            "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"])))}
+            "observations": observations,
+            "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"]))) }
 
 
 def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False):

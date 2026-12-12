@@ -9,6 +9,8 @@
 'use strict';
 const experiment=location.pathname.split('/')[2],key='ping-pong-lab-config-v1';
 let shared=JSON.parse(sessionStorage.getItem(key)||'{}'),run=null,starting=null,reportFocus='finite_difference';
+// Migrate saved lossy queue settings: new frames never replace flight history.
+shared.queue_policy='fifo';sessionStorage.setItem(key,JSON.stringify(shared));
 const nativeFetch=window.fetch.bind(window), el=id=>document.getElementById(id);
 const fields=['seed','case','mode','delivery_ms','jitter_ms','detection_extra_ms','solver_extra_ms','command_ms','reaction_ms','queue_policy','target_x','target_y','target_z','target_duration_s','target_tolerance_m','hit_ms'];
 function save(){for(const id of fields){if(experiment==='comparison'&&['mode'].includes(id))continue;const e=el(id);if(e)shared[id]=e.value}sessionStorage.setItem(key,JSON.stringify(shared))}

@@ -59,6 +59,16 @@ self-added diagnostic baselines into the main closed-loop demo or treat them as
 a user requirement. The main viewer is one camera-driven timing-aware return;
 legacy comparison traces may remain internal for regression compatibility.
 
+### Preserve camera flight history (Joseph, 2026-12-12)
+
+Newer camera frames do not make older, unprocessed frames obsolete. Retain every
+unique delivered frame and its original capture timestamp; delayed/reordered
+arrival must not silently discard flight measurements. Keep completed history
+in chronological capture order for causal solver snapshots. Coalesce redundant
+solver requests only, never camera images or observations. Surface processing
+backlog and late commands honestly rather than using a latest-frame replacement
+policy. This finite-batch guarantee is not an indefinite-stream memory bound.
+
 ### Timing-dependent physical tests
 
 Do not assert that the timestamp-ignored baseline must miss: finite racket

@@ -31,9 +31,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False):
         push(d['arrival_s'], 1, 'delivery', (c,d))
     jobs, updates, trace, observations = [], [], [], []
     queue_history = []
-    pending = {}
     fifo = deque()
-    last = {}
     busy = {'detection':False, 'solver':False}
     dirty = False
     version = 0
@@ -85,18 +83,9 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False):
     def dispatch_detection(now):
         if busy['detection']:
             return
-        while pending if config.queue_policy=='latest' else fifo:
-            if config.queue_policy=='latest':
-                c,d = min(pending.values(),key=lambda item:(item[1]['arrival_s'],str(item[0]['id'])))
-                del pending[str(c.get('camera',''))]
-            else:
-                c,d = fifo.popleft()
+        while fifo:
+            c,d = fifo.popleft()
             cam = str(c.get('camera',''))
-            if c['capture_s'] <= last.get(cam,-math.inf):
-                metrics['stale_dropped'] += 1
-                jobs.append(dict(id=c['id'],status='stale_dropped',drop_s=now))
-                continue
-            last[cam] = c['capture_s']
             job = dict(id=c['id'],camera=cam,capture_s=c['capture_s'],arrival_s=d['arrival_s'],status='detecting')
             jobs.append(job)
             schedule('detection',job,c,detect,now)
@@ -139,23 +128,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False):
             if kind == 'delivery':
                 c,d = data
                 metrics['delivered'] += 1
-                cam = str(c.get('camera',''))
-                if c['capture_s'] <= last.get(cam,-math.inf):
-                    metrics['stale_dropped'] += 1
-                    jobs.append(dict(id=c['id'],status='stale_delivery',drop_s=now))
-                    continue
-                if config.queue_policy=='latest':
-                    old = pending.get(cam)
-                    if old is not None:
-                        if old[0]['capture_s'] >= c['capture_s']:
-                            metrics['stale_dropped'] += 1
-                            jobs.append(dict(id=c['id'],status='stale_pending',drop_s=now))
-                            continue
-                        metrics['queue_dropped'] += 1
-                        jobs.append(dict(id=old[0]['id'],status='superseded_pending',drop_s=now))
-                    pending[cam] = (c,d)
-                else:
-                    fifo.append((c,d))
+                fifo.append((c,d))
                 dispatch_detection(now)
             elif kind == 'detection':
                 job,value = data
@@ -163,6 +136,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False):
                 job['status'] = 'detected'
                 metrics['detections_completed'] += 1
                 observations.append(dict(id=job['id'],camera=job['camera'],capture_s=job['capture_s'],available_s=now,observation=deepcopy(value)))
+                observations.sort(key=lambda o:(o['capture_s'],str(o['camera']),str(o['id'])))
                 if dirty:
                     metrics['solver_requests_coalesced'] += 1
                 dirty = True
@@ -186,7 +160,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False):
                     trace.append(dict(stage='command',lane='command',start_s=now,end_s=effective,
                         id=job['id'],camera=job['camera'],capture_s=job['capture_s'],activated=not expired,expired=expired))
                 dispatch_solver(now)
-            queued_items = list(pending.values()) if config.queue_policy=='latest' else list(fifo)
+            queued_items = list(fifo)
             queue_history.append(dict(time_s=now,pending_ids=[c['id'] for c,_ in queued_items],
                                       depth=len(queued_items),solver_pending=dirty))
         return dict(jobs=jobs,updates=updates,trace=sorted(trace,key=lambda t:(t['start_s'],t['end_s'])),

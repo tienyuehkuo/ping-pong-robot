@@ -13,7 +13,9 @@ Only the scheduling thread publishes completed detections. Each solve gets a dee
 
 Only one solve runs at a time. New detections mark the history dirty; multiple updates coalesce into one newest-snapshot request. The running solve is not repeatedly canceled. Its result can remain useful until the next result is available; newer detections alone do not retroactively invalidate it. Results finish in dispatch order, so an older solve cannot overwrite a newer result. The final dirty history is solved after the current solve completes, even after capture stops.
 
-Default image queues retain one latest pending capture per camera. FIFO is retained as an explicit backlog diagnostic over the finite capture batch. Historical processed observations are retained for the short flight segment; this is not a bounded-memory indefinite-stream implementation.
+Every unique delivered image is retained and processed in delivery order (FIFO), even if a newer capture from that camera has already been processed. Original capture timestamps are preserved; solve snapshots include all completed observations in capture-time order. New frames never supersede pending frames, and delivery reordering is not a reason to discard an observation. Legacy `queue_policy="latest"` settings normalize to FIFO; the UI offers no lossy frame queue.
+
+Only **solver requests** coalesce, never images or observations. Backlog can grow when perception cannot keep up and is shown honestly in the queue trace. The finite demo drains the full batch, including work finishing after the hit deadline; this preserves history but does not make late commands usable. This is not a bounded-memory indefinite-stream implementation. Any future overload/sampling policy must be explicit, not silently discard history.
 
 ## Timing and measurement boundary
 
@@ -33,4 +35,4 @@ Thus the recorded overlap is real callback overlap, not a plot made by placing i
 - Outgoing observation remains a passive FIFO observer after incoming work drains; full-rally pipelining is deferred.
 - The processing timeline may show image blocks overlapping estimation/planning, but blocks within each lane do not overlap. Command/reaction timing remains separate.
 
-Tests: `tests/test_virtual_time.py` covers actual worker overlap, snapshot isolation/causality, coalescing/final drain, latest/FIFO image queues, command deadlines, and worker failure/shutdown. Native physical-return and browser checks remain necessary; Docker execution must be verified separately.
+Tests: `tests/test_virtual_time.py` covers actual worker overlap, snapshot isolation/causality, coalescing/final drain, lossless frame queues including reordered delivery and legacy settings, command deadlines, and worker failure/shutdown. Native physical-return and browser checks remain necessary; Docker execution must be verified separately.

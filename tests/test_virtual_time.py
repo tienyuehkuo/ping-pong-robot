@@ -24,10 +24,10 @@ def test_callback_snapshot_never_contains_future_and_cpu_busy_queues():
     for update in out["updates"]:
         assert all(int(cid) * .05 <= update["available_s"] + 1e-12
                    for cid in update["consumed_capture_ids"])
-    assert any(j.get("status") == "superseded_pending" for j in out["jobs"])
+    assert out["metrics"]["queue_dropped"] == out["metrics"]["stale_dropped"] == 0
 
 
-def test_latest_and_fifo_queue_policies():
+def test_latest_compatibility_alias_preserves_fifo_history():
     data = caps([0, .02, .04, .06])
     fn = lambda c: (c["id"], .1)
     solve = lambda obs: (obs[-1]["observation"], 0)
@@ -35,8 +35,8 @@ def test_latest_and_fifo_queue_policies():
     fifo = run_pipeline(data, TimingConfig(delivery_ms=0, jitter_ms=0, queue_policy="fifo"), fn, solve)
     latest_done = [j["id"] for j in latest["jobs"] if "detection_start_s" in j]
     fifo_done = [j["id"] for j in fifo["jobs"] if "detection_start_s" in j]
-    assert len(latest_done) < len(fifo_done)
-    assert fifo_done == ["0", "1", "2", "3"]
+    assert latest_done == fifo_done == ["0", "1", "2", "3"]
+    assert latest["metrics"]["queue_dropped"] == 0
 
 
 def test_delivery_is_clamped_in_capture_order_per_camera_and_seeded():
@@ -78,15 +78,17 @@ def test_invalid_configs_and_durations_rejected():
         run_pipeline(caps([0]), detect=lambda c: (None, -1))
 
 
-def test_real_reordered_delivery_drops_old_frame_not_invented_arrival():
+def test_real_reordered_delivery_preserves_old_frame_and_capture_timestamp():
     data = caps([0, .01, .02, .03, .04, .05])
     cfg = TimingConfig(delivery_ms=80, jitter_ms=80)
     out = run_pipeline(data, cfg, seed=4)
     arrivals = out['deliveries']
     assert any(float(arrivals[i]['capture_s']) > float(arrivals[i+1]['capture_s']) for i in range(len(arrivals)-1))
-    assert out['metrics']['stale_dropped'] > 0
+    assert out['metrics']['stale_dropped'] == 0
     completed = [j for j in out['jobs'] if 'detection_start_s' in j]
-    assert all(a['capture_s'] < b['capture_s'] for a, b in zip(completed[:-1], completed[1:]))
+    assert {j['id'] for j in completed} == {str(i) for i in range(6)}
+    assert any(a['capture_s'] > b['capture_s'] for a, b in zip(completed[:-1], completed[1:]))
+    assert all(j['capture_s'] == float(j['id']) * .01 for j in completed)
 
 
 def test_long_solve_cannot_consume_frames_arriving_during_it():
@@ -129,7 +131,6 @@ def test_actual_threaded_pipeline_overlaps_and_preserves_snapshot():
     assert snapshots[-1]==['0','1','2']
     assert out['execution']['backend']=='threaded'
     assert out['metrics']['detections_completed']==3
-    assert all(q['depth']<=1 for q in out['queue_history'])
     assert out['queue_history'][-1]['depth']==0
     d=[t for t in out['trace'] if t['stage']=='detection']
     sol=[t for t in out['trace'] if t['stage']=='solver']
@@ -165,13 +166,80 @@ def test_threaded_failure_propagates_and_workers_shut_down(stage):
     assert not any(t.name.startswith('ping-pong') for t in threading.enumerate())
 
 
-def test_all_reordered_drops_have_audit_records():
+def test_all_reordered_frames_have_detection_records():
     out=run_pipeline(caps([i*.01 for i in range(10)]),
         TimingConfig(delivery_ms=80,jitter_ms=80),lambda c:(c['id'],.2),seed=0)
-    assert {j['id'] for j in out['jobs'] if not j['id'].startswith('solve:')}=={str(i) for i in range(10)}
+    detected = {j['id'] for j in out['jobs'] if 'detection_start_s' in j}
+    assert detected == {str(i) for i in range(10)}
+    assert out['metrics']['queue_dropped'] == out['metrics']['stale_dropped'] == 0
 
 
-def test_serial_baseline_retains_previous_dropping_semantics():
+def test_serial_baseline_preserves_all_unique_observations():
     out=run_pipeline(caps([0,.03,.06]),TimingConfig(delivery_ms=0,jitter_ms=0,scheduler='serial'),
                      lambda c:(c['id'],.01),lambda obs:(None,.1))
-    assert out['updates'][1]['consumed_capture_ids']==['0','2']
+    assert out['metrics']['stale_dropped'] == 0
+    assert out['observations'][-1]['id'] == '2'
+    assert out['updates'][-1]['consumed_capture_ids'] == ['0', '1', '2']
+
+
+def test_slow_detector_processes_all_seventeen_captures_and_final_solve_has_history():
+    out = run_pipeline(caps([i * .01 for i in range(17)]),
+        TimingConfig(delivery_ms=0, jitter_ms=0), lambda c: (c['id'], .08),
+        lambda obs: ([o['id'] for o in obs], .01))
+    detected = [j['id'] for j in out['jobs'] if 'detection_start_s' in j]
+    assert len(detected) == 17
+    assert out['metrics']['queue_dropped'] == out['metrics']['stale_dropped'] == 0
+    assert out['updates'][-1]['consumed_capture_ids'] == [str(i) for i in range(17)]
+    assert out['updates'][-1]['result'] == [str(i) for i in range(17)]
+
+
+def test_observation_history_capture_order_and_causal_availability():
+    out = run_pipeline(caps([i * .01 for i in range(6)]),
+        TimingConfig(delivery_ms=80, jitter_ms=80), seed=4)
+    history = out['observations']
+    assert [o['capture_s'] for o in history] == sorted(o['capture_s'] for o in history)
+    for job in out['jobs']:
+        if 'consumed_capture_ids' in job:
+            included = set(job['consumed_capture_ids'])
+            assert all(o['available_s'] <= job['solver_start_s'] for o in history if o['id'] in included)
+
+
+def test_latest_config_normalizes_to_lossless_fifo():
+    assert TimingConfig(queue_policy='latest').queue_policy == 'fifo'
+
+
+def test_threaded_backlog_preserves_every_reordered_capture_and_final_snapshot():
+    import time
+
+    data = [dict(id=str(i), camera=i % 2, capture_s=i * .001) for i in range(17)]
+    def detect(capture):
+        started = time.perf_counter()
+        time.sleep(.002)
+        return capture['id'], time.perf_counter() - started
+
+    out = run_pipeline(data, TimingConfig(delivery_ms=10, jitter_ms=10,
+                       queue_policy='latest'), detect, seed=4, realtime=True)
+    assert out['execution']['backend'] == 'threaded'
+    assert len(out['observations']) == 17
+    assert out['metrics']['queue_dropped'] == out['metrics']['stale_dropped'] == 0
+    assert [o['id'] for o in out['observations']] == [str(i) for i in range(17)]
+    assert out['updates'][-1]['consumed_capture_ids'] == [str(i) for i in range(17)]
+    history = {o['id']: o for o in out['observations']}
+    for job in out['jobs']:
+        if 'solver_start_s' in job:
+            assert all(history[cid]['available_s'] <= job['solver_start_s']
+                       for cid in job['consumed_capture_ids'])
+
+
+def test_fifo_backlog_metrics_and_camera_balance():
+    data = [dict(id=f'{cam}{i}', camera=cam, capture_s=i*.01, payload=i)
+            for cam in ('left','right') for i in range(10)]
+    out = run_pipeline(data, TimingConfig(delivery_ms=0, jitter_ms=0),
+                       lambda c:(c['id'], .08), lambda obs:(len(obs), .01))
+    detected = [j for j in out['jobs'] if 'detection_start_s' in j]
+    assert len(detected) == 20
+    assert sum(j['camera'] == 'left' for j in detected) == 10
+    assert sum(j['camera'] == 'right' for j in detected) == 10
+    assert max(q['depth'] for q in out['queue_history']) > 1
+    assert out['queue_history'][-1]['depth'] == 0
+    assert out['metrics']['queue_dropped'] == out['metrics']['stale_dropped'] == 0
