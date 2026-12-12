@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from ..ball_physics import Aerodynamics, MASS, RADIUS
 from ..world_profile import WORLD_PROFILE
-from ..virtual_time import TimingConfig
+from ..virtual_time import TimingConfig, timing_query_values
 from ..timing_return import ReturnTarget
 from .rgb_demo import validate
 
@@ -35,8 +35,7 @@ def configuration(query):
     def value(key, default): return query.get(key, [default])[0]
     seed, case, mode = int(value('seed', 20261207)), int(value('case', 0)), value('mode', 'clean')
     validate(seed, case, mode)
-    timing = TimingConfig(**{k: value(k, '') if k in ('queue_policy','scheduler') else float(value(k, 0))
-                             for k in TimingConfig.__dataclass_fields__ if k in query})
+    timing = TimingConfig(**timing_query_values(query))
     target = ReturnTarget(**{k: float(value('target_'+k, 0)) for k in ReturnTarget.__dataclass_fields__
                              if 'target_'+k in query})
     return dict(seed=seed, case=case, mode=mode, timing=asdict(timing), target=asdict(target))
@@ -75,6 +74,8 @@ class Lab:
         if experiment == 'comparison':
             deviations = ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
                           'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.']
+        if experiment != 'return' and config['timing'].get('estimator_refresh'):
+            deviations.append('Experimental estimator refresh retained in config but applies only to the concurrent physical-return experiment.')
         if experiment in ('camera', 'table'):
             deviations.append('Timing and return target retained in config but not applied in this component experiment.')
         if experiment == 'table':

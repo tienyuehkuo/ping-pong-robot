@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ping-pong-sim"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["mujoco==3.3.7", "numpy>=2,<3", "pillow>=11,<14", "scipy>=1.14,<2"]
+dependencies = ["mujoco==3.3.7", "numpy>=2,<3", "pillow>=11,<14", "scipy>=1.16,<2"]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<9"]

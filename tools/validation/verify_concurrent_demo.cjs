@@ -8,13 +8,23 @@ const assert=require('node:assert/strict');
  try {
   const page=await browser.newPage({viewport:{width:1440,height:1100},acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.addInitScript(()=>{if(location.pathname.startsWith('/lab/'))sessionStorage.setItem('ping-pong-lab-config-v1',JSON.stringify({queue_policy:'latest'}))});
+  await page.addInitScript(enabled=>{if(location.pathname.startsWith('/lab/'))sessionStorage.setItem('ping-pong-lab-config-v1',JSON.stringify({queue_policy:'latest',estimator_refresh:enabled?'true':'false'}))},process.env.ESTIMATOR_REFRESH==='1');
   await page.goto(process.env.DEMO_URL||'http://127.0.0.1:18776/');
   await page.waitForFunction(()=>window.demoStats&&(demoStats.ready||demoStats.error),null,{timeout:300000});
   assert(!await page.evaluate(()=>demoStats.error));
   const b=await page.evaluate(()=>{const id=location.pathname.startsWith('/lab/')?sessionStorage.getItem('lab-last-run'):null;return fetch('./batch'+(id?'?revision='+encodeURIComponent(id):'')).then(r=>r.json())});
   assert.equal(b.scheduler_execution.backend,'threaded');
   assert.equal(b.timing.scheduler,'concurrent');
+  const refreshEnabled=process.env.ESTIMATOR_REFRESH==='1';
+  assert.equal(b.timing.estimator_refresh,refreshEnabled);
+  assert.equal(b.scheduler_execution.estimator_refresh.enabled,refreshEnabled);
+  assert.equal(await page.locator('#estimator_refresh').inputValue(),String(refreshEnabled));
+  const interruptedJobs=b.jobs.filter(j=>j.refresh?.interrupted);
+  for(const j of interruptedJobs){
+   assert(j.processing_stages.some(s=>s.stage==='incoming_estimation'));
+   assert(!b.estimates.some(e=>e.id===j.id));
+   assert(!b.jobs.some(p=>p.estimate_id===j.id));
+  }
   assert(b.detections.length>0);
   assert(b.queue_history.length>0);
   assert.equal(b.timing.queue_policy,'fifo');
@@ -63,7 +73,7 @@ const assert=require('node:assert/strict');
   const download=page.waitForEvent('download');await page.click('#download');await(await download).saveAs(output+'/export.json');
   assert.equal(JSON.parse(fs.readFileSync(output+'/export.json')).scheduler_execution.backend,'threaded');
   assert.deepEqual(errors,[]);
-  const result={actualCallbackOverlap:overlap,estimatorPlannerOverlap,serializedWithinEachLane:true,causalSnapshots:true,completeDeliveredHistory:true,chronologicalSnapshots:true,increasingVersions:true,animation:true,pause:true,scrub:true,playhead:true,export:true,errors,
+  const result={actualCallbackOverlap:overlap,estimatorPlannerOverlap,refreshEnabled,estimationInterruptions:interruptedJobs.length,serializedWithinEachLane:true,causalSnapshots:true,completeDeliveredHistory:true,chronologicalSnapshots:true,increasingVersions:true,animation:true,pause:true,scrub:true,playhead:true,export:true,errors,
    recordedPhysicalOutcome:b.summary.aware,metrics:b.summary.scheduler};
   fs.writeFileSync(output+'/acceptance.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));
  }finally{await browser.close()}
