@@ -89,12 +89,12 @@ aggregate acquisition/transport delay; this is not measured hardware latency.
 ## Controls and exports
 
 Adjust delivery, jitter, extra image/solver cost, command and fixed reaction
-latency, 320–450 ms contact deadline, latest/FIFO queues, eight flight families,
+latency, 320–450 ms contact deadline, history-preserving FIFO queues, eight flight families,
 direction, seed and image stresses. Re-generate after changing latency controls.
 Pause, scrub, replay and change playback speed without changing the experiment.
 Camera panels show the most recent **delivered** image, not privileged current
 RGB. Export includes captures, actual arrivals, measured stage durations, starts,
-completions, consumed capture IDs, drops, expired commands, activated plans and
+completions, consumed capture IDs, backlog, expired commands, activated plans and
 post-deadline work. Trace results after the deadline cannot affect earlier frames.
 
 No-ball images have no contact accuracy score; orange clutter remains a known
