@@ -9,6 +9,7 @@ from importlib.resources import files
 from functools import lru_cache
 from .calibrated_contact import CalibratedContactLaw
 from .direct_contact import search_direct_contact, DirectContactConfig
+from .surface_contact import SurfaceContact
 from .inverse_shot import ShotTarget, PositionGoal
 from .demos.rgb_table_scene import scene_xml, launch
 from .ball_physics import RADIUS, TIMESTEP, Aerodynamics, CONTACT_SOLIMP
@@ -46,7 +47,8 @@ def frozen_contact_law():
     return CalibratedContactLaw(**json.loads(files('ping_pong_sim').joinpath('data/calibrated-contact.json').read_text())['law'])
 
 
-def plan_return(fit, deadline_s, target=None, *, search_config=None):
+def plan_return(fit, deadline_s, target=None, *, search_config=None,
+                on_feasible_candidate=None, warm_start=None):
     """Reuse accepted direct racket-contact/free-flight search on RGB estimates only.
 
     All search and fine verification run inside the scheduler's measured solve.
@@ -57,12 +59,23 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None):
     goal = ShotTarget(position=PositionGoal(target.position,target.tolerance_m,target.tolerance_m))
     config = search_config or DirectContactConfig(wall_time_s=.08,max_evaluations=120,
                 starts=1,verification_candidates=1,dt=.064,verify_dt=.001)
-    solved = search_direct_contact(state,goal,frozen_contact_law(),config=config,duration=target.duration_s)
-    candidate = solved.candidate
-    if candidate is None:
-        return None
-    requested_states = predict_states(candidate.launch,np.linspace(state.time,state.time+.65,41),dt=.001)
-    return dict(requested_outgoing_path=[s.position.tolist() for s in requested_states],
+    if on_feasible_candidate is not None and not callable(on_feasible_candidate):
+        raise ValueError('on_feasible_candidate must be callable or None')
+    if warm_start is not None:
+        if not isinstance(warm_start, dict):
+            raise ValueError('warm_start must be a return-plan dict or None')
+        try:
+            warm_surface = SurfaceContact(normal=np.asarray(warm_start['normal'], dtype=float),
+                                          velocity=np.asarray(warm_start['surface_velocity'], dtype=float))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError('warm_start must contain valid normal and surface_velocity vectors') from exc
+    else:
+        warm_surface = None
+
+    def format_plan(candidate, *, provisional, quality_source, status, stage=None,
+                    evaluations=None, wall_s=None, termination=None):
+        requested_states = predict_states(candidate.launch,np.linspace(state.time,state.time+.65,41),dt=.001)
+        plan = dict(requested_outgoing_path=[s.position.tolist() for s in requested_states],
                 contact_position=state.position.tolist(),normal=candidate.surface.normal.tolist(),
                 surface_velocity=candidate.surface.point_velocity.tolist(),deadline_s=deadline_s,
                 estimated_incoming_velocity=state.velocity.tolist(),estimated_incoming_spin=state.spin.tolist(),
@@ -73,9 +86,28 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None):
                 predicted_target_position=candidate.arrival.position.tolist(),
                 predicted_target_error_m=float(np.linalg.norm(candidate.arrival.position-target.position)),
                 contact_model=dict(type='existing frozen calibrated-contact.json',law=asdict(frozen_contact_law())),
-                solver_status=solved.status,solver_termination=solved.termination,
-                solver_evaluations=solved.evaluations,solver_wall_s=solved.elapsed_s,
+                solver_status=status,solver_termination=termination,
+                provisional=provisional,quality_source=quality_source,
+                solver_evaluations=evaluations,solver_wall_s=wall_s,
                 planner='accepted search_direct_contact: specified world-space position at fixed post-hit time; no net/table optimization')
+        if stage is not None:
+            plan['candidate_stage'] = stage
+        return plan
+
+    def publish_candidate(candidate, metadata):
+        plan = format_plan(candidate, provisional=True,
+            quality_source=metadata['quality_source'], status=metadata['status'], stage=metadata.get('stage'))
+        on_feasible_candidate(plan)
+
+    solved = search_direct_contact(state,goal,frozen_contact_law(),config=config,duration=target.duration_s,
+                                   on_feasible_candidate=publish_candidate if on_feasible_candidate else None,
+                                   warm_start=warm_surface)
+    candidate = solved.candidate
+    if candidate is None:
+        return None
+    return format_plan(candidate, provisional=False,
+        quality_source='predictor_fine_replay_current_input_fit', status=solved.status,
+        termination=solved.termination, evaluations=solved.evaluations, wall_s=solved.elapsed_s)
 
 
 def world_xml():

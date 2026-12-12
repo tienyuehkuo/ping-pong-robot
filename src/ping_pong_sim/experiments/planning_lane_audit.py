@@ -15,12 +15,12 @@ def main():
     parser.add_argument('--seed', type=int, default=20261213)
     parser.add_argument('--case', type=int, default=22)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--estimator-policy', choices=('finish','refresh'), default='refresh')
+    parser.add_argument('--estimator-policy', choices=('finish','refresh','anytime'), default='refresh')
     args = parser.parse_args()
     batch, _ = make_batch(seed=args.seed, case=args.case, physical=True,
-                          config=TimingConfig(estimator_refresh=args.estimator_policy=='refresh'))
+                          config=TimingConfig(estimator_refresh=args.estimator_policy=='refresh', anytime=args.estimator_policy=='anytime'))
     estimates = [j for j in batch['jobs'] if 'estimation_end_s' in j]
-    plans = [j for j in batch['jobs'] if 'estimate_id' in j]
+    plans = [j for j in batch['jobs'] if 'solver_start_s' in j]
     overlaps = [dict(estimate=e['id'], plan=p['id']) for e in estimates for p in plans
         if max(e['estimation_start_s'], p['solver_start_s']) <
            min(e['estimation_end_s'], p['solver_end_s'])]

@@ -39,3 +39,7 @@ Thus the recorded overlap is real callback overlap, not a plot made by placing i
 - The physical processing timeline shows independent image, estimation and return-hit blocks; blocks within each lane do not overlap. Command/reaction timing remains separate.
 
 Tests: `tests/test_virtual_time.py` covers actual worker overlap, snapshot isolation/causality, coalescing/final drain, lossless frame queues including reordered delivery and legacy settings, command deadlines, and worker failure/shutdown. Native physical-return and browser checks remain necessary; Docker execution must be verified separately.
+
+## Anytime publication prototype
+
+The opt-in physical `anytime` mode adds live worker-to-scheduler publications without completing worker jobs. Flight iterates pass numerical and segment checks; hit incumbents pass predictor fine replay. Each update preserves source provenance; separate revisions prevent superseded provisional/final results from commanding, including updates sharing one observation version. New inputs remain immutable pending snapshots. See [the anytime experiment report](reports/anytime-pipeline-20261212.md) for the limits, measured overhead and reproduction.

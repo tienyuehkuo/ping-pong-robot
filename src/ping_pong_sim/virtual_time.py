@@ -24,6 +24,7 @@ class TimingConfig:
     queue_policy: str = "fifo"
     scheduler: str = "concurrent"
     estimator_refresh: bool = False
+    anytime: bool = False
 
     def __post_init__(self):
         if self.queue_policy == "latest":
@@ -38,9 +39,9 @@ def timing_query_values(query):
         if key not in query:
             continue
         value = query[key][0]
-        if key == "estimator_refresh":
+        if key in ("estimator_refresh", "anytime"):
             if value not in ("true", "false", "1", "0"):
-                raise ValueError("estimator_refresh must be true or false")
+                raise ValueError(f"{key} must be true or false")
             values[key] = value in ("true", "1")
         else:
             values[key] = value if key in ("queue_policy", "scheduler") else float(value)
@@ -48,6 +49,10 @@ def timing_query_values(query):
 
 
 def _validate(config: TimingConfig) -> None:
+    if type(config.anytime) is not bool:
+        raise ValueError("anytime must be boolean")
+    if config.anytime and (config.estimator_refresh or config.scheduler != "concurrent"):
+        raise ValueError("anytime requires concurrent mode without restart-only refresh")
     if type(config.estimator_refresh) is not bool:
         raise ValueError("estimator_refresh must be boolean")
     for name in ("delivery_ms", "jitter_ms", "command_ms", "reaction_ms",
@@ -259,4 +264,4 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
             solve = combined
         return _run_serial_pipeline(captures, config, detect, solve, seed)
     from .concurrent_pipeline import run_concurrent
-    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh)
+    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime)
