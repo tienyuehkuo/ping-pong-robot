@@ -29,7 +29,8 @@ class TableHitDetector:
     def __init__(self, *, surface_z=0., half_length=1.37, half_width=.7625,
                  window_s=.035, horizon_s=.9, min_per_camera=4,
                  angular_gate_rad=.006, max_fit_rms_rad=.004,
-                 position_tolerance_m=.08, refresh_check=None, iteration_callback=None, rail_loops=False):
+                 position_tolerance_m=.08, refresh_check=None, iteration_callback=None, rail_loops=False,
+                 boundary_control=None):
         vals=(surface_z,half_length,half_width,window_s,horizon_s,
               angular_gate_rad,max_fit_rms_rad,position_tolerance_m)
         if not all(math.isfinite(v) for v in vals) or min(vals[1:])<=0 or min_per_camera<3:
@@ -46,6 +47,7 @@ class TableHitDetector:
         self._checkpoint=None
         self._refresh_allowed=True
         self.rail_loops=rail_loops
+        self.boundary_control=boundary_control
         self._tracking=None
         self._disagreement=False
 
@@ -65,6 +67,7 @@ class TableHitDetector:
                     -min((self._world(r,observers) for r in rows),default=0)>=.035)
 
     def _fit(self, rows, observers, previous=None):
+        boundary_control=self.boundary_control
         streams=self._streams(rows,observers)
         saved = self._checkpoint
         self._checkpoint = None
@@ -78,7 +81,11 @@ class TableHitDetector:
             # Bootstrap and first post-bounce fits must complete once.
             if previous is not None and self.refresh_check is not None and self._refresh_allowed:
                 options.update(refresh_check=self.refresh_check, checkpoint=resume)
-            if self.iteration_callback is not None or sliced:
+            # Never interrupt bootstrap or first post-bounce ownership fit.
+            if previous is not None and self._refresh_allowed and boundary_control is not None:
+                options['boundary_control'] = boundary_control
+            if self.iteration_callback is not None or sliced or (
+                    boundary_control is not None and previous is not None and self._refresh_allowed):
                 def publish(candidate):
                     # Never mutate segmentation ownership from a provisional fit.
                     validation = candidate.evaluations.get('validation_status', candidate.status)
@@ -123,6 +130,14 @@ class TableHitDetector:
                     options['iteration_callback'] = publish
             fit=estimate(streams,observers,angular_sigma_rad=.0015,
                          spin_sigma_rad_s=100.,initial_estimate=initial, **options)
+            if fit.evaluations.get('boundary_stop') is not None:
+                # A deliberate stop is not numerical failure and must not
+                # trigger the cold retry below or take completed ownership.
+                self._checkpoint = (previous, OptimizationCheckpoint(fit.epoch, fit.aerodynamics,
+                    np.r_[fit.position, fit.velocity, fit.spin]))
+                if fit.evaluations.get('validation_status') in ('ok', 'weak_spin'):
+                    publish(fit)
+                raise FlightStepPending(*pending)
             if sliced and not fit.evaluations['optimizer_converged']:
                 self._checkpoint = (previous, OptimizationCheckpoint(fit.epoch, fit.aerodynamics,
                     np.r_[fit.position, fit.velocity, fit.spin]))
