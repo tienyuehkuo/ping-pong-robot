@@ -114,7 +114,7 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
              aerodynamics=Aerodynamics(), spin_sigma_rad_s=None,
              max_nfev=100, integration_rtol=1e-7, integration_atol=1e-9,
              prediction_dt=.001, initial_estimate=None,
-             refresh_check=None, checkpoint=None, iteration_callback=None):
+             refresh_check=None, checkpoint=None, iteration_callback=None, step_iterations=None):
     """Estimate world-frame state at earliest corrected timestamp.
 
     streams[k] contains Nx3 (theta, phi, local capture timestamp) rows.
@@ -137,6 +137,8 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
     """
     if type(aerodynamics) is not Aerodynamics:
         raise TypeError("built-in Aerodynamics required")
+    if step_iterations is not None and (type(step_iterations) is not int or step_iterations < 1):
+        raise ValueError('step_iterations must be a positive integer or None')
     if isinstance(max_nfev, bool) or not isinstance(max_nfev, (int, np.integer)) or max_nfev < 1:
         raise ValueError("max_nfev must be a positive integer")
     for name, value in (("integration_rtol", integration_rtol),
@@ -266,11 +268,22 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
                 dict(solver_nfev=intermediate_result.nfev, solver_njev=jac_calls,
                      sensitivity_rollouts=rollouts, iterations=iterations,
                      observations=len(times), initialization=initialization))
-    options = {} if refresh_check is None and iteration_callback is None else dict(callback=callback)
+        if step_iterations is not None and iterations >= step_iterations:
+            # Public SciPy boundary stop. Subsequent calls warm-start x only;
+            # trust radius/Jacobian factorization are deliberately not retained.
+            raise StopIteration
+    options = {} if refresh_check is None and iteration_callback is None and step_iterations is None else dict(callback=callback)
     fit = least_squares(residual, x0, jac=jac, x_scale=scales, max_nfev=max_nfev,
                         ftol=1e-9, xtol=1e-9, gtol=1e-9, **options)
-    return validated(fit.x, fit.success,
+    result = validated(fit.x, fit.success,
         dict(solver_nfev=fit.nfev, solver_njev=fit.njev,
              sensitivity_rollouts=rollouts, observations=len(times),
              initialization=initialization, warm_start_fallback=warm_start_fallback,
-             checkpoint_fallback=checkpoint_fallback))
+             checkpoint_fallback=checkpoint_fallback, optimizer_converged=bool(fit.success),
+             solver_status=int(fit.status), iterations=iterations,
+             snapshot_objective=float(np.dot(residual(fit.x), residual(fit.x)))))
+    if step_iterations is not None:
+        # Numerical/geometry usability is distinct from optimizer convergence.
+        result.evaluations['validation_status'] = validated(fit.x, True, {}).status
+        result.evaluations['provisional'] = not bool(fit.success)
+    return result

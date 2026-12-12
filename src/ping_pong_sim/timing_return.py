@@ -105,9 +105,47 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None,
     candidate = solved.candidate
     if candidate is None:
         return None
-    return format_plan(candidate, provisional=False,
+    plan = format_plan(candidate, provisional=False,
         quality_source='predictor_fine_replay_current_input_fit', status=solved.status,
         termination=solved.termination, evaluations=solved.evaluations, wall_s=solved.elapsed_s)
+    plan.update(optimizer_iterations=solved.optimizer_iterations,
+                optimizer_converged=solved.optimizer_converged)
+    return plan
+
+
+class ReturnStepSession:
+    """One bounded public SLSQP slice per step, retaining a feasible surface.
+
+    Only x is warm-started: SLSQP Hessian/state is NOT continued. Every new fit
+    replays that surface through the contact and fine flight validators. Costs
+    are compared only for identical immutable source revisions.
+    """
+    def __init__(self):
+        self.incumbent = None
+        self.segment = None
+        self.source = None
+        self.steps = 0
+
+    def step(self, fit, deadline_s, target, *, segment, source):
+        if segment != self.segment:
+            self.incumbent = None
+        same_input = segment == self.segment and source == self.source
+        self.steps = self.steps+1 if same_input else 1
+        previous = self.incumbent if same_input else None
+        candidate = plan_return(fit, deadline_s, target, warm_start=self.incumbent,
+            search_config=DirectContactConfig(wall_time_s=.08, max_evaluations=32,
+                max_iterations=1, starts=1, verification_candidates=2, dt=.064, verify_dt=.001))
+        if previous is not None and (candidate is None or
+                previous['predicted_target_error_m'] <= candidate['predicted_target_error_m']):
+            candidate = previous
+        self.incumbent = candidate
+        self.segment, self.source = segment, source
+        if candidate is not None:
+            candidate = dict(candidate, provisional=True, optimizer_converged=candidate.get('optimizer_converged', False),
+                rail_step=self.steps, rail_source_revision=source,
+                solver_continuation='warm iterate only; SLSQP state not retained')
+        return candidate, self.steps < 16 and (candidate is None or
+            (candidate['solver_status'] != 'target_met' and not candidate.get('optimizer_converged', False)))
 
 
 def world_xml():
