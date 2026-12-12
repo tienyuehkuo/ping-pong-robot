@@ -114,7 +114,8 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
              aerodynamics=Aerodynamics(), spin_sigma_rad_s=None,
              max_nfev=100, integration_rtol=1e-7, integration_atol=1e-9,
              prediction_dt=.001, initial_estimate=None,
-             refresh_check=None, checkpoint=None, iteration_callback=None, step_iterations=None):
+             refresh_check=None, checkpoint=None, iteration_callback=None, step_iterations=None,
+             boundary_control=None):
     """Estimate world-frame state at earliest corrected timestamp.
 
     streams[k] contains Nx3 (theta, phi, local capture timestamp) rows.
@@ -187,6 +188,7 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
     rollouts = 0
     jac_calls = 0
     iterations = 0
+    boundary_stop = None
     def joint(x):
         nonlocal rollouts
         if cache[0] is None or not np.array_equal(cache[0], x):
@@ -242,7 +244,7 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
         best_objective = float(np.dot(residual(baseline), residual(baseline)))
 
     def callback(intermediate_result):
-        nonlocal iterations, best_objective
+        nonlocal iterations, best_objective, boundary_stop
         iterations += 1
         if iteration_callback is not None:
             try:
@@ -260,6 +262,12 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
                     best_objective = objective
                     candidate.evaluations['snapshot_objective'] = objective
                     iteration_callback(candidate)
+        if boundary_control is not None:
+            boundary_stop = boundary_control.check()
+            if boundary_stop is not None:
+                # Public least_squares callback boundary; preserve its accepted
+                # iterate and return through the normal validation path.
+                raise StopIteration
         if refresh_check is not None and refresh_check(iterations):
             # SciPy supplies the current accepted trust-region iterate, not an
             # arbitrary residual trial. Do not publish it as a converged fit.
@@ -272,7 +280,7 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
             # Public SciPy boundary stop. Subsequent calls warm-start x only;
             # trust radius/Jacobian factorization are deliberately not retained.
             raise StopIteration
-    options = {} if refresh_check is None and iteration_callback is None and step_iterations is None else dict(callback=callback)
+    options = {} if refresh_check is None and iteration_callback is None and step_iterations is None and boundary_control is None else dict(callback=callback)
     fit = least_squares(residual, x0, jac=jac, x_scale=scales, max_nfev=max_nfev,
                         ftol=1e-9, xtol=1e-9, gtol=1e-9, **options)
     result = validated(fit.x, fit.success,
@@ -281,8 +289,9 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
              initialization=initialization, warm_start_fallback=warm_start_fallback,
              checkpoint_fallback=checkpoint_fallback, optimizer_converged=bool(fit.success),
              solver_status=int(fit.status), iterations=iterations,
+             boundary_stop=boundary_stop,
              snapshot_objective=float(np.dot(residual(fit.x), residual(fit.x)))))
-    if step_iterations is not None:
+    if step_iterations is not None or boundary_stop is not None:
         # Numerical/geometry usability is distinct from optimizer convergence.
         result.evaluations['validation_status'] = validated(fit.x, True, {}).status
         result.evaluations['provisional'] = not bool(fit.success)

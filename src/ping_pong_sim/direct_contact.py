@@ -80,7 +80,7 @@ class _Budget(Exception):pass
 def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLaw(.8,.3),
                           ball=BallProperties(), *, config=DirectContactConfig(),
                           seed=7, duration=None, initial_surfaces=(), aerodynamics=Aerodynamics(),
-                          on_feasible_candidate=None, warm_start=None):
+                          on_feasible_candidate=None, warm_start=None, boundary_control=None):
     """Optimize racket normal/point velocity against the ORIGINAL final-state goals.
 
     Public inputs/results are world-frame. The entire search, contact predictor,
@@ -132,7 +132,8 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
     result = _search_local_contact(local_incoming, local_target, law, ball,
         config=config, seed=seed, duration=duration, initial_surfaces=local_guesses,
         aerodynamics=local_aero, _started=started,
-        on_feasible_candidate=publish_local if on_feasible_candidate is not None else None)
+        on_feasible_candidate=publish_local if on_feasible_candidate is not None else None,
+        boundary_control=boundary_control)
     candidate = result.candidate
     if candidate is not None:
         def world_state(state):
@@ -152,7 +153,8 @@ def _rotate_surface(surface, rotate):
 
 
 def _search_local_contact(incoming, target, law, ball, *, config, seed, duration,
-                          initial_surfaces, aerodynamics, _started, on_feasible_candidate=None):
+                          initial_surfaces, aerodynamics, _started, on_feasible_candidate=None,
+                          boundary_control=None):
     """Entire contact/flight/objective chain in the fixed launch-yaw frame."""
     started = _started
     if not isinstance(incoming,BallState) or not isinstance(target,ShotTarget):raise ValueError('Expected BallState and ShotTarget')
@@ -235,6 +237,9 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
                 quality_source='predictor_fine_replay_current_input_fit',stage=stage))
     def objective(x):
         nonlocal count,unsupported
+        if boundary_control is not None:
+            reason=boundary_control.check()
+            if reason is not None:raise _Budget('boundary_'+reason)
         if count>=search_limit:raise _Budget('evaluation_budget')
         if time.monotonic()-started>=config.wall_time_s:raise _Budget('time_budget')
         if count>=local_limit:raise _Budget('start_budget')
@@ -270,6 +275,11 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
     if count>=search_limit:termination='evaluation_budget'
     best=published_best;rejected=0
     for coarse in hall:
+        if boundary_control is not None:
+            reason=boundary_control.check()
+            if reason is not None:
+                termination='boundary_'+reason
+                break
         count+=1
         try:
             fine,valid,_=roll(coarse.surface,coarse.duration,config.verify_dt)

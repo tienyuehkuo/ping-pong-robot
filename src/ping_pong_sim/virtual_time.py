@@ -26,6 +26,7 @@ class TimingConfig:
     estimator_refresh: bool = False
     anytime: bool = False
     rail_loops: bool = False
+    persistent_rails: bool = False
     protect_detection: bool = False
 
     def __post_init__(self):
@@ -41,7 +42,7 @@ def timing_query_values(query):
         if key not in query:
             continue
         value = query[key][0]
-        if key in ("estimator_refresh", "anytime", "rail_loops", "protect_detection"):
+        if key in ("estimator_refresh", "anytime", "rail_loops", "persistent_rails", "protect_detection"):
             if value not in ("true", "false", "1", "0"):
                 raise ValueError(f"{key} must be true or false")
             values[key] = value in ("true", "1")
@@ -53,12 +54,16 @@ def timing_query_values(query):
 def _validate(config: TimingConfig) -> None:
     if type(config.rail_loops) is not bool:
         raise ValueError("rail_loops must be boolean")
+    if type(config.persistent_rails) is not bool:
+        raise ValueError("persistent_rails must be boolean")
     if type(config.protect_detection) is not bool:
         raise ValueError("protect_detection must be boolean")
-    if config.protect_detection and (not config.rail_loops or config.scheduler != "concurrent"):
-        raise ValueError("protect_detection requires rail_loops and concurrent mode")
-    if config.rail_loops and (config.anytime or config.estimator_refresh or config.scheduler != "concurrent"):
-        raise ValueError("rail_loops requires concurrent mode without anytime or estimator_refresh")
+    if config.protect_detection and (not (config.rail_loops or config.persistent_rails) or config.scheduler != "concurrent"):
+        raise ValueError("protect_detection requires a rail experiment and concurrent mode")
+    if config.rail_loops and (config.anytime or config.estimator_refresh or config.persistent_rails or config.scheduler != "concurrent"):
+        raise ValueError("rail_loops requires concurrent mode without other progressive/restart experiments")
+    if config.persistent_rails and (config.rail_loops or config.anytime or config.estimator_refresh or config.scheduler != "concurrent"):
+        raise ValueError("persistent_rails requires concurrent mode without other progressive/restart experiments")
     if type(config.anytime) is not bool:
         raise ValueError("anytime must be boolean")
     if config.anytime and (config.estimator_refresh or config.scheduler != "concurrent"):
@@ -249,8 +254,8 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
     Serial mode composes the callbacks without concurrency for baseline fixtures.
     Deterministic virtual callbacks are for modeled-cost tests, not a contention benchmark.
     """
-    if config.rail_loops and (not realtime or plan is None):
-        raise ValueError("rail_loops requires actual threaded physical estimation/planning lanes")
+    if (config.rail_loops or config.persistent_rails) and (not realtime or plan is None):
+        raise ValueError("rail experiments require actual threaded physical estimation/planning lanes")
     if config.scheduler == "serial":
         if refresh is not None:
             raise ValueError("cooperative refresh requires the concurrent scheduler")
@@ -276,4 +281,4 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
             solve = combined
         return _run_serial_pipeline(captures, config, detect, solve, seed)
     from .concurrent_pipeline import run_concurrent
-    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime)
+    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime or config.persistent_rails)

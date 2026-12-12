@@ -118,6 +118,23 @@ def test_unusable_pending_flight_step_does_not_publish_hold_or_supersede():
     assert out['metrics']['superseded_solutions'] == 0
 
 
+def test_persistent_rails_is_distinct_default_off_mode():
+    from ping_pong_sim.virtual_time import _validate
+    from ping_pong_sim.demos.lab_app import configuration
+    assert TimingConfig().persistent_rails is False
+    assert timing_query_values({'persistent_rails':['true']}) == {'persistent_rails': True}
+    assert configuration({'persistent_rails':['1']})['timing']['persistent_rails'] is True
+    _validate(TimingConfig(persistent_rails=True, protect_detection=True))
+    for kwargs in ({'rail_loops': True, 'persistent_rails': True},
+                   {'persistent_rails': True, 'anytime': True},
+                   {'persistent_rails': True, 'estimator_refresh': True},
+                   {'persistent_rails': True, 'scheduler': 'serial'}):
+        with pytest.raises(ValueError):
+            TimingConfig(**kwargs)
+    with pytest.raises(ValueError):
+        run_pipeline([], TimingConfig(persistent_rails=True), plan=lambda x: (x, 0.))
+
+
 def test_loop_work_stops_at_deadline_but_detection_drains():
     captures=[dict(id=str(i),camera=0,capture_s=i*.002) for i in range(3)]
     out=run_pipeline(captures,config(),lambda c:(c['id'],0.),
@@ -248,9 +265,9 @@ def test_real_query_api_and_ui_wiring():
     html=files('ping_pong_sim').joinpath('data/closed_loop_demo.html').read_text()
     shell=files('ping_pong_sim').joinpath('data/lab_shell.html').read_text()
     assert 'id="rail_loops"' in html
-    assert "'anytime','rail_loops','target_x'" in html
-    assert "'anytime','rail_loops','target_x'" in shell
-    assert "for(const mode of ['rail_loops','anytime','estimator_refresh'])" in html
+    assert "'anytime','rail_loops','persistent_rails','target_x'" in html
+    assert "'anytime','rail_loops','persistent_rails','target_x'" in shell
+    assert "for(const mode of ['rail_loops','persistent_rails','anytime','estimator_refresh'])" in html
     for kwargs in ({'anytime':True},{'estimator_refresh':True},{'scheduler':'serial'}):
         with pytest.raises(ValueError): config(**kwargs)
     with pytest.raises(ValueError): TimingConfig(rail_loops=1)

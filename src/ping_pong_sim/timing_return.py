@@ -48,7 +48,7 @@ def frozen_contact_law():
 
 
 def plan_return(fit, deadline_s, target=None, *, search_config=None,
-                on_feasible_candidate=None, warm_start=None):
+                on_feasible_candidate=None, warm_start=None, boundary_control=None):
     """Reuse accepted direct racket-contact/free-flight search on RGB estimates only.
 
     All search and fine verification run inside the scheduler's measured solve.
@@ -101,7 +101,7 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None,
 
     solved = search_direct_contact(state,goal,frozen_contact_law(),config=config,duration=target.duration_s,
                                    on_feasible_candidate=publish_candidate if on_feasible_candidate else None,
-                                   warm_start=warm_surface)
+                                   warm_start=warm_surface, boundary_control=boundary_control)
     candidate = solved.candidate
     if candidate is None:
         return None

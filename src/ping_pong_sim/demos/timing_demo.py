@@ -54,8 +54,8 @@ def plan_points(update, deadline):
 
 def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False, target=None):
     config = config or TimingConfig()
-    if config.rail_loops and not physical:
-        raise ValueError('rail_loops requires physical=True')
+    if (config.rail_loops or config.persistent_rails) and not physical:
+        raise ValueError('rail experiments require physical=True')
     if config.protect_detection and not physical:
         raise ValueError('protect_detection requires physical=True')
     validate(seed, case, mode)
@@ -103,7 +103,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         result['provisional'] = bool(fit.evaluations.get('provisional'))
         return result
 
-    def solve(snapshot, emit=None):
+    def solve(snapshot, emit=None, control=None):
+        if table_hit_detector is not None:
+            table_hit_detector.boundary_control = control if config.persistent_rails else None
         streams = []
         for camera in range(2):
             rows = [o['observation']['row'] for o in snapshot
@@ -170,7 +172,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     from ..timing_return import ReturnStepSession
     return_steps = ReturnStepSession()
 
-    def plan(result, emit=None):
+    def plan(result, emit=None, control=None):
         nonlocal incumbent, incumbent_segment
         from ..timing_return import plan_return
         fit = result.get('_fit') if config.rail_loops else result.pop('_fit', None)
@@ -200,6 +202,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                     result.update(return_plan=None, rail_continue=False)
             else:
                 options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
+                if config.persistent_rails and control is not None:
+                    options['boundary_control'] = control
                 result['return_plan'] = (plan_return(fit, config.hit_time_s, target, **options)
                     if fit is not None and not result.get('blocks_previous_plan') else None)
             if emit is not None and result['return_plan'] is not None:
