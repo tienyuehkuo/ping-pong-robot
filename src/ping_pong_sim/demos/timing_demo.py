@@ -37,6 +37,8 @@ def plan_points(update, deadline):
 
 def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False, target=None):
     config = config or TimingConfig()
+    if config.rail_loops and not physical:
+        raise ValueError('rail_loops requires physical=True')
     validate(seed, case, mode)
     started = perf_counter()
     times, cameras, images, _, _ = render_case(seed, case)
@@ -58,7 +60,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         if config.estimator_refresh and config.scheduler == 'concurrent':
             refresh = EstimationRefresh()
         table_hit_detector = TableHitDetector(
-            refresh_check=None if refresh is None else refresh.should_interrupt)
+            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops)
 
     def detect(capture):
         camera = capture['camera']
@@ -122,6 +124,15 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             if physical:
                 result['_fit'] = fit
                 result['return_plan'] = None
+        except FlightStepPending as exc:
+            # A usable numerical iterate is not a completed detector owner.
+            # Re-enter the detector on the next immutable scheduler snapshot.
+            if exc.candidate is not None:
+                result = flight_result(exc.candidate, exc.audit, streams)
+            else:
+                result = dict(status='flight_step_pending', retained=[len(s) for s in streams],
+                    curve_times_s=[], curve_world=[], return_plan=None, rail_publish=False)
+            result.update(rail_continue=True, optimizer_converged=False)
         except EstimationInterrupted as exc:
             refresh.interrupted(exc)
             return None, perf_counter()-wall
@@ -141,11 +152,14 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
 
     incumbent = None
     incumbent_segment = None
+    from ..table_hit_detection import FlightStepPending
+    from ..timing_return import ReturnStepSession
+    return_steps = ReturnStepSession()
 
     def plan(result, emit=None):
         nonlocal incumbent, incumbent_segment
         from ..timing_return import plan_return
-        fit = result.pop('_fit', None)
+        fit = result.get('_fit') if config.rail_loops else result.pop('_fit', None)
         segment = ((result.get('table_hit') or {}).get('segment'),
                    None if fit is None else fit.epoch, result.get('plan_epoch'))
         if result.get('blocks_previous_plan') or segment != incumbent_segment:
@@ -161,9 +175,19 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                     update = deepcopy(result)
                     update.update(return_plan=deepcopy(plan), provisional=True)
                     emit(update)
-            options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
-            result['return_plan'] = (plan_return(fit, config.hit_time_s, target, **options)
-                if fit is not None and not result.get('blocks_previous_plan') else None)
+            if config.rail_loops:
+                if fit is not None and not result.get('blocks_previous_plan'):
+                    result['return_plan'], result['rail_continue'] = return_steps.step(
+                        fit, config.hit_time_s, target, segment=segment,
+                        source=result['rail_source_revision'])
+                    result['provisional'] = True
+                else:
+                    return_steps.incumbent = None
+                    result.update(return_plan=None, rail_continue=False)
+            else:
+                options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
+                result['return_plan'] = (plan_return(fit, config.hit_time_s, target, **options)
+                    if fit is not None and not result.get('blocks_previous_plan') else None)
             if emit is not None and result['return_plan'] is not None:
                 incumbent = result['return_plan']
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:

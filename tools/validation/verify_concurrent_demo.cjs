@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
  try {
   const page=await browser.newPage({viewport:{width:1440,height:1100},acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.addInitScript(flags=>{if(location.pathname.startsWith('/lab/'))sessionStorage.setItem('ping-pong-lab-config-v1',JSON.stringify({queue_policy:'latest',estimator_refresh:flags.refresh?'true':'false',anytime:flags.anytime?'true':'false'}))},{refresh:process.env.ESTIMATOR_REFRESH==='1',anytime:process.env.ANYTIME==='1'});
+  await page.addInitScript(flags=>{if(location.pathname.startsWith('/lab/'))sessionStorage.setItem('ping-pong-lab-config-v1',JSON.stringify({queue_policy:'latest',estimator_refresh:flags.refresh?'true':'false',anytime:flags.anytime?'true':'false',rail_loops:flags.loops?'true':'false'}))},{refresh:process.env.ESTIMATOR_REFRESH==='1',anytime:process.env.ANYTIME==='1',loops:process.env.RAIL_LOOPS==='1'});
   await page.goto(process.env.DEMO_URL||'http://127.0.0.1:18776/');
   await page.waitForFunction(()=>window.demoStats&&(demoStats.ready||demoStats.error),null,{timeout:300000});
   assert(!await page.evaluate(()=>demoStats.error));
@@ -17,6 +17,10 @@ const assert=require('node:assert/strict');
   assert.equal(b.timing.scheduler,'concurrent');
   const refreshEnabled=process.env.ESTIMATOR_REFRESH==='1';
   const anytimeEnabled=process.env.ANYTIME==='1';
+  const loopsEnabled=process.env.RAIL_LOOPS==='1';
+  assert.equal(b.timing.rail_loops,loopsEnabled);
+  assert.equal(b.scheduler_execution.rail_loops.enabled,loopsEnabled);
+  assert.equal(await page.locator('#rail_loops').inputValue(),String(loopsEnabled));
   assert.equal(b.timing.anytime,anytimeEnabled);
   assert.equal(b.scheduler_execution.anytime,anytimeEnabled);
   assert.equal(await page.locator('#anytime').inputValue(),String(anytimeEnabled));
@@ -70,8 +74,13 @@ const assert=require('node:assert/strict');
    const times=j.consumed_capture_ids.map(cid=>jobs.get(cid).capture_s);
    assert(times.every((t,i)=>i===0||t>=times[i-1]),'snapshot must preserve capture-time order');
   }
-  assert.deepEqual([...estimateJobs.at(-1).consumed_capture_ids].sort(),deliveredIds,'final solve must contain the complete delivered history');
-  for(let i=1;i<b.updates.length;i++)assert(anytimeEnabled?b.updates[i].observation_version>=b.updates[i-1].observation_version:b.updates[i].observation_version>b.updates[i-1].observation_version);
+  if(!loopsEnabled)assert.deepEqual([...estimateJobs.at(-1).consumed_capture_ids].sort(),deliveredIds,'final solve must contain the complete delivered history');
+  if(loopsEnabled){
+   assert(estimateJobs.some(j=>j.optimizer_iterations===1),'native bounded flight step exercised');
+   assert(solveJobs.length>0&&solveJobs.every(j=>j.rail_step>=1));
+   for(const j of estimateJobs){const ready=processed.filter(d=>d.detection_end_s<=j.estimation_start_s-1e-8).map(d=>d.id);assert(ready.every(id=>j.consumed_capture_ids.includes(id)),'each boundary adopts all completed observations');}
+  }
+  for(let i=1;i<b.updates.length;i++)assert((anytimeEnabled||loopsEnabled)?b.updates[i].observation_version>=b.updates[i-1].observation_version:b.updates[i].observation_version>b.updates[i-1].observation_version);
   for(const e of b.events){assert(e.delivered.every(d=>!d||d.arrival_s<=e.time_s+1e-8));if(e.table_hit_detection)assert(e.table_hit_detection.available_s<=e.time_s)}
   assert(await page.locator('#processingSection').isVisible());
   assert.equal(await page.locator('#ignored').count(),0);

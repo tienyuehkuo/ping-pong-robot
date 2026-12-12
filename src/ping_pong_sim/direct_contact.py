@@ -70,6 +70,8 @@ class DirectContactResult:
     rejected_replays: int
     optimizer_reports: tuple
     message: str = 'Predictor-only fixed-contact, collision-free flight; no global optimum or arm feasibility guarantee.'
+    optimizer_iterations: int = 0
+    optimizer_converged: bool = False
 
 
 class _Budget(Exception):pass
@@ -200,6 +202,7 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
     reserve=min(config.verification_candidates,max(1,config.max_evaluations//4))
     search_limit=config.max_evaluations-reserve
     count=0;unsupported=0;completed=0;termination='finished';reports=[];hall=[]
+    optimizer_iterations=0;optimizer_converged=False
     def remember(c):
         # Distinct nearby starts still compete; keep the lowest coarse costs.
         hall.append(c);hall.sort(key=lambda c:c.cost)
@@ -256,6 +259,8 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
                 constraints=[{'type':'ineq','fun':lambda z:1.-np.dot(z[2:5],z[2:5])}],
                 callback=(None if on_feasible_candidate is None else lambda x: publish_best('optimizer_iteration')),
                 options={'maxiter':config.max_iterations,'ftol':1e-10})
+            optimizer_iterations += int(result.nit)
+            optimizer_converged = optimizer_converged or bool(result.success)
             reports.append(str(result.message));completed+=1
             publish_best('optimizer_boundary')
         except _Budget as exc:
@@ -275,4 +280,5 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
         except (UnsupportedRegime,ValueError,FloatingPointError,OverflowError):rejected+=1
     status='unsupported_regime' if best is None and unsupported else 'no_valid_candidate' if best is None else 'best_effort'
     if best is not None and all(getattr(target,f.name).tolerance is not None and abs(best.errors[f.name])<=getattr(target,f.name).tolerance for f in fields(target) if getattr(target,f.name) is not None):status='target_met'
-    return DirectContactResult(status,best,termination,count,time.monotonic()-started,completed,rejected,tuple(reports))
+    return DirectContactResult(status,best,termination,count,time.monotonic()-started,completed,rejected,tuple(reports),
+        optimizer_iterations=optimizer_iterations,optimizer_converged=optimizer_converged)

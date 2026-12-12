@@ -13,6 +13,9 @@ from threading import Event
 def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None, refresh=None, anytime=False):
     from .virtual_time import _validate
     _validate(config)
+    loops = config.rail_loops
+    if loops and (not realtime or plan is None or refresh is not None):
+        raise ValueError('rail_loops requires threaded separate lanes without refresh')
     if refresh is not None and plan is None:
         raise ValueError('refresh requires separate estimation/planning lanes')
     if anytime and (not realtime or plan is None):
@@ -55,6 +58,11 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                'modeled concurrent lanes using callback-reported costs; not measured concurrent throughput',
         lanes=['perception','estimation','return_planning'] if plan is not None else ['perception','estimation_planning'])
     execution['anytime'] = anytime
+    execution['rail_loops'] = dict(enabled=loops, max_steps_per_input=16, max_steps_per_lane=128,
+        continuation='warm-started public SciPy slices; optimizer internal state is not retained')
+    loop_steps = {'estimation': 0, 'solver': 0}
+    input_steps = {}
+    metrics.update(rail_budget_stops=0, rail_deadline_stops=0)
     metrics.update(provisional_estimates=0, provisional_solutions=0, superseded_solutions=0)
     execution['estimator_refresh'] = dict(enabled=refresh is not None,
         min_iterations=None if refresh is None else refresh.min_iterations,
@@ -103,12 +111,21 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         job[stage+'_start_s'] = start
         job[stage+'_end_s'] = end
         job[stage if stage=='detection' else stage+'_result'] = value
+        if loops and stage != 'detection':
+            job['rail_step'] = loop_steps[stage]
+            if isinstance(value, dict):
+                detail = value.get('estimator', {}).get('evaluations', {}) if stage == 'estimation' else (value.get('return_plan') or {})
+                job['optimizer_iterations'] = detail.get('iterations') if stage == 'estimation' else detail.get('optimizer_iterations')
+                job['optimizer_converged'] = detail.get('optimizer_converged', False)
+                job['provisional'] = bool(value.get('provisional'))
         lane = ('perception' if stage == 'detection' else
                 'estimation' if stage == 'estimation' else
                 'return_planning' if plan is not None else 'estimation_planning')
         trace.append(dict(stage=stage, lane=lane,
             start_s=start,end_s=end,id=job['id'],camera=job['camera'],capture_s=job['capture_s'],
-            age_s=start-job['capture_s'],consumed_capture_ids=job.get('consumed_capture_ids',[])))
+            age_s=start-job['capture_s'],consumed_capture_ids=job.get('consumed_capture_ids',[]),
+            source_revision=job.get('source_revision'), rail_step=job.get('rail_step'),
+            optimizer_iterations=job.get('optimizer_iterations')))
         metrics[stage+'_busy_s'] += end-start
         metrics['worker_busy_s'] += end-start  # Sum of lane occupancy, NOT elapsed time.
         push(end,0,stage,(job,value))
@@ -129,6 +146,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         if busy[estimate_stage] or not dirty:
             return
         dirty = False
+        if loops and not allow_step('estimation', len(observations), now):
+            return
         version += 1
         snapshot = deepcopy(observations)
         latest = snapshot[-1]
@@ -136,6 +155,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         job = dict(id=('estimate:' if plan is not None else 'solve:')+str(version),camera=latest['camera'],capture_s=latest['capture_s'],
             observation_version=version,consumed_capture_ids=[o['id'] for o in snapshot],
             latest_capture_s=max(o['capture_s'] for o in snapshot),status='solving')
+        job['source_revision'] = len(observations)
         jobs.append(job)
         if refresh is not None:
             refresh.start()
@@ -147,16 +167,36 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             return
         source, value = pending_plan
         pending_plan = None
+        if loops and not allow_step('solver', source.get('estimate_revision'), now):
+            return
         job = {k:deepcopy(source[k]) for k in ('camera','capture_s','observation_version',
                'consumed_capture_ids','latest_capture_s')}
         publication_serial += 1
         job.update(id=('plan:'+str(source['observation_version'])+':'+str(publication_serial)) if anytime else 'plan:'+str(source['observation_version']), status='planning',
                    estimate_id=source['id'], estimate_available_s=source['estimation_available_s'],
                    estimate_revision=source.get('estimate_revision'))
+        if loops:
+            value['rail_source_revision'] = source.get('estimate_revision')
+            job['source_revision'] = source.get('estimate_revision')
+            job['id'] += ':step:'+str(loop_steps['solver'])
         jobs.append(job)
-        if anytime and isinstance(value, dict):
+        if (anytime or loops) and isinstance(value, dict):
             value['plan_epoch'] = blocked_version
         schedule('solver',job,value,plan,now)
+
+    def allow_step(stage, source, now):
+        # No new numerical work after the physical command deadline. Already
+        # running work and the lossless frame FIFO still drain and are charged.
+        key = (stage, source)
+        if now+(config.command_ms+config.reaction_ms)/1000 >= config.hit_time_s:
+            metrics['rail_deadline_stops'] += 1
+            return False
+        if loop_steps[stage] >= 128 or input_steps.get(key, 0) >= 16:
+            metrics['rail_budget_stops'] += 1
+            return False
+        loop_steps[stage] += 1
+        input_steps[key] = input_steps.get(key, 0)+1
+        return True
 
     def publish(job, result, now):
         effective = now+(config.command_ms+config.reaction_ms)/1000
@@ -166,6 +206,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             observation_version=job['observation_version'],consumed_capture_ids=job['consumed_capture_ids'],
             result=deepcopy(result),expired=expired,activated=not expired)
         update['estimate_id'] = job.get('estimate_id')
+        update['estimate_revision'] = job.get('estimate_revision')
         update['provisional'] = job.get('provisional', False)
         updates.append(update)
         metrics['updates_expired' if expired else 'updates_activated'] += 1
@@ -277,7 +318,10 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                         metrics['interrupted_rollouts'] += costs['sensitivity_rollouts']
                 if result is not None:
                     metrics['estimates_completed'] += 1
-                    accept_estimate(job, result, now)
+                    if not (loops and isinstance(result, dict) and result.get('rail_publish') is False):
+                        accept_estimate(job, result, now)
+                    if loops and isinstance(result, dict) and result.get('rail_continue', False):
+                        dirty = True
                 dispatch_solver(now)
             elif kind == 'solver':
                 job,result = data
@@ -286,11 +330,22 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 if result is not None:
                     metrics['solves_completed'] += 1
                     if (plan is None or job['observation_version'] > blocked_version) and (
-                            not anytime or job.get('estimate_revision') == estimate_revision):
-                        publish(job, result, now)
+                            not (anytime or loops) or job.get('estimate_revision') == estimate_revision):
+                        if loops and isinstance(result, dict) and 'return_plan' in result and result['return_plan'] is None and not result.get('blocks_previous_plan'):
+                            job['status'] = 'no_feasible_candidate'
+                        else:
+                            publish(job, result, now)
                     else:
                         job['status'] = 'invalidated_by_estimate'
-                        metrics['superseded_solutions'] += int(anytime)
+                        if loops:
+                            job['rejected_candidate'] = dict(reason='newer_estimate_requires_revalidation',
+                                source_revision=job.get('estimate_revision'), newest_revision=estimate_revision,
+                                had_feasible_plan=isinstance(result, dict) and result.get('return_plan') is not None)
+                        metrics['superseded_solutions'] += int(anytime or loops)
+                if loops and result is not None and result.get('rail_continue', False) and pending_plan is None and job.get('estimate_revision') == estimate_revision:
+                    # Retain the immutable source fit, not a worker-mutated result.
+                    source = dict(job, id=job['estimate_id'], estimation_available_s=job['estimate_available_s'])
+                    pending_plan = (source, deepcopy(result))
                 if plan is not None:
                     dispatch_plan(now)
                 else:
