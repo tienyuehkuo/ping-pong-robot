@@ -10,7 +10,7 @@ from .timing_demo import Demo as TimingDemo, make_batch
 from .rgb_demo import handler
 from .rgb_table_scene import flight_info
 from ..timing_return import execute_return, eligible_return_updates, ReturnTarget
-from ..virtual_time import TimingConfig
+from ..virtual_time import TimingConfig, timing_query_values
 from .closed_loop_render import render_execution
 
 
@@ -143,8 +143,7 @@ class Demo(TimingDemo):
 
 
 def generate_query(demo,query):
-    values={key:(query[key][0] if key in ('queue_policy','scheduler') else float(query[key][0]))
-            for key in TimingConfig.__dataclass_fields__ if key in query}
+    values=timing_query_values(query)
     target=ReturnTarget(**{key:float(query['target_'+key][0])
                          for key in ReturnTarget.__dataclass_fields__ if 'target_'+key in query})
     return demo.generate(int(query.get('seed',['20261207'])[0]),

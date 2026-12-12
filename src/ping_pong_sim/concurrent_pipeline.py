@@ -8,9 +8,11 @@ import random
 import time
 
 
-def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None):
+def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None, refresh=None):
     from .virtual_time import _validate
     _validate(config)
+    if refresh is not None and plan is None:
+        raise ValueError('refresh requires separate estimation/planning lanes')
     detect = detect or (lambda c: (c.get('payload'), 0.))
     solve = solve or (lambda obs: (list(obs), 0.))
     captures = sorted((dict(c) for c in captures), key=lambda c: (float(c['capture_s']), str(c['id'])))
@@ -41,11 +43,15 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
     metrics = dict(captures=len(captures), delivered=0, stale_dropped=0, queue_dropped=0,
         detections_completed=0, solves_completed=0, updates_eligible=0, updates_activated=0,
         updates_expired=0, worker_busy_s=0., detection_busy_s=0., solver_busy_s=0., solver_requests_coalesced=0)
-    metrics.update(estimation_busy_s=0., estimates_completed=0, planner_requests_coalesced=0)
+    metrics.update(estimation_busy_s=0., estimates_completed=0, planner_requests_coalesced=0,
+                   estimation_interruptions=0, interrupted_nfev=0, interrupted_rollouts=0)
     execution = dict(backend='threaded' if realtime else 'virtual',
         timing='monotonic elapsed time including concurrent callback contention and dispatch; rendering excluded' if realtime else
                'modeled concurrent lanes using callback-reported costs; not measured concurrent throughput',
         lanes=['perception','estimation','return_planning'] if plan is not None else ['perception','estimation_planning'])
+    execution['estimator_refresh'] = dict(enabled=refresh is not None,
+        min_iterations=None if refresh is None else refresh.min_iterations,
+        max_consecutive_interruptions=None if refresh is None else refresh.max_interruptions)
     pool = ThreadPoolExecutor(max_workers=3 if plan is not None else 2, thread_name_prefix='ping-pong') if realtime else None
     futures = {}
     epoch = time.perf_counter()
@@ -112,6 +118,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             observation_version=version,consumed_capture_ids=[o['id'] for o in snapshot],
             latest_capture_s=max(o['capture_s'] for o in snapshot),status='solving')
         jobs.append(job)
+        if refresh is not None:
+            refresh.start()
         schedule(estimate_stage,job,snapshot,solve,now)
 
     def dispatch_plan(now):
@@ -174,6 +182,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 if dirty:
                     metrics['solver_requests_coalesced'] += 1
                 dirty = True
+                if refresh is not None and busy['estimation']:
+                    refresh.request()
                 dispatch_solver(now)
                 dispatch_detection(now)
             elif kind == 'estimation':
@@ -181,6 +191,15 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 busy['estimation'] = False
                 job['status'] = 'estimated'
                 job['estimation_available_s'] = now
+                if refresh is not None:
+                    detail = refresh.finish(result)
+                    job['refresh'] = detail
+                    if detail['interrupted']:
+                        job['status'] = 'interrupted_for_refresh'
+                        metrics['estimation_interruptions'] += 1
+                        costs = detail['interrupted_evaluations']
+                        metrics['interrupted_nfev'] += costs['solver_nfev']
+                        metrics['interrupted_rollouts'] += costs['sensitivity_rollouts']
                 if result is not None:
                     metrics['estimates_completed'] += 1
                     estimates.append(dict(id=job['id'],available_s=now,

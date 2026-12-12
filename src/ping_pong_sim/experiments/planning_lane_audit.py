@@ -7,6 +7,7 @@ import argparse
 import json
 from pathlib import Path
 from ..demos.timing_demo import make_batch
+from ..virtual_time import TimingConfig
 
 
 def main():
@@ -14,8 +15,10 @@ def main():
     parser.add_argument('--seed', type=int, default=20261213)
     parser.add_argument('--case', type=int, default=22)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--estimator-policy', choices=('finish','refresh'), default='refresh')
     args = parser.parse_args()
-    batch, _ = make_batch(seed=args.seed, case=args.case, physical=True)
+    batch, _ = make_batch(seed=args.seed, case=args.case, physical=True,
+                          config=TimingConfig(estimator_refresh=args.estimator_policy=='refresh'))
     estimates = [j for j in batch['jobs'] if 'estimation_end_s' in j]
     plans = [j for j in batch['jobs'] if 'estimate_id' in j]
     overlaps = [dict(estimate=e['id'], plan=p['id']) for e in estimates for p in plans
@@ -23,7 +26,7 @@ def main():
            min(e['estimation_end_s'], p['solver_end_s'])]
     progressed = [dict(estimate=e['id'], plan=p['id']) for e in estimates for p in plans
         if p['solver_start_s'] < e['estimation_end_s'] < p['solver_end_s']]
-    summary = dict(scheduler=batch['summary']['scheduler'],
+    summary = dict(estimator_policy=args.estimator_policy, scheduler=batch['summary']['scheduler'],
         execution=batch['scheduler_execution'], estimation_jobs=len(estimates),
         planner_jobs=len(plans), overlapping_jobs=overlaps,
         estimates_completed_during_planning=progressed,
