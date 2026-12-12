@@ -17,21 +17,21 @@ from .ball_physics import RADIUS, MASS, INERTIA
 class TableHitDetector:
     """One impact per instance; a new ball/rally requires a new instance.
 
-    Bootstrap requires a clean early segment. If that cannot be established,
-    withhold the estimate rather than fitting a late, potentially mixed batch.
+    Bootstrap fits the earliest identifiable clean prefix without a capture-span
+    deadline. Fit-quality and possible-impact checks still guard segment purity.
     """
     def __init__(self, *, surface_z=0., half_length=1.37, half_width=.7625,
                  window_s=.035, horizon_s=.9, min_per_camera=4,
                  angular_gate_rad=.006, max_fit_rms_rad=.004,
-                 position_tolerance_m=.08, bootstrap_span_s=.13):
+                 position_tolerance_m=.08):
         vals=(surface_z,half_length,half_width,window_s,horizon_s,
-              angular_gate_rad,max_fit_rms_rad,position_tolerance_m,bootstrap_span_s)
+              angular_gate_rad,max_fit_rms_rad,position_tolerance_m)
         if not all(math.isfinite(v) for v in vals) or min(vals[1:])<=0 or min_per_camera<3:
             raise ValueError('Finite positive detector bounds and >=3 observations/camera required')
         self.z=surface_z+RADIUS; self.half_length=half_length; self.half_width=half_width
         self.window_width=window_s; self.horizon=horizon_s; self.min_per_camera=min_per_camera
         self.gate=angular_gate_rad; self.max_rms=max_fit_rms_rad
-        self.position_tolerance=position_tolerance_m; self.bootstrap_span=bootstrap_span_s
+        self.position_tolerance=position_tolerance_m
         self._rows={}; self.prefit=None; self.postfit=None; self._window=None
         self._predicted=None; self._confirmed=None; self._frozen=False
         self._pre_rows=[]; self._status='tracking'; self._last_error=None
@@ -110,21 +110,27 @@ class TableHitDetector:
         rows=sorted(self._rows.values(),key=lambda r:(self._world(r,observers),r[0]))
         latest=max((self._world(r,observers) for r in rows),default=None)
         fit=None; segment='buffer'; self._last_error=None
+        counts=[sum(c==i for c,_ in rows) for i in range(len(observers))]
+        span=0. if not rows else latest-self._world(rows[0],observers)
+        bootstrap_reason=('ready' if self.prefit is not None else
+                          'insufficient_observations' if min(counts)<self.min_per_camera else
+                          'insufficient_capture_span' if span<.035 else 'fit_rejected')
         try:
             if self.prefit is None and rows:
                 # Find the earliest identifiable prefix, not an all-history fit.
                 for n in range(2*self.min_per_camera,len(rows)+1):
                     early=rows[:n]
                     if not self._enough(early,observers):continue
-                    if self._world(early[-1],observers)-self._world(early[0],observers)>self.bootstrap_span:
-                        break
                     try:
                         candidate=self._fit(early,observers)
-                    except (ValueError,RuntimeError,np.linalg.LinAlgError):
+                    except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
+                        self._last_error=str(exc)
                         continue
                     predicted=self._predict_hit(candidate)
                     if predicted and predicted[0]-self.window_width<=self._world(early[-1],observers):
+                        bootstrap_reason='impact_overlap'
                         raise ValueError('Bootstrap overlaps possible table impact')
+                    bootstrap_reason='ready'; self._last_error=None
                     self.prefit=candidate; self._pre_rows=early; self._predicted=predicted
                     self._window=None if predicted is None else (predicted[0]-self.window_width,predicted[0]+self.window_width)
                     break
@@ -160,6 +166,9 @@ class TableHitDetector:
         except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
             self._last_error=str(exc); fit=None; self._status='unconfirmed'; self._frozen=True
         audit=dict(status=self._status,segment=segment,latest_capture_s=latest,
+                   bootstrap=dict(reason=bootstrap_reason,observations_per_camera=counts,
+                                  min_per_camera=self.min_per_camera,capture_span_s=span,
+                                  min_capture_span_s=.035),
                    predicted_time_s=None if self._predicted is None else self._predicted[0],
                    predicted_position=None if self._predicted is None else self._predicted[1].tolist(),
                    window_s=None if self._window is None else list(self._window),

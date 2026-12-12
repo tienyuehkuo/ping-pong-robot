@@ -65,9 +65,10 @@ unavailable until solve completion. Command effect adds command + fixed reaction
 delay. Activation after the deadline is expired and cannot rescue the hit.
 
 A perception lane processes images while the estimation/planning lane is busy.
-New observations coalesce into the next solver snapshot; running inputs never change. Latest mode stores only the newest pending image per
-camera; FIFO preserves arrivals for a backlog comparison. Frames cannot silently
-be reused with new timestamps. Queues are bounded by the finite capture batch.
+New observations coalesce into the next solver snapshot; running inputs never change.
+Every unique delivered frame is processed in arrival FIFO order; legacy `latest`
+settings normalize to FIFO. Frames cannot silently be replaced or reused with new
+timestamps. Queues are bounded by the finite capture batch.
 No hard-real-time guarantee follows from the measured times, especially on a
 shared host. Different runs can have different computation durations and plans.
 
@@ -85,6 +86,22 @@ and scoring. Measured wall time includes host interruptions; calling-thread CPU 
 is exported for diagnosis, but is NOT substituted for wall time. Synthetic image
 exposure/rolling shutter are not modeled. Camera delivery can represent an
 aggregate acquisition/transport delay; this is not measured hardware latency.
+
+## Flight-estimator initialization
+
+The physical-return pipeline initializes from the earliest identifiable observation
+prefix, then updates the fit as safe observations arrive. There is no maximum
+bootstrap capture-time span: sparse/asynchronous cameras must not deadlock merely
+because collecting four observations per camera takes more than 130 ms.
+
+The existing minimum of four valid observations per camera, 35 ms minimum temporal
+span, fit-quality checks, and possible-impact overlap guard remain. Pre/post-bounce
+segmentation and quarantine are unchanged; this is not a bounce-model upgrade.
+The exported table-hit evidence includes `bootstrap.reason`, per-camera counts,
+and capture span. Reasons distinguish insufficient observations, insufficient
+temporal span, rejected fits, impact overlap, and completed initialization. Fit
+rejection errors are exported rather than silently discarded. An initialized fit
+is not by itself proof that a physical hit is possible or that its command is timely.
 
 ## Controls and exports
 
