@@ -19,6 +19,12 @@ def test_camera_to_physical_contact_to_outgoing_rgb(monkeypatch):
         def fixed_solve(snapshot):
             value=solve(snapshot)
             return None if value is None else (value[0],.005)
+        real_planner=kwargs.get('plan')
+        if real_planner is not None:
+            def fixed_plan(value):
+                result,_=real_planner(value)
+                return result,.005
+            kwargs['plan']=fixed_plan
         kwargs['realtime']=False  # Functional physics fixture, not measured concurrency.
         return real_pipeline(captures,config,fixed_detect,fixed_solve,**kwargs)
     monkeypatch.setattr(demo,'run_pipeline',fixed_cost_pipeline)
@@ -71,7 +77,7 @@ def test_camera_to_physical_contact_to_outgoing_rgb(monkeypatch):
     assert assets[(2,60,False)] != assets[(2,len(batch['events'])-1,False)]
     for policy in ('aware','ignored'):
         obs=batch['observations'][policy]
-        worker_end=max(j.get('solver_end_s',j.get('detection_end_s',0.)) for j in batch['jobs'])
+        worker_end=max(max(j.get(s+'_end_s',0.) for s in ('detection','estimation','solver')) for j in batch['jobs'])
         assert all(d['detection_start_s'] >= max(d['arrival_s'],worker_end) for d in obs['detections'])
         for e in batch['events']:
             assert all(d is None or d['arrival_s']<=e['time_s'] for d in e['outgoing_delivered'][policy])

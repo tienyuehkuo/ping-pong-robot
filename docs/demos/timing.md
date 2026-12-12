@@ -1,6 +1,6 @@
 # Virtual-real-time RGB timing demo
 
-**Scheduling update (2026-12-10):** production uses actual concurrent perception and estimation/planning lanes with private snapshots and coalesced solve requests. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+**Scheduling update (2026-12-12):** the physical-return demo uses independent perception, flight-estimation and return-planning lanes. Planning consumes a private estimate snapshot; estimation continues while planning is busy. The timing-only diagnostic still uses perception and a combined estimation/curve lane. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
 
 **Point-only diagnostic baseline. For camera-driven physical racket contact and
 outgoing observations, use [the closed-loop demo](closed-loop.md), port8776.**
