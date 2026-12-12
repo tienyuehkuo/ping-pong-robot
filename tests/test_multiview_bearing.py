@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from dataclasses import replace
 from ping_pong_sim import multiview_bearing as mv
 from ping_pong_sim.forward_flight import BallState, predict_states
 
@@ -44,6 +45,50 @@ def test_world_translation_and_epoch_invariance():
     np.testing.assert_allclose(other.position, fit.position+shift, atol=1e-7)
     np.testing.assert_allclose(other.velocity, fit.velocity, atol=1e-6)
     np.testing.assert_allclose(other.predict([epoch+.4]), fit.predict([.4])+shift, atol=1e-6)
+
+
+def test_warm_start_uses_previous_state_without_mutation(monkeypatch):
+    _, cameras, streams = case()
+    previous = mv.estimate([s[:8] for s in streams], cameras, spin_sigma_rad_s=100.)
+    before = np.r_[previous.position, previous.velocity, previous.spin].copy()
+    real = mv.least_squares
+    def inspect(fun, x0, **kwargs):
+        np.testing.assert_array_equal(x0, before)
+        assert not np.shares_memory(x0, previous.position)
+        return real(fun, x0, **kwargs)
+    monkeypatch.setattr(mv, 'least_squares', inspect)
+    warm = mv.estimate(streams, cameras, spin_sigma_rad_s=100., initial_estimate=previous)
+    monkeypatch.setattr(mv, 'least_squares', real)
+    cold = mv.estimate(streams, cameras, spin_sigma_rad_s=100.)
+    assert warm.evaluations['initialization'] == 'previous_estimate'
+    assert warm.evaluations['observations'] == sum(map(len, streams))
+    np.testing.assert_array_equal(np.r_[previous.position, previous.velocity, previous.spin], before)
+    np.testing.assert_allclose(warm.predict([.4]), cold.predict([.4]), atol=1e-5)
+    assert warm.angular_rms_rad == pytest.approx(cold.angular_rms_rad, abs=1e-7)
+
+
+@pytest.mark.parametrize('change,reason', [
+    ({'epoch': .007}, 'epoch_changed'),
+    ({'status': 'not_converged'}, 'unaccepted_fit'),
+    ({'position': np.array([np.nan, 0., 0.])}, 'invalid_state'),
+])
+def test_incompatible_previous_fit_uses_fresh_seed(change, reason):
+    _, cameras, streams = case()
+    previous = mv.estimate(streams, cameras)
+    fit = mv.estimate(streams, cameras, initial_estimate=replace(previous, **change))
+    assert fit.evaluations['initialization'] == 'linear_seed'
+    assert fit.evaluations['warm_start_fallback'] == reason
+
+
+def test_changed_model_and_wrong_initial_type():
+    _, cameras, streams = case()
+    previous = mv.estimate(streams, cameras)
+    changed = replace(previous, aerodynamics=replace(previous.aerodynamics, drag_coefficient=.5))
+    fit = mv.estimate(streams, cameras, initial_estimate=changed)
+    assert fit.evaluations['initialization'] == 'linear_seed'
+    assert fit.evaluations['warm_start_fallback'] == 'model_changed'
+    with pytest.raises(TypeError, match='initial_estimate'):
+        mv.estimate(streams, cameras, initial_estimate=np.zeros(9))
 
 
 def test_residual_jacobian_with_unequal_sigmas_and_prior(monkeypatch):
