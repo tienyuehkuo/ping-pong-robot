@@ -202,6 +202,10 @@ Affinity is best-effort and worker-local: where supported and at least two CPUs 
 
 This mode is default-off and requires the physical concurrent rail-loop path. While frames are queued, the scheduler defers new numerical steps, retaining latest pending inputs; each numerical rail gets an allowance after every four completed detections (and an initial allowance) to avoid complete starvation. A busy detector without queued frames is not a reason to stop overlap. Deferred work resumes when backlog clears or an allowance opens; in-flight steps are not forcibly canceled. Exports include `numerical_backlog_deferrals`, `numerical_backlog_allowances`, numerical affinity and library limits. These are scheduling controls, not a throughput/speedup or accuracy guarantee. Cold process startup is measured separately; inputs must begin after prewarming to achieve the reported steady-state timing.
 
+## Rail handoff markers
+
+On the physical-return processing plot, downward **blue arrows** mark processed observations entering the flight-estimation input history; **green arrows** mark accepted estimator updates entering the return-hit input mailbox. Hover for the exact scheduler availability time in milliseconds and source job. Dashed arrows are safety-hold messages; future arrows are faint during playback/scrubbing. These are input-availability times, not the downstream worker start or a promise that every coalesced update will be solved. Rejected stale publications do not produce a handoff arrow. The timing export includes the underlying `handoffs` records.
+
 ## Experimental persistent worker rails
 
 **Measured verdict: keep this off by default.** The [architecture and eight-run native comparison](../reports/persistent-rails-20261212.md) recorded no committed swings in four persistent runs versus three contacts in four slice runs. Neither mode met the physical target tolerance. This is a negative experiment, not a recommended replacement.

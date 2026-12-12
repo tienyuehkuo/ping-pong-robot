@@ -39,6 +39,13 @@ fs.mkdirSync(output, {recursive:true});
     const callbacks = batch.jobs.filter(j => j.parent_job_id);
     assert(callbacks.length > 1);
     assert.equal(await page.locator('#processingTimeline circle[data-callback-time]').count(), callbacks.length);
+    assert(batch.handoffs.length > batch.deliveries.length);
+    const arrows = await page.locator('#processingTimeline g[data-handoff-time]').evaluateAll(nodes => nodes.map(n => ({
+      time:Number(n.dataset.handoffTime),source:n.dataset.handoffSource,destination:n.dataset.handoffDestination,
+      id:n.dataset.handoffId,title:n.querySelector('title').textContent})));
+    assert.deepEqual(arrows.map(({time,source,destination,id}) => ({available_s:time,source,destination,id})),
+      batch.handoffs.map(({available_s,source,destination,id}) => ({available_s,source,destination,id})));
+    assert(arrows.every(a => a.title.includes((a.time*1000).toFixed(2)+' ms')));
     await page.selectOption('#speed', '0.5');
     await page.click('#replay');
     await page.waitForFunction(() => demoStats.currentFrame > 5 && !demoStats.paused);
@@ -48,10 +55,12 @@ fs.mkdirSync(output, {recursive:true});
     assert.equal(await page.evaluate(() => demoStats.currentFrame), held);
     const scrub = async n => page.locator('#scrub').evaluate((el,n) => {el.value=n;el.dispatchEvent(new Event('input'));},n);
     await scrub(0);
+    assert.equal(await page.locator('#processingTimeline g[data-handoff-time][opacity="1"]').count(),0);
     const first = await page.locator('#aware').evaluate(c => c.toDataURL());
     await scrub(85);
     assert.notEqual(await page.locator('#aware').evaluate(c => c.toDataURL()), first);
     assert.equal(Number(await page.locator('#processingPlayhead').getAttribute('data-time')), batch.events[85].time_s);
+    await page.locator('#processingSection').screenshot({path:path.join(output,'handoffs.png')});
     const downloadEvent = page.waitForEvent('download');
     await page.click('#download');
     await (await downloadEvent).saveAs(path.join(output,'export.json'));
@@ -59,7 +68,7 @@ fs.mkdirSync(output, {recursive:true});
     await page.screenshot({path:path.join(output,'viewer.png'),fullPage:true});
     assert.deepEqual(errors, []);
     const result = {configRoundTrip:true,losslessFrames:true,persistentWorkers:batch.summary.scheduler.persistent_worker_submissions,
-      callbackMarkers:callbacks.length,nativeFrameProgression:true,animation:true,pause:true,
+      callbackMarkers:callbacks.length,handoffArrows:arrows.length,nativeFrameProgression:true,animation:true,pause:true,
       scrub:true,replay:true,speed:true,export:true,errors};
     fs.writeFileSync(path.join(output,'verification.json'),JSON.stringify(result,null,2)+'\n');
     console.log(JSON.stringify(result));
