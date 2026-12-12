@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
  try {
   const page=await browser.newPage({viewport:{width:1440,height:1100},acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.addInitScript(flags=>{if(location.pathname.startsWith('/lab/'))sessionStorage.setItem('ping-pong-lab-config-v1',JSON.stringify({queue_policy:'latest',estimator_refresh:flags.refresh?'true':'false',anytime:flags.anytime?'true':'false',rail_loops:flags.loops?'true':'false'}))},{refresh:process.env.ESTIMATOR_REFRESH==='1',anytime:process.env.ANYTIME==='1',loops:process.env.RAIL_LOOPS==='1'});
+  await page.addInitScript(flags=>{if(location.pathname.startsWith('/lab/'))sessionStorage.setItem('ping-pong-lab-config-v1',JSON.stringify({queue_policy:'latest',estimator_refresh:flags.refresh?'true':'false',anytime:flags.anytime?'true':'false',rail_loops:flags.loops?'true':'false',protect_detection:flags.protect?'true':'false'}))},{refresh:process.env.ESTIMATOR_REFRESH==='1',anytime:process.env.ANYTIME==='1',loops:process.env.RAIL_LOOPS==='1',protect:process.env.PROTECT_DETECTION==='1'});
   await page.goto(process.env.DEMO_URL||'http://127.0.0.1:18776/');
   await page.waitForFunction(()=>window.demoStats&&(demoStats.ready||demoStats.error),null,{timeout:300000});
   assert(!await page.evaluate(()=>demoStats.error));
@@ -18,6 +18,18 @@ const assert=require('node:assert/strict');
   const refreshEnabled=process.env.ESTIMATOR_REFRESH==='1';
   const anytimeEnabled=process.env.ANYTIME==='1';
   const loopsEnabled=process.env.RAIL_LOOPS==='1';
+  const protectedDetection=process.env.PROTECT_DETECTION==='1';
+  assert.equal(b.timing.protect_detection,protectedDetection);
+  assert.equal(await page.locator('#protect_detection').inputValue(),String(protectedDetection));
+  assert.equal(b.scheduler_execution.protect_detection.enabled,protectedDetection);
+  if(protectedDetection){
+   const protection=b.scheduler_execution.protect_detection;
+   assert.equal(protection.backend,'spawn_process');
+   assert(protection.worker_pid>0&&protection.startup_excluded_s>=0);
+   assert.equal(protection.worker_threadpool_limit,1);
+   assert.equal(protection.numerical_threadpool_limit,1);
+   assert(b.jobs.filter(j=>j.detection_end_s!=null).every(j=>j.detector_worker_pid===protection.worker_pid));
+  }
   assert.equal(b.timing.rail_loops,loopsEnabled);
   assert.equal(b.scheduler_execution.rail_loops.enabled,loopsEnabled);
   assert.equal(await page.locator('#rail_loops').inputValue(),String(loopsEnabled));

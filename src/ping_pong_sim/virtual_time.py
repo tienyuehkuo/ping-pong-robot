@@ -26,6 +26,7 @@ class TimingConfig:
     estimator_refresh: bool = False
     anytime: bool = False
     rail_loops: bool = False
+    protect_detection: bool = False
 
     def __post_init__(self):
         if self.queue_policy == "latest":
@@ -40,7 +41,7 @@ def timing_query_values(query):
         if key not in query:
             continue
         value = query[key][0]
-        if key in ("estimator_refresh", "anytime", "rail_loops"):
+        if key in ("estimator_refresh", "anytime", "rail_loops", "protect_detection"):
             if value not in ("true", "false", "1", "0"):
                 raise ValueError(f"{key} must be true or false")
             values[key] = value in ("true", "1")
@@ -52,6 +53,10 @@ def timing_query_values(query):
 def _validate(config: TimingConfig) -> None:
     if type(config.rail_loops) is not bool:
         raise ValueError("rail_loops must be boolean")
+    if type(config.protect_detection) is not bool:
+        raise ValueError("protect_detection must be boolean")
+    if config.protect_detection and (not config.rail_loops or config.scheduler != "concurrent"):
+        raise ValueError("protect_detection requires rail_loops and concurrent mode")
     if config.rail_loops and (config.anytime or config.estimator_refresh or config.scheduler != "concurrent"):
         raise ValueError("rail_loops requires concurrent mode without anytime or estimator_refresh")
     if type(config.anytime) is not bool:

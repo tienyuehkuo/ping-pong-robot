@@ -14,6 +14,23 @@ from ..virtual_time import TimingConfig, run_pipeline, timing_query_values
 from .timing_render import render
 
 
+class RGBFrameDetector:
+    """Picklable detector callable: calibration only, no world or audit state."""
+    def __init__(self, cameras):
+        self.cameras = tuple(cameras)
+
+    def __call__(self, capture):
+        camera = int(capture['camera'])
+        calibration = self.cameras[camera]
+        wall, cpu = perf_counter(), thread_time()
+        obs = frame_to_bearing(capture['payload'],
+            1+capture['capture_s']-calibration.observer.clock_offset_s, calibration)
+        duration, cpu_s = perf_counter()-wall, thread_time()-cpu
+        value = dict(camera=camera, capture_s=capture['capture_s'], row=obs.row,
+                     detection=asdict(obs.detection), measured_wall_s=duration, measured_cpu_s=cpu_s)
+        return value, duration
+
+
 def sample_curve(result, t):
     times = result['curve_times_s']; points = result['curve_world']
     if t < times[0]-1e-9 or t > times[-1]+1e-9:
@@ -39,6 +56,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     config = config or TimingConfig()
     if config.rail_loops and not physical:
         raise ValueError('rail_loops requires physical=True')
+    if config.protect_detection and not physical:
+        raise ValueError('protect_detection requires physical=True')
     validate(seed, case, mode)
     started = perf_counter()
     times, cameras, images, _, _ = render_case(seed, case)
@@ -62,15 +81,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         table_hit_detector = TableHitDetector(
             refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops)
 
-    def detect(capture):
-        camera = capture['camera']
-        wall, cpu = perf_counter(), thread_time()
-        obs = frame_to_bearing(capture['payload'], 1+capture['capture_s']-cameras[camera].observer.clock_offset_s, cameras[camera])
-        duration, cpu_s = perf_counter()-wall, thread_time()-cpu
-        value = dict(camera=camera, capture_s=capture['capture_s'], row=obs.row,
-                     detection=asdict(obs.detection), measured_wall_s=duration, measured_cpu_s=cpu_s)
-        observation_audit.append(dict(id=capture['id'], **value))
-        return value, duration
+    detect = RGBFrameDetector(cameras)
 
     def flight_result(fit, table_hit, streams):
         # A precomputed policy curve allows causal dispatch after variable runtime.
@@ -200,6 +211,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
 
     pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True,
                             plan=plan if physical else None, refresh=refresh)
+    observation_audit.extend(dict(id=o['id'], **o['observation']) for o in pipeline['observations'])
     # Fit objects are private controller state, never JSON export payloads.
     for item in pipeline.get('estimates', []):
         item['result'].pop('_fit', None)
