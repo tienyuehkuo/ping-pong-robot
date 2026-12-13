@@ -68,7 +68,6 @@ def test_warm_start_uses_previous_state_without_mutation(monkeypatch):
 
 
 @pytest.mark.parametrize('change,reason', [
-    ({'epoch': .007}, 'epoch_changed'),
     ({'status': 'not_converged'}, 'unaccepted_fit'),
     ({'position': np.array([np.nan, 0., 0.])}, 'invalid_state'),
 ])
@@ -79,6 +78,26 @@ def test_incompatible_previous_fit_uses_fresh_seed(change, reason):
     assert fit.evaluations['initialization'] == 'linear_seed'
     assert fit.evaluations['warm_start_fallback'] == reason
 
+
+
+def test_same_segment_epoch_shift_transports_previous_estimate(monkeypatch):
+    _, cameras, streams = case()
+    previous = mv.estimate(streams, cameras, spin_sigma_rad_s=100.)
+    shifted = [rows[4:] for rows in streams]
+    new_epoch = min(float(rows[0, 2]) + camera.clock_offset_s
+                    for rows, camera in zip(shifted, cameras))
+    expected = mv._rebase_state(np.r_[previous.position, previous.velocity, previous.spin],
+                                previous.epoch, new_epoch, previous.aerodynamics)
+    real = mv.least_squares
+    seen = []
+    def inspect(fun, x0, **kwargs):
+        seen.append(np.array(x0, copy=True))
+        return real(fun, x0, **kwargs)
+    monkeypatch.setattr(mv, 'least_squares', inspect)
+    result = mv.estimate(shifted, cameras, spin_sigma_rad_s=100., initial_estimate=previous)
+    np.testing.assert_allclose(seen[0], expected, rtol=1e-9, atol=1e-9)
+    assert result.evaluations['initialization'] == 'transported_previous_estimate'
+    assert result.evaluations.get('warm_start_fallback') is None
 
 def test_changed_model_and_wrong_initial_type():
     _, cameras, streams = case()

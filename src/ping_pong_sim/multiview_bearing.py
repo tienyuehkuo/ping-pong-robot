@@ -8,10 +8,24 @@ from dataclasses import dataclass, field
 import math
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.integrate import solve_ivp
 from .adaptive_flight import position_sensitivities
-from .ball_physics import Aerodynamics
+from .ball_physics import Aerodynamics, MASS, INERTIA
 from .bearing_aero import BearingAeroEstimate, directions, _bearing_jacobian
-from .forward_flight import BallState, GRAVITY
+from .forward_flight import BallState, GRAVITY, _state_derivative
+
+
+def _rebase_state(state, from_epoch, to_epoch, aerodynamics):
+    """Express a same-flight state at a changed observation epoch."""
+    delta = float(to_epoch) - float(from_epoch)
+    x = np.array(state, dtype=float, copy=True)
+    if abs(delta) < 1e-12:
+        return x
+    sol = solve_ivp(lambda _t, y: _state_derivative(y, aerodynamics, GRAVITY, MASS, INERTIA),
+                    (0., delta), x, rtol=1e-9, atol=1e-11, max_step=min(.002, abs(delta)))
+    if not sol.success or not np.isfinite(sol.y[:, -1]).all():
+        raise ValueError('could not transport same-segment state to new epoch')
+    return sol.y[:, -1]
 
 
 @dataclass(frozen=True)
@@ -133,8 +147,9 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
     Optional refresh_check(iteration) runs at SciPy trust-region iteration
     boundaries. If true, EstimationInterrupted carries an unaccepted checkpoint
     and work counters. A checkpoint only seeds a later same-segment fit; it is
-    never an accepted estimate and never bypasses quality/impact checks. A
-    changed epoch/model discards it. Requires SciPy >=1.16 callback support.
+    never an accepted estimate and never bypasses quality/impact checks. Epoch
+    changes transport/re-express its state under the same flight model; a
+    changed model discards it. Requires SciPy >=1.16 callback support.
     """
     if type(aerodynamics) is not Aerodynamics:
         raise TypeError("built-in Aerodynamics required")
@@ -160,8 +175,6 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
             raise TypeError('initial_estimate must be a BearingAeroEstimate')
         if initial_estimate.status not in ('ok', 'weak_spin'):
             warm_start_fallback = 'unaccepted_fit'
-        elif initial_estimate.epoch != epoch:
-            warm_start_fallback = 'epoch_changed'
         elif initial_estimate.aerodynamics != aerodynamics:
             warm_start_fallback = 'model_changed'
         else:
@@ -169,19 +182,19 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
             if state.shape != (9,) or not np.isfinite(state).all():
                 warm_start_fallback = 'invalid_state'
             else:
-                x0 = state.copy()
-                initialization = 'previous_estimate'
+                x0 = _rebase_state(state, initial_estimate.epoch, epoch, aerodynamics)
+                initialization = ('previous_estimate' if initial_estimate.epoch == epoch
+                                  else 'transported_previous_estimate')
     checkpoint_fallback = None
     if checkpoint is not None:
         if not isinstance(checkpoint, OptimizationCheckpoint):
             raise TypeError('checkpoint must be an OptimizationCheckpoint')
-        if checkpoint.epoch != epoch:
-            checkpoint_fallback = 'epoch_changed'
-        elif checkpoint.aerodynamics != aerodynamics:
+        if checkpoint.aerodynamics != aerodynamics:
             checkpoint_fallback = 'model_changed'
         else:
-            x0 = checkpoint.state.copy()
-            initialization = 'interrupted_iterate'
+            x0 = _rebase_state(checkpoint.state, checkpoint.epoch, epoch, aerodynamics)
+            initialization = ('interrupted_iterate' if checkpoint.epoch == epoch
+                              else 'transported_interrupted_iterate')
     if x0 is None:
         x0 = _seed(origins, rays, elapsed, sigma)
     cache = [None, None, None]

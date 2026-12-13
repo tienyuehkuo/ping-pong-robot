@@ -54,7 +54,7 @@ def plan_points(update, deadline):
 
 def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False, target=None):
     config = config or TimingConfig()
-    if (config.rail_loops or config.persistent_rails) and not physical:
+    if (config.rail_loops or config.persistent_rails or config.iterative_rails) and not physical:
         raise ValueError('rail experiments require physical=True')
     if config.protect_detection and not physical:
         raise ValueError('protect_detection requires physical=True')
@@ -79,7 +79,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         if config.estimator_refresh and config.scheduler == 'concurrent':
             refresh = EstimationRefresh()
         table_hit_detector = TableHitDetector(
-            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops)
+            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=(config.rail_loops or config.iterative_rails), iterative_bootstrap=config.iterative_rails)
 
     detect = RGBFrameDetector(cameras)
 
@@ -93,6 +93,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         if not np.isfinite(points).all():
             raise ValueError('nonfinite fitted curve')
         result = dict(status=fit.status, retained=[len(s) for s in streams],
+                      retained_state=fit.evaluations.get('initialization'),
+                      revalidated=fit.evaluations.get('validation_status',fit.status) in ('ok','weak_spin'),
                       estimator=dict(angular_rms_rad=fit.angular_rms_rad,
                                      evaluations=fit.evaluations),
                       curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
@@ -105,7 +107,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
 
     def solve(snapshot, emit=None, control=None):
         if table_hit_detector is not None:
-            table_hit_detector.boundary_control = control if config.persistent_rails else None
+            table_hit_detector.boundary_control = control if (config.persistent_rails or config.iterative_rails) else None
         streams = []
         for camera in range(2):
             rows = [o['observation']['row'] for o in snapshot
@@ -169,15 +171,18 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     incumbent = None
     incumbent_segment = None
     from ..table_hit_detection import FlightStepPending
-    from ..timing_return import ReturnStepSession
-    return_steps = ReturnStepSession()
+    from ..timing_return import ReturnStepSession, LegacyReturnStepSession
+    return_steps = ReturnStepSession() if config.iterative_rails else LegacyReturnStepSession()
 
     def plan(result, emit=None, control=None):
         nonlocal incumbent, incumbent_segment
         from ..timing_return import plan_return
-        fit = result.get('_fit') if config.rail_loops else result.pop('_fit', None)
-        segment = ((result.get('table_hit') or {}).get('segment'),
-                   None if fit is None else fit.epoch, result.get('plan_epoch'))
+        fit = result.get('_fit') if (config.rail_loops or config.iterative_rails) else result.pop('_fit', None)
+        # Epoch shifts within one physical flight segment are re-expressed and
+        # revalidated from the retained surface; only bounce/hold changes reset it.
+        segment = ((result.get('table_hit') or {}).get('segment'), result.get('plan_epoch'))
+        if not config.iterative_rails:
+            segment = ((result.get('table_hit') or {}).get('segment'), getattr(fit, 'epoch', None))
         if result.get('blocks_previous_plan') or segment != incumbent_segment:
             incumbent = None
         incumbent_segment = segment
@@ -191,15 +196,17 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                     update = deepcopy(result)
                     update.update(return_plan=deepcopy(plan), provisional=True)
                     emit(update)
-            if config.rail_loops:
+            if config.rail_loops or config.iterative_rails:
                 if fit is not None and not result.get('blocks_previous_plan'):
                     result['return_plan'], result['rail_continue'] = return_steps.step(
                         fit, config.hit_time_s, target, segment=segment,
                         source=result['rail_source_revision'])
+                    result['retained_state'] = 'return_surface' if return_steps.retained_surface is not None else None
+                    result['revalidated'] = result['return_plan'] is not None
                     result['provisional'] = True
                 else:
                     return_steps.incumbent = None
-                    result.update(return_plan=None, rail_continue=False)
+                    result.update(return_plan=None, rail_continue=False, retained_state=None, revalidated=False)
             else:
                 options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
                 if config.persistent_rails and control is not None:

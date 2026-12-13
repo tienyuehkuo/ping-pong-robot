@@ -48,7 +48,7 @@ def frozen_contact_law():
 
 
 def plan_return(fit, deadline_s, target=None, *, search_config=None,
-                on_feasible_candidate=None, warm_start=None, boundary_control=None):
+                on_feasible_candidate=None, warm_start=None, boundary_control=None, on_search_iterate=None):
     """Reuse accepted direct racket-contact/free-flight search on RGB estimates only.
 
     All search and fine verification run inside the scheduler's measured solve.
@@ -103,6 +103,8 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None,
                                    on_feasible_candidate=publish_candidate if on_feasible_candidate else None,
                                    warm_start=warm_surface, boundary_control=boundary_control)
     candidate = solved.candidate
+    if solved.best_iterate is not None and on_search_iterate is not None:
+        on_search_iterate(solved.best_iterate)
     if candidate is None:
         return None
     plan = format_plan(candidate, provisional=False,
@@ -116,16 +118,54 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None,
 class ReturnStepSession:
     """One bounded public SLSQP slice per step, retaining a feasible surface.
 
-    Only x is warm-started: SLSQP Hessian/state is NOT continued. Every new fit
-    replays that surface through the contact and fine flight validators. Costs
-    are compared only for identical immutable source revisions.
+    Only the retained surface is warm-started: SLSQP Hessian/state is NOT
+    continued. Every step replays that surface through current-input contact and
+    fine-flight validators; a stale score is never carried across revisions.
     """
     def __init__(self):
         self.incumbent = None
+        self.retained_surface = None
         self.segment = None
         self.source = None
         self.steps = 0
 
+    def step(self, fit, deadline_s, target, *, segment, source):
+        if segment != self.segment:
+            self.incumbent = None
+            self.retained_surface = None
+        # Keep the candidate across revisions within a physical flight segment.
+        # plan_return re-expresses its surface against the current fit and runs
+        # current-input contact/flight validators before returning anything
+        # executable. Never compare its old score to the new input's score.
+        same_segment = segment == self.segment
+        same_input = same_segment and source == self.source
+        self.steps = self.steps+1 if same_input else 1
+        # Prefer the latest optimizer iterate as the next seed, even if current-input
+        # validation failed; keep the accepted incumbent separately for publication.
+        retained = self.retained_surface or self.incumbent
+        def retain(surface):
+            self.retained_surface = dict(normal=surface.normal.tolist(),
+                surface_velocity=surface.point_velocity.tolist())
+        candidate = plan_return(fit, deadline_s, target, warm_start=retained, on_search_iterate=retain,
+            search_config=DirectContactConfig(wall_time_s=.08, max_evaluations=32,
+                max_iterations=1, starts=1, verification_candidates=2, dt=.064, verify_dt=.001))
+        # A failed current-input revalidation cannot publish stale data, but its
+        # surface remains a seed for a later step in this same segment.
+        if candidate is not None:
+            self.incumbent = candidate
+            self.retained_surface = dict(normal=candidate['normal'],
+                surface_velocity=candidate['surface_velocity'])
+        self.segment, self.source = segment, source
+        if candidate is not None:
+            candidate = dict(candidate, provisional=True, optimizer_converged=candidate.get('optimizer_converged', False),
+                rail_step=self.steps, rail_source_revision=source,
+                solver_continuation='warm iterate only; SLSQP state not retained')
+        return candidate, self.steps < 16 and (candidate is None or
+            (candidate['solver_status'] != 'target_met' and not candidate.get('optimizer_converged', False)))
+
+
+class LegacyReturnStepSession(ReturnStepSession):
+    """Historical slice experiment, kept separate from latest-input retention."""
     def step(self, fit, deadline_s, target, *, segment, source):
         if segment != self.segment:
             self.incumbent = None
