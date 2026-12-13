@@ -25,7 +25,7 @@ const artifacts=process.env.ARTIFACT_DIR||path.resolve(__dirname,'../../results/
   await page.locator('#labExperiment').selectOption('timing');await ready();await progress();
   await page.locator('#labExperiment').selectOption('return');await ready();await progress();
   assert.match(await page.locator('#summary').innerText(),/contact_count/);
-  await page.locator('#labExperiment').selectOption('comparison');await ready();
+  await page.locator('#labTools > summary').click();await page.locator('#labExperiment').selectOption('comparison');await ready();
   assert.equal(Number(await page.locator('#rate').inputValue()),2);
   assert.equal(await page.locator('iframe').count(),0);assert(await page.locator('#backprop-view').isVisible());
   await page.waitForFunction(()=>demoStats.distinctFrames>=5,{timeout:15000});

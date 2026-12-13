@@ -10,7 +10,11 @@ docker compose up --build
 
 Open http://localhost:8776. Local installed alternative: `ping-pong-lab --port 8776` (or `python -m ping_pong_sim.demos.lab_app`). Headless Linux requires OSMesa and `MUJOCO_GL=osmesa`; an Xvfb/GLFW software-rendering display is another supported native path.
 
-The selector mounts real experiment pages on the **same server**; no iframe, proxy or second process. Native backends are called directly. Seed, case, image stress, timing delays, queue policy, return target and playback speed are kept in this browser tab while switching. Settings that do not apply to a component remain in its config and are explicitly marked as unapplied. Views of the same experiment share the native viewer's single clock, pause, replay and scrub controls. Historical solver comparison retains two simultaneous native interaction videos and shared camera switching.
+The default screen shows one camera-driven return: choose a scenario, Run return, then play/pause/replay/scrub. Target coordinates are in a collapsed Target section; seed, image stress and timing are in Advanced settings. Camera feeds, processing timeline and full audit are in Diagnostics. Physical contact, physical target error and target success summarize the complete recorded run, not the current playback instant. The target remains a 3D position at a specified time, **not** a table landing.
+
+[Research tools](http://localhost:8776/lab/research/) separates camera, timing, table and historical comparison experiments, with short scope explanations. Experimental scheduling is exposed only via `/lab/return/?research=1`. Returning to the normal demo resets scheduling to the established defaults even if the tab previously used research modes; other shared settings remain preserved. Recordings/export and component navigation are under “Recordings and research navigation”.
+
+The research selector mounts real experiment pages on the **same server**; no iframe, proxy or second process. Native backends are called directly. Seed, case, image stress, timing delays, queue policy, return target and playback speed are kept in this browser tab while switching. Settings that do not apply to a component remain in its config and are explicitly marked as unapplied. Views of the same experiment share the native viewer's single clock, pause, replay and scrub controls. Historical solver comparison retains two simultaneous native interaction videos and shared camera switching.
 
 ## Experiments and boundaries
 
@@ -39,4 +43,6 @@ cd tools/validation && npm ci --include=dev
 DEMO_URL=http://127.0.0.1:8776 node verify_lab_app.cjs
 ```
 
-The browser check covers five experiment modes, visible top-level navigation, config and numeric playback-rate preservation, native progression, pause/scrub/replay, JSON download, simultaneous solver views, report focus and camera reload. It saves table/comparison screenshots under ignored `results/lab-acceptance/` for visual inspection. Docker image builds run installed-wheel app and world-profile tests outside the source tree. Container execution must be reported separately from local/native verification.
+The simplified-screen acceptance is `DEMO_URL=http://127.0.0.1:8776 node tools/validation/verify_simple_return.cjs` (from the repository root with Playwright installed or `PLAYWRIGHT_MODULE` set). It checks collapsed defaults, stale experimental-setting reset, physical outcome labels, native playback/pause/scrub, target/timing preservation, exports, diagnostic access, research navigation and a narrow viewport.
+
+The broader browser check covers five experiment modes, top-level navigation, config and numeric playback-rate preservation, native progression, pause/scrub/replay, JSON download, simultaneous solver views, report focus and camera reload. It saves table/comparison screenshots under ignored `results/lab-acceptance/` for visual inspection. Docker image builds run installed-wheel app and world-profile tests outside the source tree. Container execution must be reported separately from local/native verification.

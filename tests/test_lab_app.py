@@ -41,6 +41,17 @@ def test_pages_have_common_state_and_no_iframes(experiment):
         assert 'backprop-view' in html and 'viewTimes' in html
 
 
+def test_simplified_return_keeps_research_and_diagnostics_separate():
+    html = page("return").decode()
+    assert 'id="advancedSettings"' in html
+    assert 'id="targetSettings"' in html
+    assert 'id="diagnostics"' in html
+    assert 'id="solverExperiments" hidden' in html
+    assert "Run return" in html and "Physical target error:" in html
+    assert 'href="/lab/research/"' in html
+    assert "shared[id]='false'" in html
+
+
 def test_retention_and_config_snapshot():
     lab=Lab(dict(camera=fake),max_runs=2);c=configuration({})
     a=lab.generate("camera",c); c["seed"]=44
@@ -56,6 +67,9 @@ def test_http_run_export_and_old_frames_survive_new_run():
     def get(path): return urlopen(base+path)
     try:
         assert get('/health').read()==b'ok'
+        research = get('/lab/research/').read().decode()
+        assert 'Research tools' in research and '/lab/return/?research=1' in research
+        assert 'No physical racket return' in research
         a=json.load(get('/lab/camera/generate?seed=42'))
         json.load(get('/lab/camera/generate?seed=43'))
         assert json.load(get('/api/runs/'+a['revision']))==a

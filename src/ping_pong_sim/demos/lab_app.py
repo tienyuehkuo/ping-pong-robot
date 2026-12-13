@@ -162,6 +162,8 @@ def handler(lab):
                     return self.send(200, lab.runs[url.path.split('/')[3]]['batch'])
                 if url.path == '/':
                     self.send_response(302); self.send_header('Location', '/lab/return/'); self.end_headers(); return
+                if url.path.rstrip('/') == '/lab/research':
+                    return self.send(200, files('ping_pong_sim.data').joinpath('lab_research.html').read_bytes(), 'text/html; charset=utf-8')
                 bits = url.path.strip('/').split('/')
                 if len(bits) < 2 or bits[0] != 'lab' or bits[1] not in EXPERIMENTS:
                     return self.send(404, b'not found', 'text/plain')

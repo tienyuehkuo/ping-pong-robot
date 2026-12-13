@@ -1,0 +1,53 @@
+/* Native acceptance for the uncluttered default return screen. */
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1280,height:1000},acceptDownloads:true});
+ page.setDefaultNavigationTimeout(300000);page.setDefaultTimeout(300000);
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const base=process.env.DEMO_URL||'http://127.0.0.1:18779';
+ const output=path.resolve(__dirname,'../../results/simple-return');fs.mkdirSync(output,{recursive:true});
+ try{
+  await page.addInitScript(()=>{if(!sessionStorage.getItem('ping-pong-lab-config-v1'))sessionStorage.setItem('ping-pong-lab-config-v1',JSON.stringify({rail_loops:'true',anytime:'false',estimator_refresh:'false'}))});
+  await page.goto(base+'/lab/return/',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.demoStats?.ready||window.demoStats?.error,null,{timeout:300000});
+  assert(!await page.evaluate(()=>demoStats.error));
+  for(const id of ['advancedSettings','targetSettings','diagnostics','labTools'])assert.equal(await page.locator('#'+id).getAttribute('open'),null);
+  assert(!await page.locator('#rail_loops').isVisible());
+  for(const id of ['rail_loops','anytime','estimator_refresh'])assert.equal(await page.locator('#'+id).inputValue(),'false');
+  assert(await page.locator('#family').isVisible());assert(await page.locator('#generate').isVisible());
+  const recorded=await page.evaluate(async()=>await(await fetch('/api/runs/'+sessionStorage.getItem('lab-last-run'))).json());
+  assert.equal(recorded.provenance.config.timing.rail_loops,false);
+  assert.match(await page.locator('#result').innerText(),/Racket contact: (yes|no).*Physical target error:.*Target met:/);
+  assert(!(await page.locator('#result').innerText()).includes('undefined'));
+  await page.locator('#replay').click();await page.waitForFunction(()=>demoStats.distinctFrames>=5);
+  await page.locator('#pause').click();const frame=await page.evaluate(()=>demoStats.currentFrame);
+  await page.waitForTimeout(150);assert.equal(await page.evaluate(()=>demoStats.currentFrame),frame);
+  await page.locator('#scrub').evaluate(e=>{e.value=String(Math.round(Number(e.max)*.7));e.dispatchEvent(new Event('input'))});
+  assert(await page.evaluate(()=>demoStats.currentFrame)>0);
+  await page.screenshot({path:path.join(output,'desktop.png'),fullPage:true});
+  await page.locator('#targetSettings > summary').click();await page.locator('#target_x').fill('-.7');
+  await page.locator('#advancedSettings > summary').click();await page.locator('#delivery_ms').fill('25');
+  await page.locator('#labTools > summary').click();
+  const download=page.waitForEvent('download');await page.locator('#labExport').click();assert.match((await download).suggestedFilename(),/^ping-pong-lab-/);
+  await page.locator('#diagnostics > summary').click();assert(await page.locator('#processingSection').isVisible());assert(await page.locator('#cam0').isVisible());
+  for(const id of ['advancedSettings','targetSettings','diagnostics','labTools'])await page.locator('#'+id+' > summary').click();
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.screenshot({path:path.join(output,'mobile.png'),fullPage:true});
+  await page.getByRole('link',{name:'Research tools',exact:true}).click();
+  assert.equal(await page.locator('h1').innerText(),'Research tools');
+  assert.equal(await page.locator('li a').count(),5);
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('ping-pong-lab-config-v1')).target_x),'-.7');
+  await page.getByRole('link',{name:'Experimental return scheduling',exact:true}).click();
+  await page.waitForFunction(()=>window.demoStats?.ready||window.demoStats?.error,null,{timeout:300000});
+  assert(!await page.evaluate(()=>demoStats.error));
+  assert(await page.locator('#solverExperiments').isVisible());
+  await page.locator('#solverExperiments > summary').click();assert(await page.locator('#rail_loops').isVisible());
+  assert.equal(await page.locator('#target_x').inputValue(),'-.7');assert.equal(await page.locator('#delivery_ms').inputValue(),'25');
+  assert.deepEqual(errors,[]);
+  console.log(JSON.stringify({ok:true,nativeFrames:recorded.events.length,checks:'clean default, no hidden experiment activation, physical outcome, playback/pause/scrub, target/timing persistence, export, diagnostics, mobile, research navigation',screenshots:output}));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

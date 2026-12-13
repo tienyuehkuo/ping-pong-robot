@@ -14,6 +14,7 @@ const assert=require('assert');
   assert.equal(await page.locator('#ignored').count(),0);
   assert(!(await page.locator('body').innerText()).includes('Delay ignored'));
   checks.singleRequestedExecution=true;
+  for(const id of ['diagnostics','targetSettings','advancedSettings'])if(await page.locator('#'+id).count())await page.locator('#'+id).evaluate(e=>e.open=true);
   assert(await page.locator('#processingSection').isVisible());
   assert(await page.evaluate(()=>document.querySelector('#aware').getBoundingClientRect().bottom<=document.querySelector('#processingSection').getBoundingClientRect().top));
   for(const stage of ['image','incoming_estimation','return_hit','command','stroke'])assert(await page.locator('#processingTimeline rect[data-stage="'+stage+'"]').count()>0);
