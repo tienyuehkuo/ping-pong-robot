@@ -46,6 +46,7 @@ def test_simplified_return_keeps_research_and_diagnostics_separate():
     assert 'id="advancedSettings"' in html
     assert 'id="targetSettings"' in html
     assert 'id="diagnostics"' in html
+    assert html.index('id="aware"') < html.index('id="processingSection"') < html.index('id="diagnostics"')
     assert 'id="solverExperiments" hidden' in html
     assert "Run return" in html and "Physical target error:" in html
     assert 'href="/lab/research/"' in html
