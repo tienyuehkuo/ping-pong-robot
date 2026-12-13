@@ -72,6 +72,7 @@ class DirectContactResult:
     message: str = 'Predictor-only fixed-contact, collision-free flight; no global optimum or arm feasibility guarantee.'
     optimizer_iterations: int = 0
     optimizer_converged: bool = False
+    best_iterate: SurfaceContact | None = None
 
 
 class _Budget(Exception):pass
@@ -135,6 +136,9 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
         on_feasible_candidate=publish_local if on_feasible_candidate is not None else None,
         boundary_control=boundary_control)
     candidate = result.candidate
+    best_iterate = result.best_iterate
+    if best_iterate is not None:
+        best_iterate = _rotate_surface(best_iterate, frame.from_canonical)
     if candidate is not None:
         def world_state(state):
             return BallState(origin+frame.from_canonical(state.position),
@@ -143,7 +147,7 @@ def search_direct_contact(incoming: BallState, target: ShotTarget, law=ContactLa
         candidate = replace(candidate,
             surface=_rotate_surface(candidate.surface, frame.from_canonical),
             launch=world_state(candidate.launch), arrival=world_state(candidate.arrival))
-    return replace(result, candidate=candidate, elapsed_s=time.monotonic()-started)
+    return replace(result, candidate=candidate, elapsed_s=time.monotonic()-started, best_iterate=best_iterate)
 
 
 def _rotate_surface(surface, rotate):
@@ -205,6 +209,7 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
     search_limit=config.max_evaluations-reserve
     count=0;unsupported=0;completed=0;termination='finished';reports=[];hall=[]
     optimizer_iterations=0;optimizer_converged=False
+    best_x=None;best_x_objective=float('inf')
     def remember(c):
         # Distinct nearby starts still compete; keep the lowest coarse costs.
         hall.append(c);hall.sort(key=lambda c:c.cost)
@@ -236,7 +241,7 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
             on_feasible_candidate(fine, dict(provisional=True,status='feasible_candidate',
                 quality_source='predictor_fine_replay_current_input_fit',stage=stage))
     def objective(x):
-        nonlocal count,unsupported
+        nonlocal count,unsupported,best_x,best_x_objective
         if boundary_control is not None:
             reason=boundary_control.check()
             if reason is not None:raise _Budget('boundary_'+reason)
@@ -249,7 +254,10 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
             if valid:remember(c)
             excess=max(0.,math.hypot(*s.point_velocity)/max_u-1.)
             approach=max(0.,(contact.normal_velocity_before+config.min_approach_speed)/max_u)
-            return min(1e100,c.cost+1e6*(excess**2+approach**2)+(1e4 if contact.normal_impulse<=0 else 0.))
+            value=min(1e100,c.cost+1e6*(excess**2+approach**2)+(1e4 if contact.normal_impulse<=0 else 0.))
+            if value < best_x_objective:
+                best_x_objective=value;best_x=decode(x)[0]
+            return value
         except UnsupportedRegime:
             unsupported+=1;return 1e100
         except (ValueError,FloatingPointError,OverflowError):return 1e100
@@ -291,4 +299,4 @@ def _search_local_contact(incoming, target, law, ball, *, config, seed, duration
     status='unsupported_regime' if best is None and unsupported else 'no_valid_candidate' if best is None else 'best_effort'
     if best is not None and all(getattr(target,f.name).tolerance is not None and abs(best.errors[f.name])<=getattr(target,f.name).tolerance for f in fields(target) if getattr(target,f.name) is not None):status='target_met'
     return DirectContactResult(status,best,termination,count,time.monotonic()-started,completed,rejected,tuple(reports),
-        optimizer_iterations=optimizer_iterations,optimizer_converged=optimizer_converged)
+        optimizer_iterations=optimizer_iterations,optimizer_converged=optimizer_converged,best_iterate=best_x)
