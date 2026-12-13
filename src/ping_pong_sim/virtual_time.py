@@ -26,6 +26,7 @@ class TimingConfig:
     estimator_refresh: bool = False
     anytime: bool = False
     rail_loops: bool = False
+    gradient_rails: bool = False
 
     def __post_init__(self):
         if self.queue_policy == "latest":
@@ -40,7 +41,7 @@ def timing_query_values(query):
         if key not in query:
             continue
         value = query[key][0]
-        if key in ("estimator_refresh", "anytime", "rail_loops"):
+        if key in ("estimator_refresh", "anytime", "rail_loops", "gradient_rails"):
             if value not in ("true", "false", "1", "0"):
                 raise ValueError(f"{key} must be true or false")
             values[key] = value in ("true", "1")
@@ -50,6 +51,10 @@ def timing_query_values(query):
 
 
 def _validate(config: TimingConfig) -> None:
+    if type(config.gradient_rails) is not bool:
+        raise ValueError("gradient_rails must be boolean")
+    if config.gradient_rails and (config.rail_loops or config.anytime or config.estimator_refresh or config.scheduler != "concurrent"):
+        raise ValueError("gradient_rails requires concurrent mode without other solver experiments")
     if type(config.rail_loops) is not bool:
         raise ValueError("rail_loops must be boolean")
     if config.rail_loops and (config.anytime or config.estimator_refresh or config.scheduler != "concurrent"):
@@ -270,5 +275,10 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
                 return planned, cost+plan_cost
             solve = combined
         return _run_serial_pipeline(captures, config, detect, solve, seed)
+    if config.gradient_rails:
+        if refresh is not None:
+            raise ValueError("gradient_rails owns its continuous numerical loops")
+        from .gradient_pipeline import run_gradient
+        return run_gradient(captures, config, detect, solve, seed, realtime=realtime, plan=plan)
     from .concurrent_pipeline import run_concurrent
     return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime)

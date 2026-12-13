@@ -11,6 +11,7 @@ Open http://localhost:8776 and select physical camera return, RGB estimation, ti
 ## Component references
 
 - [Physical return](closed-loop.md)
+- [Continuous prioritized gradient rails](gradient-rails.md) (default-off experiment)
 - [RGB observations](rgb.md)
 - [Timing scope](timing.md)
 - [Historical solver comparison](../interception-comparison.md)

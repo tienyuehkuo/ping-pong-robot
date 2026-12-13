@@ -94,3 +94,22 @@ entrypoints in docs and keep the Docker demo runnable from an installed wheel.
 - Container packaging (Joseph, 2026-12-09): after consolidating to one application, keep the actual `Dockerfile` and `compose.yaml` in the repository root. Launch with `docker compose up --build`, build context `.`. This supersedes the earlier nested `docker/` organization. Do not add duplicate recipes, symlinks, include wrappers or per-demo Compose files.
 - `README.md` is the only root README. Detailed guides belong in `docs/demos/`, with one catalog and a research index. Update links instead of leaving redirect READMEs.
 - Update all code, test, console, Docker and documentation references together when moving files. Verify installed-wheel imports and canonical CLI entrypoints, Compose configurations and native/browser regression. Configuration validation is not Docker build/run proof.
+
+## Continuous gradient-rail contract (Joseph, 2026-12-13)
+
+When Joseph asks for simple continuously iterating solver rails, one iteration
+means one actual gradient-descent parameter proposal, not a SciPy optimizer
+iteration, restarted solver call, or full immutable-input solve. Each numerical
+thread owns retained candidate parameters, reads the newest full upstream input
+at each boundary, re-scores on changed input, takes one gradient update, and
+passes down its validated current best without waiting for convergence/target
+attainment. Normal upstream updates during an iteration do not discard its valid
+completion; source revisions remain explicit and the next step adopts new input.
+Physical segment changes and actual safety holds still revoke incompatible work.
+
+Scheduling priority is image processing > flight estimation > return-hit solving.
+Verify and export actual OS thread priorities; affinity, data-flow order and
+backlog throttling alone are not priority. Distinguish OS weighted priority from
+strict real-time preemption and Python GIL effects. Account for gradient,
+evaluation, safety validation, segmentation and output-generation costs separately.
+Do not claim prior SciPy-wrapper experiments tested this gradient-step design.

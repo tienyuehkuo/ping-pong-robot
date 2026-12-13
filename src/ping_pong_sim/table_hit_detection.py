@@ -172,6 +172,9 @@ class TableHitDetector:
             vec=nxt; t+=h
         return None
 
+    def _refit_needed(self, rows):
+        return len(rows)>len(self._pre_rows)
+
     def update(self, streams, observers):
         # Finish the whole first bootstrap update, including an immediate
         # same-snapshot refit, before allowing cooperative interruption.
@@ -215,7 +218,7 @@ class TableHitDetector:
                     # Pre-gate observations against trusted old fit BEFORE refit.
                     if not self._agrees(self.prefit,safe,observers):
                         self._frozen=True; self._status='unconfirmed'
-                    elif len(safe)>len(self._pre_rows):
+                    elif self._refit_needed(safe):
                         candidate=self._fit(safe,observers,self.prefit); predicted=self._predict_hit(candidate)
                         # A revised earlier boundary must never admit contaminated
                         # observations: keep the old clean fit and quarantine.

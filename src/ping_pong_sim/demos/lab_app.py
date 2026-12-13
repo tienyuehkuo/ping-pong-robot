@@ -59,7 +59,7 @@ class Lab:
             if experiment == 'camera': batch, assets = rgb_demo.make_batch(*args)
             else:
                 batch, assets = timing_demo.make_batch(*args, TimingConfig(**(config['timing'] if experiment == 'return' else
-                    dict(config['timing'], anytime=False, rail_loops=False))),
+                    dict(config['timing'], anytime=False, rail_loops=False, gradient_rails=False))),
                     physical=experiment == 'return', target=ReturnTarget(**config['target']))
         elif experiment == 'comparison':
             from .interception_demo import make_pair
@@ -77,6 +77,8 @@ class Lab:
                           'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.']
         if experiment != 'return' and config['timing'].get('anytime'):
             deviations.append('Anytime mode is retained but applies only to the concurrent physical-return experiment.')
+        if experiment != 'return' and config['timing'].get('gradient_rails'):
+            deviations.append('Continuous prioritized gradient rails retained in config but apply only to physical return.')
         if experiment != 'return' and config['timing'].get('rail_loops'):
             deviations.append('Rail loops retained in config but apply only to the concurrent physical-return experiment.')
         if experiment != 'return' and config['timing'].get('estimator_refresh'):

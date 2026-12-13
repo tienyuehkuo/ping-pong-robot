@@ -80,3 +80,17 @@ def test_native_timing_demo_and_expired_plan(monkeypatch):
     assert late['summary']['compensated_contact_error_m'] is None
     assert late['summary']['scheduler']['updates_expired'] > 0
     assert all(e['aware_point'] is None for e in late['events'])
+
+
+def test_physical_response_exports_scheduler_handoffs_without_reconstruction():
+    import ast
+    import inspect
+    from ping_pong_sim.demos.closed_loop_demo import finish_physical
+    tree=ast.parse(inspect.getsource(finish_physical))
+    response=next(n.value.elts[0] for n in ast.walk(tree)
+                  if isinstance(n,ast.Return) and isinstance(n.value,ast.Tuple))
+    value=next(k.value for k in response.keywords if k.arg=='handoffs')
+    code=compile(ast.Expression(value),'<handoff export>','eval')
+    recorded=[dict(id='image:a',source='image',destination='incoming_estimation',available_s=.02)]
+    assert eval(code,{'pipeline':{'handoffs':recorded}}) is recorded
+    assert eval(code,{'pipeline':{}})==[]

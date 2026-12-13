@@ -249,8 +249,8 @@ def test_real_query_api_and_ui_wiring():
     shell=files('ping_pong_sim').joinpath('data/lab_shell.html').read_text()
     assert 'id="rail_loops"' in html
     assert "'anytime','rail_loops','target_x'" in html
-    assert "'anytime','rail_loops','target_x'" in shell
-    assert "for(const mode of ['rail_loops','anytime','estimator_refresh'])" in html
+    assert "'anytime','rail_loops','gradient_rails','target_x'" in shell
+    assert "for(const mode of ['rail_loops','anytime','estimator_refresh','gradient_rails'])" in html
     for kwargs in ({'anytime':True},{'estimator_refresh':True},{'scheduler':'serial'}):
         with pytest.raises(ValueError): config(**kwargs)
     with pytest.raises(ValueError): TimingConfig(rail_loops=1)
