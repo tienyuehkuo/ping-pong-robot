@@ -8,24 +8,10 @@ from dataclasses import dataclass, field
 import math
 import numpy as np
 from scipy.optimize import least_squares
-from scipy.integrate import solve_ivp
 from .adaptive_flight import position_sensitivities
-from .ball_physics import Aerodynamics, MASS, INERTIA
+from .ball_physics import Aerodynamics
 from .bearing_aero import BearingAeroEstimate, directions, _bearing_jacobian
-from .forward_flight import BallState, GRAVITY, _state_derivative
-
-
-def _rebase_state(state, from_epoch, to_epoch, aerodynamics):
-    """Express a same-flight state at a changed observation epoch."""
-    delta = float(to_epoch) - float(from_epoch)
-    x = np.array(state, dtype=float, copy=True)
-    if abs(delta) < 1e-12:
-        return x
-    sol = solve_ivp(lambda _t, y: _state_derivative(y, aerodynamics, GRAVITY, MASS, INERTIA),
-                    (0., delta), x, rtol=1e-9, atol=1e-11, max_step=min(.002, abs(delta)))
-    if not sol.success or not np.isfinite(sol.y[:, -1]).all():
-        raise ValueError('could not transport same-segment state to new epoch')
-    return sol.y[:, -1]
+from .forward_flight import BallState, GRAVITY
 
 
 @dataclass(frozen=True)
@@ -128,8 +114,7 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
              aerodynamics=Aerodynamics(), spin_sigma_rad_s=None,
              max_nfev=100, integration_rtol=1e-7, integration_atol=1e-9,
              prediction_dt=.001, initial_estimate=None,
-             refresh_check=None, checkpoint=None, iteration_callback=None, step_iterations=None,
-             boundary_control=None):
+             refresh_check=None, checkpoint=None, iteration_callback=None, step_iterations=None):
     """Estimate world-frame state at earliest corrected timestamp.
 
     streams[k] contains Nx3 (theta, phi, local capture timestamp) rows.
@@ -147,9 +132,8 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
     Optional refresh_check(iteration) runs at SciPy trust-region iteration
     boundaries. If true, EstimationInterrupted carries an unaccepted checkpoint
     and work counters. A checkpoint only seeds a later same-segment fit; it is
-    never an accepted estimate and never bypasses quality/impact checks. Epoch
-    changes transport/re-express its state under the same flight model; a
-    changed model discards it. Requires SciPy >=1.16 callback support.
+    never an accepted estimate and never bypasses quality/impact checks. A
+    changed epoch/model discards it. Requires SciPy >=1.16 callback support.
     """
     if type(aerodynamics) is not Aerodynamics:
         raise TypeError("built-in Aerodynamics required")
@@ -175,6 +159,8 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
             raise TypeError('initial_estimate must be a BearingAeroEstimate')
         if initial_estimate.status not in ('ok', 'weak_spin'):
             warm_start_fallback = 'unaccepted_fit'
+        elif initial_estimate.epoch != epoch:
+            warm_start_fallback = 'epoch_changed'
         elif initial_estimate.aerodynamics != aerodynamics:
             warm_start_fallback = 'model_changed'
         else:
@@ -182,26 +168,25 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
             if state.shape != (9,) or not np.isfinite(state).all():
                 warm_start_fallback = 'invalid_state'
             else:
-                x0 = _rebase_state(state, initial_estimate.epoch, epoch, aerodynamics)
-                initialization = ('previous_estimate' if initial_estimate.epoch == epoch
-                                  else 'transported_previous_estimate')
+                x0 = state.copy()
+                initialization = 'previous_estimate'
     checkpoint_fallback = None
     if checkpoint is not None:
         if not isinstance(checkpoint, OptimizationCheckpoint):
             raise TypeError('checkpoint must be an OptimizationCheckpoint')
-        if checkpoint.aerodynamics != aerodynamics:
+        if checkpoint.epoch != epoch:
+            checkpoint_fallback = 'epoch_changed'
+        elif checkpoint.aerodynamics != aerodynamics:
             checkpoint_fallback = 'model_changed'
         else:
-            x0 = _rebase_state(checkpoint.state, checkpoint.epoch, epoch, aerodynamics)
-            initialization = ('interrupted_iterate' if checkpoint.epoch == epoch
-                              else 'transported_interrupted_iterate')
+            x0 = checkpoint.state.copy()
+            initialization = 'interrupted_iterate'
     if x0 is None:
         x0 = _seed(origins, rays, elapsed, sigma)
     cache = [None, None, None]
     rollouts = 0
     jac_calls = 0
     iterations = 0
-    boundary_stop = None
     def joint(x):
         nonlocal rollouts
         if cache[0] is None or not np.array_equal(cache[0], x):
@@ -257,7 +242,7 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
         best_objective = float(np.dot(residual(baseline), residual(baseline)))
 
     def callback(intermediate_result):
-        nonlocal iterations, best_objective, boundary_stop
+        nonlocal iterations, best_objective
         iterations += 1
         if iteration_callback is not None:
             try:
@@ -275,12 +260,6 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
                     best_objective = objective
                     candidate.evaluations['snapshot_objective'] = objective
                     iteration_callback(candidate)
-        if boundary_control is not None:
-            boundary_stop = boundary_control.check()
-            if boundary_stop is not None:
-                # Public least_squares callback boundary; preserve its accepted
-                # iterate and return through the normal validation path.
-                raise StopIteration
         if refresh_check is not None and refresh_check(iterations):
             # SciPy supplies the current accepted trust-region iterate, not an
             # arbitrary residual trial. Do not publish it as a converged fit.
@@ -293,7 +272,7 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
             # Public SciPy boundary stop. Subsequent calls warm-start x only;
             # trust radius/Jacobian factorization are deliberately not retained.
             raise StopIteration
-    options = {} if refresh_check is None and iteration_callback is None and step_iterations is None and boundary_control is None else dict(callback=callback)
+    options = {} if refresh_check is None and iteration_callback is None and step_iterations is None else dict(callback=callback)
     fit = least_squares(residual, x0, jac=jac, x_scale=scales, max_nfev=max_nfev,
                         ftol=1e-9, xtol=1e-9, gtol=1e-9, **options)
     result = validated(fit.x, fit.success,
@@ -302,9 +281,8 @@ def estimate(streams, observers, *, angular_sigma_rad=1e-3,
              initialization=initialization, warm_start_fallback=warm_start_fallback,
              checkpoint_fallback=checkpoint_fallback, optimizer_converged=bool(fit.success),
              solver_status=int(fit.status), iterations=iterations,
-             boundary_stop=boundary_stop,
              snapshot_objective=float(np.dot(residual(fit.x), residual(fit.x)))))
-    if step_iterations is not None or boundary_stop is not None:
+    if step_iterations is not None:
         # Numerical/geometry usability is distinct from optimizer convergence.
         result.evaluations['validation_status'] = validated(fit.x, True, {}).status
         result.evaluations['provisional'] = not bool(fit.success)

@@ -118,23 +118,6 @@ def test_unusable_pending_flight_step_does_not_publish_hold_or_supersede():
     assert out['metrics']['superseded_solutions'] == 0
 
 
-def test_persistent_rails_is_distinct_default_off_mode():
-    from ping_pong_sim.virtual_time import _validate
-    from ping_pong_sim.demos.lab_app import configuration
-    assert TimingConfig().persistent_rails is False
-    assert timing_query_values({'persistent_rails':['true']}) == {'persistent_rails': True}
-    assert configuration({'persistent_rails':['1']})['timing']['persistent_rails'] is True
-    _validate(TimingConfig(persistent_rails=True, protect_detection=True))
-    for kwargs in ({'rail_loops': True, 'persistent_rails': True},
-                   {'persistent_rails': True, 'anytime': True},
-                   {'persistent_rails': True, 'estimator_refresh': True},
-                   {'persistent_rails': True, 'scheduler': 'serial'}):
-        with pytest.raises(ValueError):
-            TimingConfig(**kwargs)
-    with pytest.raises(ValueError):
-        run_pipeline([], TimingConfig(persistent_rails=True), plan=lambda x: (x, 0.))
-
-
 def test_loop_work_stops_at_deadline_but_detection_drains():
     captures=[dict(id=str(i),camera=0,capture_s=i*.002) for i in range(3)]
     out=run_pipeline(captures,config(),lambda c:(c['id'],0.),
@@ -173,8 +156,7 @@ def test_native_flight_slices_retain_x_and_snapshot_best(monkeypatch):
     changed=replace(checkpoint,epoch=checkpoint.epoch+.01)
     expected[0]=None
     fit=mv.estimate(streams,observers,spin_sigma_rad_s=100.,step_iterations=1,checkpoint=changed)
-    assert fit.evaluations['initialization']=='transported_interrupted_iterate'
-    assert fit.evaluations.get('checkpoint_fallback') is None
+    assert fit.evaluations['checkpoint_fallback']=='epoch_changed'
 
 
 def test_nonconverged_detector_step_cannot_take_completed_ownership(monkeypatch):
@@ -212,7 +194,7 @@ def test_nonconverged_detector_step_cannot_take_completed_ownership(monkeypatch)
     assert detector.prefit is new_owner  # invalid/untrusted final fit is not committed
 
 
-def test_return_session_retains_seed_without_cross_revision_score_comparison(monkeypatch):
+def test_return_session_best_is_same_source_only_and_resets_segments(monkeypatch):
     import ping_pong_sim.timing_return as tr
     seen=[]
     costs=iter([.2,.3,.7,.8])
@@ -226,36 +208,13 @@ def test_return_session_retains_seed_without_cross_revision_score_comparison(mon
     second,_=session.step(None,.45,None,segment='pre',source=1)
     refreshed,_=session.step(None,.45,None,segment='pre',source=2)
     post,_=session.step(None,.45,None,segment='post',source=3)
-    assert first['predicted_target_error_m']==.2
-    assert second['predicted_target_error_m']==.3
+    assert second['predicted_target_error_m']==first['predicted_target_error_m']==.2
     assert refreshed['predicted_target_error_m']==.7  # never compare stale objective
     assert post['predicted_target_error_m']==.8
     assert seen[1]['warm_start'] is not None
     assert seen[2]['warm_start'] is not None  # surface is revalidated against new fit
     assert seen[3]['warm_start'] is None
     assert second['optimizer_converged'] is False
-
-
-def test_return_candidate_is_retained_but_not_published_when_new_input_fails_validation(monkeypatch):
-    import ping_pong_sim.timing_return as tr
-    seen=[]
-    candidate=dict(predicted_target_error_m=.02, solver_status='target_met',
-                   normal=[-1,0,0], surface_velocity=[1,2,3])
-    outcomes=iter([candidate, None, dict(candidate, predicted_target_error_m=.01), None])
-    def solve(fit, deadline, target, **kwargs):
-        seen.append(kwargs.get('warm_start'))
-        return next(outcomes)
-    monkeypatch.setattr(tr, 'plan_return', solve)
-    session=tr.ReturnStepSession()
-    first,_=session.step(None,.45,None,segment=('pre',1),source=1)
-    invalid,_=session.step(None,.45,None,segment=('pre',1),source=2)
-    recovered,_=session.step(None,.45,None,segment=('pre',1),source=3)
-    assert first is not None and invalid is None
-    assert seen[1] is not None and seen[2] is not None
-    assert recovered['predicted_target_error_m']==.01
-    # A bounce/segment boundary is an explicit candidate reset.
-    session.step(None,.45,None,segment=('post',2),source=4)
-    assert seen[3] is None
 
 
 def test_native_return_slice_uses_one_slsqp_iteration_and_fine_validation(monkeypatch):
@@ -289,113 +248,12 @@ def test_real_query_api_and_ui_wiring():
     html=files('ping_pong_sim').joinpath('data/closed_loop_demo.html').read_text()
     shell=files('ping_pong_sim').joinpath('data/lab_shell.html').read_text()
     assert 'id="rail_loops"' in html
-    assert "'anytime','rail_loops','persistent_rails','target_x'" in html
-    assert "'anytime','rail_loops','persistent_rails','target_x'" in shell
-    assert "for(const mode of ['rail_loops','persistent_rails','anytime','estimator_refresh','iterative_rails'])" in html
-    assert 'id="iterative_rails"' in html
+    assert "'anytime','rail_loops','target_x'" in html
+    assert "'anytime','rail_loops','gradient_rails','target_x'" in shell
+    assert "for(const mode of ['rail_loops','anytime','estimator_refresh','gradient_rails'])" in html
     for kwargs in ({'anytime':True},{'estimator_refresh':True},{'scheduler':'serial'}):
         with pytest.raises(ValueError): config(**kwargs)
     with pytest.raises(ValueError): TimingConfig(rail_loops=1)
     with pytest.raises(ValueError): timing_query_values({'rail_loops':['yes']})
     with pytest.raises(ValueError): run_pipeline([],config(),realtime=False,plan=lambda x:x)
     with pytest.raises(ValueError): run_pipeline([],config(),realtime=True)
-
-
-def test_iterative_rails_worker_reads_latest_full_input_at_next_boundary():
-    from threading import Event
-    from time import sleep
-    started, release = Event(), Event()
-    seen=[]
-    def detect(capture):
-        if capture['id']=='b':
-            assert started.wait(2)
-            release.set()
-        return capture['id'], 0.
-    def estimate(rows):
-        seen.append([o['id'] for o in rows])
-        if len(seen)==1:
-            started.set()
-            assert release.wait(2)
-            return {'rail_continue': True}, 0.
-        return {'rail_continue': False, 'value': [o['id'] for o in rows]}, 0.
-    cfg=TimingConfig(iterative_rails=True, delivery_ms=0., jitter_ms=0.)
-    out=run_pipeline([dict(id='a',camera=0,capture_s=0.),dict(id='b',camera=1,capture_s=.01)],
-        cfg, detect, estimate, realtime=True, plan=lambda x:(x,0.))
-    # release is signaled inside detect, before scheduler acceptance. A step
-    # can legitimately read revision 1 again before revision 2 is available.
-    assert seen[0]==['a'] and seen[-1]==['a','b']
-    assert out['metrics']['iterative_worker_submissions']==2
-    assert out['metrics']['iterative_steps']>=2
-    adopted=next(j for j in out['jobs'] if j.get('worker_owned_iteration') and j.get('source_revision')==2)
-    assert adopted['read_revision']==2
-    assert adopted['consumed_capture_ids']==['a','b']
-
-
-def test_iterative_rails_config_is_distinct_and_default_off():
-    from ping_pong_sim.virtual_time import _validate
-    assert TimingConfig().iterative_rails is False
-    assert timing_query_values({'iterative_rails':['true']})=={'iterative_rails':True}
-    _validate(TimingConfig(iterative_rails=True, protect_detection=True))
-    for kwargs in ({'rail_loops':True,'iterative_rails':True},
-                   {'iterative_rails':True,'persistent_rails':True},
-                   {'iterative_rails':True,'anytime':True},
-                   {'iterative_rails':True,'scheduler':'serial'}):
-        with pytest.raises(ValueError): TimingConfig(**kwargs)
-
-
-def test_iterative_detector_bootstrap_uses_single_public_optimizer_step(monkeypatch):
-    import ping_pong_sim.table_hit_detection as th
-    streams, observers, _=recording()
-    detector=th.TableHitDetector(rail_loops=True, iterative_bootstrap=True)
-    real=th.estimate
-    calls=[]
-    def one_step(*args, **kwargs):
-        calls.append(kwargs.get('step_iterations'))
-        assert kwargs.get('step_iterations')==1
-        return real(*args, **kwargs)
-    monkeypatch.setattr(th,'estimate',one_step)
-    try:
-        detector._fit([(camera,row) for camera,stream in enumerate(streams) for row in stream], observers)
-    except (th.FlightStepPending, ValueError):
-        pass
-    assert calls and calls[0]==1
-    assert detector.prefit is None  # unfinished bootstrap has not acquired ownership
-
-
-def test_iterative_bootstrap_attempts_only_one_prefix_per_update(monkeypatch):
-    import ping_pong_sim.table_hit_detection as th
-    streams, observers, _ = recording()
-    detector = th.TableHitDetector(rail_loops=True, iterative_bootstrap=True)
-    calls=[]
-    def fail_one_prefix(rows, observers, previous=None):
-        calls.append(len(rows))
-        raise ValueError('bounded prefix did not converge')
-    monkeypatch.setattr(detector, '_fit', fail_one_prefix)
-    detector.update(streams, observers)
-    assert len(calls) == 1
-    assert detector.prefit is None
-    # The next call may advance to another prefix, but never fit multiple
-    # prefixes within the same worker-owned numerical step.
-    detector.update(streams, observers)
-    assert len(calls) == 2
-
-
-def test_return_step_uses_latest_unaccepted_optimizer_iterate_as_seed(monkeypatch):
-    import numpy as np
-    import ping_pong_sim.timing_return as tr
-    from types import SimpleNamespace
-    session=tr.ReturnStepSession()
-    surface=SimpleNamespace(normal=np.array([0.,0.,1.]), point_velocity=np.array([1.,2.,3.]))
-    seeds=[]
-    def unfinished(*args, warm_start=None, on_search_iterate=None, **kwargs):
-        seeds.append(warm_start)
-        if on_search_iterate:
-            on_search_iterate(surface)
-        return None
-    monkeypatch.setattr(tr, 'plan_return', unfinished)
-    fit=object(); target=object()
-    session.step(fit,.4,target,segment=('pre',),source=1)
-    session.step(fit,.4,target,segment=('pre',),source=2)
-    assert seeds[0] is None
-    assert seeds[1]['normal']==[0.,0.,1.]
-    assert seeds[1]['surface_velocity']==[1.,2.,3.]

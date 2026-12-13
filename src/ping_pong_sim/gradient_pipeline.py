@@ -4,23 +4,25 @@ Inputs are immutable during ONE public numerical step, never a full solve.
 Numerical sessions belong to their worker callable and retain their best state.
 The scheduler owns causal acceptance and execution permission, not iterations.
 """
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from collections import deque
 from queue import SimpleQueue, Empty
-from threading import Condition, Event
+from threading import Condition, Event, get_native_id
 import heapq
 import math
-import multiprocessing
+import sys
 import os
 import random
 import time
 
 
-def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan=None):
+def run_gradient(captures, config, detect, solve, seed, *, realtime=False, plan=None):
     if not realtime or plan is None:
-        raise ValueError('iterative_rails requires real independent estimation and return-hit workers')
-    from .concurrent_pipeline import _detector_process_init, _process_warmup
+        raise ValueError('gradient_rails requires real independent estimation and return-hit workers')
+    captures=[dict(c) for c in captures]
+    if len({c['id'] for c in captures})!=len(captures):raise ValueError('capture ids must be unique')
+    if any(not math.isfinite(float(c['capture_s'])) or c['capture_s']<0 for c in captures):raise ValueError('capture times must be finite and nonnegative')
     rng = random.Random(seed)
     deliveries = [dict(id=c['id'], camera=c['camera'], capture_s=c['capture_s'],
         arrival_s=max(float(c['capture_s']), c['capture_s'] +
@@ -43,43 +45,36 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
         provisional_estimates=0, provisional_solutions=0,
         estimation_interruptions=0, interrupted_nfev=0, interrupted_rollouts=0,
         rail_budget_stops=0, rail_deadline_stops=0,
-        iterative_worker_submissions=2, iterative_steps=0,
+        gradient_worker_submissions=2, gradient_steps=0,
         numerical_backlog_deferrals=0, numerical_backlog_allowances=0)
-    detector_pool = None
-    numerical_cpus = None
-    try:
-        allowed = sorted(os.sched_getaffinity(0))
-        if config.protect_detection and len(allowed) >= 2:
-            numerical_cpus = allowed[1:]
-    except (AttributeError, OSError):
-        pass
-    thread_env = {k: os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS')}
-    detector_info, startup = {}, 0.
-    if config.protect_detection:
-        started = time.perf_counter()
-        detector_pool = ProcessPoolExecutor(max_workers=1,
-            mp_context=multiprocessing.get_context('spawn'), initializer=_detector_process_init)
-        try:
-            detector_info = detector_pool.submit(_process_warmup, detect).result()
-        except BaseException:
-            detector_pool.shutdown(wait=True, cancel_futures=True)
-            raise
-        startup = time.perf_counter()-started
-    execution = dict(backend='threaded', timing='monotonic wall time including steps, validation, copying, transport and contention; rendering excluded',
+    if not sys.platform.startswith('linux') or not hasattr(os, 'setpriority'):
+        raise RuntimeError('gradient_rails requires Linux per-thread nice priorities; no equal-priority fallback')
+    base_nice = os.getpriority(os.PRIO_PROCESS, get_native_id())
+    increment = min(5, (19-base_nice)//2)
+    if increment < 1:
+        raise RuntimeError('Cannot establish image > flight > return thread priority from current nice level')
+    requested_nice = dict(perception=base_nice, estimation=base_nice+increment, solver=base_nice+2*increment)
+    execution = dict(backend='threaded', timing='monotonic wall time; rendering excluded; gradient, validation, export and handling charged',
         lanes=['perception','estimation','return_planning'],
-        iterative_rails=dict(enabled=True, worker_model='two long-lived workers read latest immutable full input at every step boundary',
-            continuation='best numerical candidate retained and revalidated on changed input; public optimizer internals rebuilt per step',
-            max_steps_per_input=16, max_steps_per_lane=128),
-        protect_detection=dict(enabled=config.protect_detection, backend='spawn_process' if config.protect_detection else 'thread',
-            startup_excluded_s=startup, worker_pid=detector_info.get('pid'),
-            affinity_cpus=detector_info.get('affinity_cpus'), worker_threadpool_limit=detector_info.get('threadpool_limit'),
-            numerical_affinity_cpus=numerical_cpus, numerical_thread_environment=thread_env,
-            numerical_threadpool_limit=1 if all(v=='1' for v in thread_env.values()) else None,
-            isolation='best-effort application affinity separation, not reserved CPUs'))
+        gradient_rails=dict(enabled=True, worker_model='two continuous worker-owned gradient loops; latest full snapshot at every boundary',
+            numerical_update='one fixed-rate projected gradient-descent proposal per numerical iteration; no optimizer calls',
+            stop='finite-demo command/reaction deadline only; no convergence wait or iteration-count cap'),
+        priority=dict(backend='Linux per-thread nice', requested=requested_nice, observed={},
+            guarantee='OS weighted scheduling priority, not strict real-time preemption; Python GIL can cause priority inversion',
+            library_thread_environment={k:os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS')}))
+    def set_lane_priority(lane):
+        tid=get_native_id()
+        os.setpriority(os.PRIO_PROCESS,tid,requested_nice[lane])
+        observed=os.getpriority(os.PRIO_PROCESS,tid)
+        if observed!=requested_nice[lane]:
+            raise RuntimeError('Requested per-thread priority was not applied')
+        execution['priority']['observed'][lane]=dict(native_thread_id=tid,nice=observed,
+            scheduling_policy=os.sched_getscheduler(tid))
+        return observed
     condition, wake = Condition(), Event()
     completed = SimpleQueue()
     latest = dict(estimation=None, solver=None)
-    state = {lane:dict(active=False, revision=None, repeat=False, input_steps=0, total=0, allowance=-4)
+    state = {lane:dict(active=False, revision=None, wait_for_input=False, input_steps=0, total=0)
              for lane in ('estimation','solver')}
     shared = dict(stop=False, backlog=False, detections=0)
     fifo = deque()
@@ -87,96 +82,76 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
     detector_job = None
     detector_pending = False
     estimate_revision = 0
+    blocked_revision = 0
+    accepted_segment = None
     epoch = time.perf_counter()
     deadline = epoch+max(0., config.hit_time_s-(config.command_ms+config.reaction_ms)/1000)
-    pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='iterative-rail')
+    pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='gradient-rail')
 
     def needs_step(lane):
         source = latest[lane]
         st = state[lane]
-        return (source is not None and st['total'] < 128 and time.perf_counter() < deadline and
-                (source[0] != st['revision'] or (st['repeat'] and st['input_steps'] < 16)))
+        return (source is not None and time.perf_counter() < deadline and
+                (source[0] != st['revision'] or not st['wait_for_input']))
 
     def worker(lane, fn):
-        original = None
-        if numerical_cpus is not None:
-            try:
-                original = os.sched_getaffinity(0)
-                os.sched_setaffinity(0, numerical_cpus)
-            except (AttributeError, OSError):
-                original = None
         try:
+            nice=set_lane_priority(lane)
             while True:
                 with condition:
                     while not shared['stop']:
-                        st = state[lane]
+                        st=state[lane]
                         if needs_step(lane):
-                            if config.protect_detection and shared['backlog']:
-                                if shared['detections']-st['allowance'] < 4:
-                                    metrics['numerical_backlog_deferrals'] += 1
-                                    condition.wait(timeout=max(0., deadline-time.perf_counter()))
-                                    continue
-                                st['allowance'] = shared['detections']
-                                metrics['numerical_backlog_allowances'] += 1
-                            revision, value, source = latest[lane]
-                            changed = revision != st['revision']
-                            st['input_steps'] = 1 if changed else st['input_steps']+1
-                            st['revision'] = revision
-                            st['total'] += 1
-                            st['active'] = True
-                            st['repeat'] = False
-                            step, input_step = st['total'], st['input_steps']
+                            revision,value,source=latest[lane]
+                            changed=revision!=st['revision']
+                            st['input_steps']=1 if changed else st['input_steps']+1
+                            st['revision']=revision
+                            st['total']+=1
+                            st['active']=True
+                            step,input_step=st['total'],st['input_steps']
+                            read_s=time.perf_counter()-epoch
                             break
                         condition.wait()
                     else:
                         return
-                # Latest values are privately copied by their producer before insertion.
-                start = time.perf_counter()-epoch
-                job = dict(source, id=('estimate:' if lane=='estimation' else 'plan:')+str(step),
+                start=time.perf_counter()-epoch
+                job=dict(source,id=('estimate:' if lane=='estimation' else 'plan:')+str(step),
                     status='estimating' if lane=='estimation' else 'planning',
-                    rail_step=step, input_step=input_step, input_changed=changed,
-                    read_revision=revision, worker_owned_iteration=True)
-                if lane == 'estimation':
-                    job['source_revision'] = revision
-                else:
-                    job['estimate_revision'] = revision
-                try:
-                    result = fn(deepcopy(value))
-                    value_out, duration = (None, 0.) if result is None else result
-                    duration = float(duration)
-                    if not math.isfinite(duration) or duration < 0:
-                        raise ValueError('step duration must be finite and nonnegative')
-                    extra = config.solver_extra_ms/1000 if lane=='solver' else 0.
-                    value_out = deepcopy(value_out)
-                    actual_end = time.perf_counter()-epoch
-                    end = max(actual_end, start+duration)+extra
-                    job[lane+'_start_s'], job[lane+'_end_s'] = start, end
-                    job[lane+'_result'] = value_out
-                    completed.put(('step', (lane, job, value_out, end)))
-                    wake.set()
-                    with condition:
-                        # Charged processing/extra delay occupies this rail too.
-                        while not shared['stop'] and time.perf_counter()-epoch < end:
-                            condition.wait(timeout=max(0., epoch+end-time.perf_counter()))
-                        st['active'] = False
-                        st['repeat'] = isinstance(value_out, dict) and bool(value_out.get('rail_continue'))
-                        if st['repeat'] and (st['input_steps'] >= 16 or st['total'] >= 128):
-                            metrics['rail_budget_stops'] += 1
-                        if time.perf_counter() >= deadline:
-                            metrics['rail_deadline_stops'] += 1
-                except BaseException as exc:
-                    with condition:
-                        st['active'] = False
-                        st['repeat'] = False
-                        shared['stop'] = True
-                        condition.notify_all()
-                    completed.put(('error', exc))
-                    wake.set()
-                    return
+                    rail_step=step,input_step=input_step,input_changed=changed,
+                    read_revision=revision,read_s=read_s,worker_owned_iteration=True,
+                    native_thread_id=get_native_id(),thread_nice=nice)
+                job['source_revision' if lane=='estimation' else 'estimate_revision']=revision
+                result=fn(deepcopy(value))
+                value_out,duration=(None,0.) if result is None else result
+                duration=float(duration)
+                if not math.isfinite(duration) or duration<0:
+                    raise ValueError('step duration must be finite and nonnegative')
+                extra=config.solver_extra_ms/1000 if lane=='solver' else 0.
+                value_out=deepcopy(value_out)
+                end=max(time.perf_counter()-epoch,start+duration)+extra
+                job[lane+'_start_s'],job[lane+'_end_s']=start,end
+                job[lane+'_result']=value_out
+                if isinstance(value_out,dict):
+                    job['gradient_step']=deepcopy(value_out.get('gradient_step'))
+                completed.put(('step',(lane,job,value_out,end)))
                 wake.set()
-        finally:
-            if original is not None:
-                os.sched_setaffinity(0, original)
+                with condition:
+                    while not shared['stop'] and time.perf_counter()-epoch<end:
+                        condition.wait(timeout=max(0.,epoch+end-time.perf_counter()))
+                    st['active']=False
+                    st['wait_for_input']=(value_out is None or bool(value_out.get('rail_wait_for_input')))
+                    if time.perf_counter()>=deadline:
+                        metrics['rail_deadline_stops']+=1
+                wake.set()
+                # Cooperative GIL handoff, not a scheduler resubmission or fixed sleep budget.
+                time.sleep(0)
+        except BaseException as exc:
+            with condition:
+                state[lane]['active']=False
+                shared['stop']=True
+                condition.notify_all()
+            completed.put(('error',exc))
+            wake.set()
 
     pool.submit(worker, 'estimation', solve)
     pool.submit(worker, 'solver', plan)
@@ -201,7 +176,11 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
         c, d = fifo.popleft()
         detector_job = dict(id=c['id'], camera=c['camera'], capture_s=c['capture_s'],
             arrival_s=d['arrival_s'], status='detecting', detection_start_s=time.perf_counter()-epoch)
-        detector_future = (detector_pool or pool).submit(detect, c)
+        def detect_in_lane():
+            if 'perception' not in execution['priority']['observed']:
+                set_lane_priority('perception')
+            return detect(c)
+        detector_future = pool.submit(detect_in_lane)
         detector_future.add_done_callback(lambda done: wake.set())
         update_backlog()
 
@@ -233,7 +212,7 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
                     raise value
                 lane, job, result, available = value
                 jobs.append(job)
-                metrics['iterative_steps'] += 1
+                metrics['gradient_steps'] += 1
                 metrics[lane+'_busy_s'] += job[lane+'_end_s']-job[lane+'_start_s']
                 metrics['worker_busy_s'] += job[lane+'_end_s']-job[lane+'_start_s']
                 trace.append(dict(stage=lane, lane='estimation' if lane=='estimation' else 'return_planning',
@@ -250,8 +229,7 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
                 job = detector_job
                 job['detection_end_s'] = max(time.perf_counter()-epoch,job['detection_start_s']+float(duration))+config.detection_extra_ms/1000
                 job['detection'] = result
-                if detector_info:
-                    job['detector_worker_pid'] = detector_info.get('pid')
+                job['thread_priority']=deepcopy(execution['priority']['observed'].get('perception'))
                 jobs.append(job)
                 metrics['detection_busy_s'] += job['detection_end_s']-job['detection_start_s']
                 metrics['worker_busy_s'] += job['detection_end_s']-job['detection_start_s']
@@ -290,34 +268,34 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
                         job['status'] = 'no_publishable_candidate'
                     elif lane == 'estimation':
                         metrics['estimates_completed'] += 1
-                        if job['source_revision'] < len(observations) and not result.get('blocks_previous_plan'):
-                            job['status'] = 'rejected_stale_source'
-                            metrics['stale_estimates_rejected'] += 1
-                        else:
-                            estimate_revision += 1
-                            job.update(status='estimated',estimation_available_s=now,estimate_revision=estimate_revision,
-                                publication_available_s=now, provisional=bool(result.get('provisional')))
-                            estimates.append(dict(id=job['id'],available_s=now,provisional=job['provisional'],
-                                observation_version=job['observation_version'],result=deepcopy(result)))
-                            hold = bool(result.get('blocks_previous_plan'))
-                            handoffs.append(dict(source='incoming_estimation',destination='return_hit',available_s=now,
-                                id=job['id'],kind='safety_hold' if hold else 'estimate',provisional=job['provisional']))
-                            if hold:
-                                publish(job,result,now)
-                            else:
-                                # Invalidate execution permission, NOT the retained racket candidate.
-                                control = dict(result, blocks_previous_plan=True,return_plan=None,
-                                    revalidation_required=True)
-                                publish(job,control,now,control=True)
-                            value = deepcopy(result)
-                            value['rail_source_revision'] = estimate_revision
-                            source = {k:deepcopy(job[k]) for k in ('camera','capture_s','observation_version','consumed_capture_ids','latest_capture_s','source_revision')}
-                            source.update(estimate_id=job['id'],estimate_available_s=now)
-                            queue_input('solver',estimate_revision,value,source)
+                        job['newer_upstream_at_completion']=job['source_revision']<len(observations)
+                        estimate_revision += 1
+                        job.update(status='estimated',estimation_available_s=now,estimate_revision=estimate_revision,
+                            publication_available_s=now, provisional=bool(result.get('provisional')))
+                        estimates.append(dict(id=job['id'],available_s=now,provisional=job['provisional'],
+                            observation_version=job['observation_version'],result=deepcopy(result)))
+                        hold = bool(result.get('blocks_previous_plan'))
+                        handoffs.append(dict(source='incoming_estimation',destination='return_hit',available_s=now,
+                            id=job['id'],kind='safety_hold' if hold else 'estimate',provisional=job['provisional']))
+                        segment=((result.get('table_hit') or {}).get('segment'),result.get('plan_epoch'))
+                        if hold:
+                            blocked_revision=estimate_revision
+                            publish(job,result,now)
+                        elif accepted_segment is not None and segment!=accepted_segment:
+                            blocked_revision=estimate_revision-1
+                            publish(job,dict(result,blocks_previous_plan=True,return_plan=None),now,control=True)
+                        if not hold:
+                            accepted_segment=segment
+                        value = deepcopy(result)
+                        value['rail_source_revision'] = estimate_revision
+                        source = {k:deepcopy(job[k]) for k in ('camera','capture_s','observation_version','consumed_capture_ids','latest_capture_s','source_revision')}
+                        source.update(estimate_id=job['id'],estimate_available_s=now)
+                        queue_input('solver',estimate_revision,value,source)
                     else:
                         metrics['solves_completed'] += 1
-                        if job['estimate_revision'] != estimate_revision:
-                            job['status'] = 'invalidated_by_estimate'
+                        job['newer_upstream_at_completion']=job['estimate_revision']!=estimate_revision
+                        if job['estimate_revision'] <= blocked_revision:
+                            job['status'] = 'invalidated_by_segment_hold'
                             metrics['superseded_solutions'] += 1
                         elif result.get('return_plan') is not None:
                             job.update(status='solved',publication_available_s=now)
@@ -332,7 +310,7 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
                 pending = any(st['active'] or needs_step(lane) for lane,st in state.items())
             if not events and detector_future is None and not fifo and completed.empty() and not pending:
                 break
-            timeout = max(0.,events[0][0]-now) if events else None
+            timeout = max(0.,events[0][0]-now) if events else (max(0.,deadline-time.perf_counter()) if time.perf_counter()<deadline else None)
             wake.wait(timeout=timeout)
         return dict(jobs=jobs,updates=updates,trace=sorted(trace,key=lambda t:(t['start_s'],t['end_s'])),
             deliveries=sorted(deliveries,key=lambda d:(d['arrival_s'],str(d['id']))),metrics=metrics,execution=execution,
@@ -342,5 +320,3 @@ def run_iterative(captures, config, detect, solve, seed, *, realtime=False, plan
             shared['stop'] = True
             condition.notify_all()
         pool.shutdown(wait=True,cancel_futures=True)
-        if detector_pool is not None:
-            detector_pool.shutdown(wait=True,cancel_futures=True)

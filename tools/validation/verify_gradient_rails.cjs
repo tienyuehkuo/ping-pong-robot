@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || '/app/node_modules/playwright-core');
-const railMode = process.env.RAIL_MODE || 'persistent_rails';
-assert(['persistent_rails','iterative_rails'].includes(railMode));
-const output = process.env.OUTPUT_DIR || 'results/persistent-rails-20261212/browser';
+const railMode = 'gradient_rails';
+assert(['gradient_rails'].includes(railMode));
+const output = process.env.OUTPUT_DIR || 'results/gradient-rails-20261213/browser';
 fs.mkdirSync(output, {recursive:true});
 (async () => {
   const browser = await chromium.launch({headless:true, args:['--no-sandbox'],
@@ -24,40 +24,32 @@ fs.mkdirSync(output, {recursive:true});
     await page.fill('#case', '140');
     await page.selectOption('#direction', '0');
     await page.selectOption('#'+railMode, 'true');
-    await page.selectOption('#protect_detection', 'true');
     assert.equal(await page.locator('#rail_loops').inputValue(), 'false');
     assert.equal(await page.locator('#anytime').inputValue(), 'false');
     await page.click('#generate');
     await ready();
     const batch = await page.evaluate(() => batch);
     assert.equal(batch.timing[railMode], true);
-    assert.equal(batch.timing.protect_detection, true);
     assert.equal(batch.settings.case, 140);
     assert.equal(batch.summary.scheduler.queue_dropped, 0);
     assert.equal(batch.summary.scheduler.detections_completed, batch.deliveries.length);
-    if(railMode==='persistent_rails'){
-      assert(batch.summary.scheduler.persistent_worker_submissions >= 1);
-      assert(batch.summary.scheduler.persistent_worker_submissions <= 2);
-      assert(batch.summary.scheduler.persistent_objectives > batch.summary.scheduler.persistent_worker_submissions);
-    }else{
-      assert.equal(batch.summary.scheduler.iterative_worker_submissions,2);
-      assert(batch.summary.scheduler.iterative_steps>2);
-      const steps=batch.jobs.filter(j=>j.worker_owned_iteration);
-      assert.equal(steps.length,batch.summary.scheduler.iterative_steps);
-      assert(steps.every(j=>Number.isInteger(j.read_revision)&&j.input_step>=1&&j.rail_step>=1));
-      assert(steps.some(j=>j.input_changed));
-      assert(batch.handoffs.some(h=>h.kind==='estimate'));
-      assert(batch.estimates.filter(e=>e.result.curve_times_s?.length).every(e=>e.result.revalidated));
-      assert(batch.jobs.filter(j=>Number.isFinite(j.estimation_start_s)).length>1);
-    }
+    assert.equal(batch.summary.scheduler.gradient_worker_submissions,2);
+    const steps=batch.jobs.filter(j=>j.worker_owned_iteration);
+    assert.equal(steps.length,batch.summary.scheduler.gradient_steps);
+    assert(steps.every(j=>Number.isInteger(j.read_revision)&&j.input_step>=1));
+    const numerical=steps.filter(j=>j.gradient_step?.gradient_updates);
+    assert(numerical.length>1);
+    assert(numerical.every(j=>j.gradient_step.gradient_updates===1&&j.gradient_step.optimizer_calls===0));
+    const priorities=batch.scheduler_execution.priority.observed;
+    assert(priorities.perception.nice<priorities.estimation.nice&&priorities.estimation.nice<priorities.solver.nice);
+    assert.equal(new Set(Object.values(priorities).map(p=>p.native_thread_id)).size,3);
     if(!batch.timing.detection_extra_ms&&!batch.timing.solver_extra_ms)
       assert.equal(await page.locator('#processingTimeline rect[data-stage=extra]').count(),0);
     const callbacks = batch.jobs.filter(j => j.parent_job_id);
-    if(railMode==='persistent_rails')assert(callbacks.length > 1);
     assert.equal(await page.locator('#processingTimeline g[data-callback-time]').count(), callbacks.length);
     const outcomes=await page.locator('#processingTimeline g[data-publication-outcome]').evaluateAll(nodes=>nodes.map(n=>({id:n.querySelector('title').textContent,outcome:n.dataset.publicationOutcome,time:Number(n.dataset.publicationTime)})));
     assert(outcomes.every(o=>['accepted','rejected','hold'].includes(o.outcome)));
-    assert(batch.handoffs.length > batch.deliveries.length);
+    assert(await page.evaluate(()=>timelineHandoffs(batch).length > batch.deliveries.length));
     const arrows = await page.locator('#processingTimeline g[data-handoff-time]').evaluateAll(nodes => nodes.map(n => ({
       time:Number(n.dataset.handoffTime),source:n.dataset.handoffSource,destination:n.dataset.handoffDestination,
       id:n.dataset.handoffId,title:n.querySelector('title').textContent})));
@@ -85,7 +77,7 @@ fs.mkdirSync(output, {recursive:true});
     assert.equal(JSON.parse(fs.readFileSync(path.join(output,'export.json'))).timing[railMode],true);
     await page.screenshot({path:path.join(output,'viewer.png'),fullPage:true});
     assert.deepEqual(errors, []);
-    const result = {mode:railMode,configRoundTrip:true,losslessFrames:true,persistentWorkers:batch.summary.scheduler.persistent_worker_submissions,publicationOutcomes:outcomes,
+    const result = {mode:railMode,configRoundTrip:true,losslessFrames:true,gradientWorkers:batch.summary.scheduler.gradient_worker_submissions,gradientSteps:batch.summary.scheduler.gradient_steps,priorities,publicationOutcomes:outcomes,
       callbackMarkers:callbacks.length,handoffArrows:arrows.length,nativeFrameProgression:true,animation:true,pause:true,
       scrub:true,replay:true,speed:true,export:true,errors};
     fs.writeFileSync(path.join(output,'verification.json'),JSON.stringify(result,null,2)+'\n');

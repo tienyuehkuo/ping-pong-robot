@@ -29,8 +29,7 @@ class TableHitDetector:
     def __init__(self, *, surface_z=0., half_length=1.37, half_width=.7625,
                  window_s=.035, horizon_s=.9, min_per_camera=4,
                  angular_gate_rad=.006, max_fit_rms_rad=.004,
-                 position_tolerance_m=.08, refresh_check=None, iteration_callback=None, rail_loops=False,
-                 boundary_control=None, iterative_bootstrap=False):
+                 position_tolerance_m=.08, refresh_check=None, iteration_callback=None, rail_loops=False):
         vals=(surface_z,half_length,half_width,window_s,horizon_s,
               angular_gate_rad,max_fit_rms_rad,position_tolerance_m)
         if not all(math.isfinite(v) for v in vals) or min(vals[1:])<=0 or min_per_camera<3:
@@ -47,11 +46,6 @@ class TableHitDetector:
         self._checkpoint=None
         self._refresh_allowed=True
         self.rail_loops=rail_loops
-        self.iterative_bootstrap=bool(iterative_bootstrap)
-        self._bootstrap_prefix_cursor=2*self.min_per_camera
-        self.boundary_control=boundary_control
-        self._tracking=None
-        self._disagreement=False
 
     @staticmethod
     def _streams(rows, observers):
@@ -69,31 +63,22 @@ class TableHitDetector:
                     -min((self._world(r,observers) for r in rows),default=0)>=.035)
 
     def _fit(self, rows, observers, previous=None):
-        boundary_control=self.boundary_control
         streams=self._streams(rows,observers)
         saved = self._checkpoint
         self._checkpoint = None
         checkpoint = saved[1] if saved is not None and saved[0] is previous else None
         def attempt(initial, resume=None):
             options = {}
-            sliced = self.rail_loops and ((previous is not None and self._refresh_allowed) or
-                                     (previous is None and self.iterative_bootstrap))
+            sliced = self.rail_loops and previous is not None and self._refresh_allowed
             pending = [None, None]
             if sliced:
                 options.update(step_iterations=1, max_nfev=12, checkpoint=resume)
             # Bootstrap and first post-bounce fits must complete once.
             if previous is not None and self.refresh_check is not None and self._refresh_allowed:
                 options.update(refresh_check=self.refresh_check, checkpoint=resume)
-            # Never interrupt bootstrap or first post-bounce ownership fit.
-            if previous is not None and self._refresh_allowed and boundary_control is not None:
-                options['boundary_control'] = boundary_control
-            if self.iteration_callback is not None or sliced or (
-                    boundary_control is not None and previous is not None and self._refresh_allowed):
+            if self.iteration_callback is not None or sliced:
                 def publish(candidate):
                     # Never mutate segmentation ownership from a provisional fit.
-                    validation = candidate.evaluations.get('validation_status', candidate.status)
-                    if validation not in ('ok', 'weak_spin'):
-                        return
                     if candidate.angular_rms_rad > self.max_rms or not self._agrees(candidate, rows, observers):
                         return
                     if previous is self.postfit and self.postfit is not None:
@@ -106,13 +91,7 @@ class TableHitDetector:
                         window = None if predicted is None else (predicted[0]-self.window_width, predicted[0]+self.window_width)
                         latest = max(self._world(r, observers) for r in self._rows.values())
                         # No provisional pre-flight publication across a possible impact.
-                        if self._frozen:
-                            return
-                        if window is not None and latest >= window[0]:
-                            self._frozen=True
-                            self._window=window; self._predicted=predicted
-                            pending[:] = [None, dict(status='suspected', segment='buffer',
-                                window_s=list(window), blocks_previous_plan=True)]
+                        if self._frozen or (window is not None and latest >= window[0]):
                             return
                         if not self._agrees(candidate, list(self._rows.values()), observers):
                             return
@@ -121,11 +100,6 @@ class TableHitDetector:
                         window_s=None if window is None else list(window), provisional=True,
                         status='tracking' if window is None else 'predicted',
                         fitted_observations=len(rows))
-                    if segment == 'pre':
-                        self._tracking = candidate
-                        self._disagreement = False
-                        self._predicted = predicted
-                        self._window = window
                     pending[:] = [candidate, audit]
                     if self.iteration_callback is not None:
                         self.iteration_callback(candidate, audit)
@@ -133,37 +107,19 @@ class TableHitDetector:
                     options['iteration_callback'] = publish
             fit=estimate(streams,observers,angular_sigma_rad=.0015,
                          spin_sigma_rad_s=100.,initial_estimate=initial, **options)
-            if fit.evaluations.get('boundary_stop') is not None:
-                # A deliberate stop is not numerical failure and must not
-                # trigger the cold retry below or take completed ownership.
-                self._checkpoint = (previous, OptimizationCheckpoint(fit.epoch, fit.aerodynamics,
-                    np.r_[fit.position, fit.velocity, fit.spin]))
-                if fit.evaluations.get('validation_status') in ('ok', 'weak_spin'):
-                    publish(fit)
-                raise FlightStepPending(*pending)
             if sliced and not fit.evaluations['optimizer_converged']:
                 self._checkpoint = (previous, OptimizationCheckpoint(fit.epoch, fit.aerodynamics,
                     np.r_[fit.position, fit.velocity, fit.spin]))
                 if fit.evaluations['validation_status'] in ('ok', 'weak_spin'):
                     publish(fit)
-                if pending[0] is None and pending[1] is None and self._disagreement:
-                    pending[1] = dict(status='tracking_disagreement', segment='buffer',
-                                      blocks_previous_plan=True)
                 raise FlightStepPending(*pending)
             if fit.status not in ('ok','weak_spin') or fit.angular_rms_rad>self.max_rms:
-                if self.iterative_bootstrap:
-                    self._checkpoint = (previous, OptimizationCheckpoint(fit.epoch, fit.aerodynamics,
-                        np.r_[fit.position, fit.velocity, fit.spin]))
                 raise ValueError(f'Untrusted camera flight fit: {fit.status}, rms={fit.angular_rms_rad:.6g}')
             return fit
         try:
             try:
                 return attempt(previous, checkpoint)
             except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
-                if self.iterative_bootstrap:
-                    if self._checkpoint is None:
-                        self._checkpoint = saved
-                    raise
                 if previous is None:raise
                 fit=attempt(None)
                 fit.evaluations['warm_start_retry_reason']=str(exc)
@@ -216,6 +172,9 @@ class TableHitDetector:
             vec=nxt; t+=h
         return None
 
+    def _refit_needed(self, rows):
+        return len(rows)>len(self._pre_rows)
+
     def update(self, streams, observers):
         # Finish the whole first bootstrap update, including an immediate
         # same-snapshot refit, before allowing cooperative interruption.
@@ -229,15 +188,6 @@ class TableHitDetector:
         rows=sorted(self._rows.values(),key=lambda r:(self._world(r,observers),r[0]))
         latest=max((self._world(r,observers) for r in rows),default=None)
         fit=None; segment='buffer'; self._last_error=None
-        fit_calls = 0
-        def fit_step(rows, observers, previous=None):
-            nonlocal fit_calls
-            if self.iterative_bootstrap and fit_calls:
-                # A successful bootstrap/refit may change segment state, but a
-                # second numerical solve belongs to the next worker iteration.
-                raise FlightStepPending()
-            fit_calls += 1
-            return self._fit(rows, observers, previous)
         counts=[sum(c==i for c,_ in rows) for i in range(len(observers))]
         span=0. if not rows else latest-self._world(rows[0],observers)
         bootstrap_reason=('ready' if self.prefit is not None else
@@ -247,78 +197,44 @@ class TableHitDetector:
             if self.prefit is None and rows:
                 # Find the earliest identifiable prefix, not an all-history fit.
                 for n in range(2*self.min_per_camera,len(rows)+1):
-                    if self.iterative_bootstrap and n < self._bootstrap_prefix_cursor:
-                        continue
                     early=rows[:n]
                     if not self._enough(early,observers):continue
                     try:
-                        candidate=fit_step(early,observers)
+                        candidate=self._fit(early,observers)
                     except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
                         self._last_error=str(exc)
-                        if self.iterative_bootstrap:
-                            # A worker invocation may make exactly one public
-                            # estimator call. Try a later identifiable prefix on
-                            # the next invocation, never in this same step.
-                            self._bootstrap_prefix_cursor=n+1
-                            break
                         continue
                     predicted=self._predict_hit(candidate)
                     if predicted and predicted[0]-self.window_width<=self._world(early[-1],observers):
                         bootstrap_reason='impact_overlap'
                         raise ValueError('Bootstrap overlaps possible table impact')
                     bootstrap_reason='ready'; self._last_error=None
-                    self.prefit=candidate; self._tracking=candidate
-                    if self.iterative_bootstrap and self._checkpoint is not None and self._checkpoint[0] is None:
-                        self._checkpoint=(candidate,self._checkpoint[1])
-                    self._pre_rows=early; self._predicted=predicted
+                    self.prefit=candidate; self._pre_rows=early; self._predicted=predicted
                     self._window=None if predicted is None else (predicted[0]-self.window_width,predicted[0]+self.window_width)
                     break
             if self.prefit is not None:
-                # Boundary holds take priority over any unfinished numerical slice.
-                if self._window is not None and latest>=self._window[0]:
-                    self._frozen=True
                 if not self._frozen:
                     safe=[r for r in rows if self._window is None or self._world(r,observers)<self._window[0]]
-                    # Completed segment ownership may lag validated loop iterates.
-                    # Use the live fit for gating, never the stale completed owner.
-                    agrees = self._agrees(self._tracking or self.prefit,safe,observers)
-                    self._disagreement = not agrees
-                    if not agrees and self._window is not None:
+                    # Pre-gate observations against trusted old fit BEFORE refit.
+                    if not self._agrees(self.prefit,safe,observers):
                         self._frozen=True; self._status='unconfirmed'
-                    elif (len(safe)>len(self._pre_rows) or
-                          (self.iterative_bootstrap and self._checkpoint is not None
-                           and self._checkpoint[0] is self.prefit)):
-                        # Without a predicted impact, disagreement is a recoverable
-                        # hold, not proof of a bounce. A replacement must explain
-                        # EVERY retained ray and predict no overlapping impact.
-                        candidate=fit_step(safe,observers,self.prefit); predicted=self._predict_hit(candidate)
+                    elif self._refit_needed(safe):
+                        candidate=self._fit(safe,observers,self.prefit); predicted=self._predict_hit(candidate)
                         # A revised earlier boundary must never admit contaminated
                         # observations: keep the old clean fit and quarantine.
-                        if self._frozen:
-                            pass  # A callback already quarantined a possible impact.
-                        elif not self._agrees(candidate,safe,observers):
-                            self._disagreement=True
-                        elif predicted and predicted[0]-self.window_width<=self._world(safe[-1],observers):
+                        if predicted and predicted[0]-self.window_width<=self._world(safe[-1],observers):
                             self._frozen=True
-                            self._predicted=predicted
-                            self._window=(predicted[0]-self.window_width,predicted[0]+self.window_width)
                         else:
-                            self.prefit=candidate; self._tracking=candidate
-                            if self.iterative_bootstrap and self._checkpoint is not None:
-                                self._checkpoint=(candidate,self._checkpoint[1])
-                            self._disagreement=False
-                            self._pre_rows=safe; self._predicted=predicted
+                            self.prefit=candidate; self._pre_rows=safe; self._predicted=predicted
                             self._window=None if predicted is None else (predicted[0]-self.window_width,predicted[0]+self.window_width)
                 if self._window is not None and latest>=self._window[0]:self._frozen=True
-                if self._disagreement and not self._frozen:
-                    self._status='tracking_disagreement'
-                elif not self._frozen:
+                if not self._frozen:
                     fit=self.prefit; segment='pre'; self._status='predicted' if self._window else 'tracking'
                 elif self._window is not None:
                     self._status='suspected' if self._confirmed is None else 'confirmed'
                     post=[r for r in rows if self._world(r,observers)>self._window[1]]
                     if self._enough(post,observers):
-                        candidate=fit_step(post,observers,self.postfit)
+                        candidate=self._fit(post,observers,self.postfit)
                         event=self._rebound_event(candidate)
                         if event is not None:
                             self.postfit=candidate; self._confirmed=event; self._status='confirmed'
@@ -326,11 +242,7 @@ class TableHitDetector:
                         else:self._status='unconfirmed'
                     if latest>self._window[1]+.25 and self._confirmed is None:self._status='unconfirmed'
         except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
-            self._last_error=str(exc); fit=None
-            if self.prefit is not None and self._window is None:
-                self._status='tracking_disagreement'; self._disagreement=True
-            else:
-                self._status='unconfirmed'; self._frozen=True
+            self._last_error=str(exc); fit=None; self._status='unconfirmed'; self._frozen=True
         audit=dict(status=self._status,segment=segment,latest_capture_s=latest,
                    bootstrap=dict(reason=bootstrap_reason,observations_per_camera=counts,
                                   min_per_camera=self.min_per_camera,capture_span_s=span,

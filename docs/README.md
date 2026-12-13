@@ -10,8 +10,6 @@
 
 ## Pipeline
 
-- [Latest-input iteration rails and processing timeline](iterative-rails.md) (default-off experiment).
-
 1. [RGB observations and camera calibration](rgb-bearing-pipeline.md)
 2. [Asynchronous two-camera flight estimation](multiview-bearing.md); [separate monocular estimator](bearing-flight-estimator.md)
 3. [Table-hit detection and validation](table-hit-detection-validation.md)

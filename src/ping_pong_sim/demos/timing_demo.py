@@ -14,23 +14,6 @@ from ..virtual_time import TimingConfig, run_pipeline, timing_query_values
 from .timing_render import render
 
 
-class RGBFrameDetector:
-    """Picklable detector callable: calibration only, no world or audit state."""
-    def __init__(self, cameras):
-        self.cameras = tuple(cameras)
-
-    def __call__(self, capture):
-        camera = int(capture['camera'])
-        calibration = self.cameras[camera]
-        wall, cpu = perf_counter(), thread_time()
-        obs = frame_to_bearing(capture['payload'],
-            1+capture['capture_s']-calibration.observer.clock_offset_s, calibration)
-        duration, cpu_s = perf_counter()-wall, thread_time()-cpu
-        value = dict(camera=camera, capture_s=capture['capture_s'], row=obs.row,
-                     detection=asdict(obs.detection), measured_wall_s=duration, measured_cpu_s=cpu_s)
-        return value, duration
-
-
 def sample_curve(result, t):
     times = result['curve_times_s']; points = result['curve_world']
     if t < times[0]-1e-9 or t > times[-1]+1e-9:
@@ -54,10 +37,8 @@ def plan_points(update, deadline):
 
 def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False, target=None):
     config = config or TimingConfig()
-    if (config.rail_loops or config.persistent_rails or config.iterative_rails) and not physical:
-        raise ValueError('rail experiments require physical=True')
-    if config.protect_detection and not physical:
-        raise ValueError('protect_detection requires physical=True')
+    if (config.rail_loops or config.gradient_rails) and not physical:
+        raise ValueError('rail_loops requires physical=True')
     validate(seed, case, mode)
     started = perf_counter()
     times, cameras, images, _, _ = render_case(seed, case)
@@ -78,23 +59,34 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         from ..estimation_refresh import EstimationRefresh
         if config.estimator_refresh and config.scheduler == 'concurrent':
             refresh = EstimationRefresh()
-        table_hit_detector = TableHitDetector(
-            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=(config.rail_loops or config.iterative_rails), iterative_bootstrap=config.iterative_rails)
+        if config.gradient_rails:
+            from ..gradient_flight import GradientTableHitDetector
+            table_hit_detector=GradientTableHitDetector()
+        else:
+            table_hit_detector = TableHitDetector(
+                refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops)
 
-    detect = RGBFrameDetector(cameras)
+    def detect(capture):
+        camera = capture['camera']
+        wall, cpu = perf_counter(), thread_time()
+        obs = frame_to_bearing(capture['payload'], 1+capture['capture_s']-cameras[camera].observer.clock_offset_s, cameras[camera])
+        duration, cpu_s = perf_counter()-wall, thread_time()-cpu
+        value = dict(camera=camera, capture_s=capture['capture_s'], row=obs.row,
+                     detection=asdict(obs.detection), measured_wall_s=duration, measured_cpu_s=cpu_s)
+        observation_audit.append(dict(id=capture['id'], **value))
+        return value, duration
 
     def flight_result(fit, table_hit, streams):
         # A precomputed policy curve allows causal dispatch after variable runtime.
         curve_end = 1+config.hit_time_s
         if table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):
             curve_end = min(curve_end,table_hit['window_s'][0])
-        grid = np.linspace(fit.epoch, max(fit.epoch,curve_end), 451)
+        export_start=perf_counter()
+        grid = np.linspace(fit.epoch, max(fit.epoch,curve_end), 33 if config.gradient_rails else 451)
         points = fit.predict(grid)
         if not np.isfinite(points).all():
             raise ValueError('nonfinite fitted curve')
         result = dict(status=fit.status, retained=[len(s) for s in streams],
-                      retained_state=fit.evaluations.get('initialization'),
-                      revalidated=fit.evaluations.get('validation_status',fit.status) in ('ok','weak_spin'),
                       estimator=dict(angular_rms_rad=fit.angular_rms_rad,
                                      evaluations=fit.evaluations),
                       curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
@@ -103,11 +95,12 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             result['_fit'] = fit
             result['return_plan'] = None
         result['provisional'] = bool(fit.evaluations.get('provisional'))
+        if config.gradient_rails:
+            result['gradient_step']=dict(fit.evaluations,export_wall_s=perf_counter()-export_start)
+            result['rail_publish']=bool(fit.evaluations.get('publish',True))
         return result
 
-    def solve(snapshot, emit=None, control=None):
-        if table_hit_detector is not None:
-            table_hit_detector.boundary_control = control if (config.persistent_rails or config.iterative_rails) else None
+    def solve(snapshot, emit=None):
         streams = []
         for camera in range(2):
             rows = [o['observation']['row'] for o in snapshot
@@ -131,6 +124,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                 return dict(status='table_hit_waiting',retained=[len(s) for s in streams],
                             curve_times_s=[],curve_world=[],return_plan=None,table_hit=table_hit,
                             blocks_previous_plan=True,
+                            gradient_step=dict(getattr(table_hit_detector,'last_step',{})),
+                            rail_wait_for_input=config.gradient_rails and not bool(getattr(table_hit_detector,'last_step',{})),
                             measured_wall_s=duration,measured_cpu_s=thread_time()-cpu,
                             processing_stages=[dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration)]),duration
             result = flight_result(fit, table_hit, streams)
@@ -165,24 +160,28 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         if physical and result['status']=='fit_failed':
             result.update(blocks_previous_plan=True, return_plan=None)
         stages[-1]['end_offset_s'] = duration
+        if config.gradient_rails:
+            result.setdefault('gradient_step',dict(getattr(table_hit_detector,'last_step',{})))
+            meta=result['gradient_step']
+            meta['segmentation_and_handling_wall_s']=max(0.,duration-sum(meta.get(k,0.) for k in ('gradient_wall_s','validation_wall_s','export_wall_s')))
         result.update(measured_wall_s=duration, measured_cpu_s=thread_time()-cpu, processing_stages=stages)
         return result, duration
 
     incumbent = None
     incumbent_segment = None
     from ..table_hit_detection import FlightStepPending
-    from ..timing_return import ReturnStepSession, LegacyReturnStepSession
-    return_steps = ReturnStepSession() if config.iterative_rails else LegacyReturnStepSession()
+    from ..timing_return import ReturnStepSession
+    return_steps = ReturnStepSession()
+    if config.gradient_rails:
+        from ..gradient_return import GradientReturnSession
+        gradient_return=GradientReturnSession()
 
-    def plan(result, emit=None, control=None):
+    def plan(result, emit=None):
         nonlocal incumbent, incumbent_segment
         from ..timing_return import plan_return
-        fit = result.get('_fit') if (config.rail_loops or config.iterative_rails) else result.pop('_fit', None)
-        # Epoch shifts within one physical flight segment are re-expressed and
-        # revalidated from the retained surface; only bounce/hold changes reset it.
-        segment = ((result.get('table_hit') or {}).get('segment'), result.get('plan_epoch'))
-        if not config.iterative_rails:
-            segment = ((result.get('table_hit') or {}).get('segment'), getattr(fit, 'epoch', None))
+        fit = result.get('_fit') if (config.rail_loops or config.gradient_rails) else result.pop('_fit', None)
+        segment = ((result.get('table_hit') or {}).get('segment'),
+                   None if (fit is None or config.gradient_rails) else fit.epoch, result.get('plan_epoch'))
         if result.get('blocks_previous_plan') or segment != incumbent_segment:
             incumbent = None
         incumbent_segment = segment
@@ -196,21 +195,24 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
                     update = deepcopy(result)
                     update.update(return_plan=deepcopy(plan), provisional=True)
                     emit(update)
-            if config.rail_loops or config.iterative_rails:
+            if config.gradient_rails:
+                if fit is not None and not result.get('blocks_previous_plan'):
+                    result['return_plan'],result['gradient_step']=gradient_return.step(
+                        fit,config.hit_time_s,target,segment=segment,source=result['rail_source_revision'])
+                    result['rail_publish']=bool(result['gradient_step']['publish'])
+                else:
+                    result.update(return_plan=None,rail_publish=False,rail_wait_for_input=True,gradient_step={})
+            elif config.rail_loops:
                 if fit is not None and not result.get('blocks_previous_plan'):
                     result['return_plan'], result['rail_continue'] = return_steps.step(
                         fit, config.hit_time_s, target, segment=segment,
                         source=result['rail_source_revision'])
-                    result['retained_state'] = 'return_surface' if return_steps.retained_surface is not None else None
-                    result['revalidated'] = result['return_plan'] is not None
                     result['provisional'] = True
                 else:
                     return_steps.incumbent = None
-                    result.update(return_plan=None, rail_continue=False, retained_state=None, revalidated=False)
+                    result.update(return_plan=None, rail_continue=False)
             else:
                 options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
-                if config.persistent_rails and control is not None:
-                    options['boundary_control'] = control
                 result['return_plan'] = (plan_return(fit, config.hit_time_s, target, **options)
                     if fit is not None and not result.get('blocks_previous_plan') else None)
             if emit is not None and result['return_plan'] is not None:
@@ -225,7 +227,6 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
 
     pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True,
                             plan=plan if physical else None, refresh=refresh)
-    observation_audit.extend(dict(id=o['id'], **o['observation']) for o in pipeline['observations'])
     # Fit objects are private controller state, never JSON export payloads.
     for item in pipeline.get('estimates', []):
         item['result'].pop('_fit', None)

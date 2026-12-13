@@ -21,18 +21,6 @@ def test_shared_configuration_and_validation():
     with pytest.raises(ValueError): configuration(dict(delivery_ms=['nan']))
 
 
-def test_timing_view_disables_retained_physical_iterative_flag(monkeypatch):
-    from ping_pong_sim.demos import timing_demo
-    seen=[]
-    def generate(seed,case,mode,config,*,physical,target):
-        seen.append((config,physical))
-        return fake({})
-    monkeypatch.setattr(timing_demo,'make_batch',generate)
-    result=Lab().generate('timing',configuration({'iterative_rails':['true']}))
-    assert seen[0][0].iterative_rails is False and seen[0][1] is False
-    assert result['provenance']['config']['timing']['iterative_rails'] is True
-
-
 def test_run_recording_isolated_assets_and_provenance():
     lab=Lab(dict(camera=fake, timing=fake))
     c=configuration({}); a=lab.generate('camera',c); b=lab.generate('timing',c)

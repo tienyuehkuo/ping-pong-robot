@@ -38,43 +38,6 @@ def test_both_rails_publish_before_completion_and_copy_snapshots():
     assert update['effective_s'] >= update['available_s']+.015-1e-9
     assert provisional['result']['items'] == [1]
     assert batch['observations'][0]['id'] == 'a'
-    observation_handoff = next(h for h in batch['handoffs'] if h['source'] == 'image')
-    assert observation_handoff['available_s'] == batch['observations'][0]['available_s']
-    handoff = next(h for h in batch['handoffs'] if h['id'] == provisional['id'])
-    assert handoff['available_s'] == provisional['available_s']
-    assert handoff['destination'] == 'return_hit'
-    assert handoff['provisional']
-    assert handoff['available_s'] < fit_job['estimation_end_s']
-
-
-def test_persistent_rails_publish_callbacks_then_consume_new_snapshot_once():
-    newer_detected = Event()
-    calls=[]
-    def detect(c):
-        if c['id']=='b': newer_detected.set()
-        return {'id':c['id']},0.
-    def solve(rows,emit):
-        calls.append([o['id'] for o in rows])
-        if len(rows)==1:
-            emit({'candidate':1})
-            emit({'candidate':2})
-            assert newer_detected.wait(2)
-            sleep(.01)
-        return {'candidate':'complete','count':len(rows)},0.
-    out=run_pipeline([dict(id='a',camera=0,capture_s=0.),dict(id='b',camera=0,capture_s=.005)],
-        TimingConfig(persistent_rails=True,delivery_ms=0.,jitter_ms=0.),detect,solve,
-        realtime=True,plan=lambda value,emit:(dict(value,return_plan=None),0.))
-    assert calls==[['a'],['a','b']]
-    assert out['metrics']['provisional_estimates']==2
-    # Two estimate objectives (and two planner objectives), but only one
-    # scheduler submission per long-lived numerical lane.
-    assert out['metrics']['persistent_objectives'] >= 4
-    assert out['metrics']['persistent_worker_submissions']==2
-    provisional=[e for e in out['estimates'] if e['provisional']]
-    assert len(provisional)==2  # multiple validated publications in one solve
-    assert calls==[['a'],['a','b']]  # the same worker then owns the successor solve
-    assert out['observations'][-1]['id']=='b'
-    assert out['metrics']['queue_dropped']==0
 
 
 def test_anytime_validation_and_query():
@@ -85,8 +48,7 @@ def test_anytime_validation_and_query():
     with pytest.raises(ValueError): run_pipeline([], TimingConfig(anytime=True), plan=lambda x:x)
 
 
-@pytest.mark.parametrize('mode', ['anytime', 'persistent_rails'])
-def test_hold_suppresses_inflight_provisional_and_final_hit_solutions(mode):
+def test_hold_suppresses_inflight_provisional_and_final_hit_solutions():
     started, held = Event(), Event()
     epochs=[]
     def solve(rows, emit):
@@ -106,7 +68,7 @@ def test_hold_suppresses_inflight_provisional_and_final_hit_solutions(mode):
         emit({'solution':value['value']})
         return {'solution':value['value']},0.
     captures=[dict(id=str(i),capture_s=i*.01,camera=0) for i in range(3)]
-    out=run_pipeline(captures,TimingConfig(**{mode:True},delivery_ms=0.,jitter_ms=0.),
+    out=run_pipeline(captures,TimingConfig(anytime=True,delivery_ms=0.,jitter_ms=0.),
         lambda c:(c['id'],0.),solve,realtime=True,plan=plan)
     assert not any(u['result'].get('solution')==1 for u in out['updates'])
     assert any(u['result'].get('solution')==3 for u in out['updates'])
@@ -114,8 +76,7 @@ def test_hold_suppresses_inflight_provisional_and_final_hit_solutions(mode):
     assert len(out['observations'])==3
 
 
-@pytest.mark.parametrize('mode', ['anytime', 'persistent_rails'])
-def test_new_valid_estimate_suppresses_old_hit_publications(mode):
+def test_new_valid_estimate_suppresses_old_hit_publications():
     solving, newer = Event(), Event()
     def estimate(rows,emit):
         if len(rows)>1:
@@ -130,15 +91,14 @@ def test_new_valid_estimate_suppresses_old_hit_publications(mode):
         emit({'solution':value['version']})
         return {'solution':value['version']},0.
     captures=[dict(id=str(i),capture_s=i*.01,camera=0) for i in range(2)]
-    out=run_pipeline(captures,TimingConfig(**{mode:True},delivery_ms=0.,jitter_ms=0.),
+    out=run_pipeline(captures,TimingConfig(anytime=True,delivery_ms=0.,jitter_ms=0.),
         lambda c:(c['id'],0.),estimate,realtime=True,plan=plan)
     assert out['updates']
     assert all(u['result']['solution']==2 for u in out['updates'])
     assert out['metrics']['superseded_solutions']==2
 
 
-@pytest.mark.parametrize('mode', ['anytime', 'persistent_rails'])
-def test_completed_fit_supersedes_provisional_same_observation_version(mode):
+def test_completed_fit_supersedes_provisional_same_observation_version():
     started, released = Event(), Event()
     def estimate(rows,emit):
         emit({'phase':'intermediate'})
@@ -153,7 +113,7 @@ def test_completed_fit_supersedes_provisional_same_observation_version(mode):
         emit({'solution':value['phase']})
         return {'solution':value['phase']},0.
     out=run_pipeline([dict(id='a',camera=0,capture_s=0.)],
-        TimingConfig(**{mode:True},delivery_ms=0.,jitter_ms=0.),
+        TimingConfig(anytime=True,delivery_ms=0.,jitter_ms=0.),
         lambda c:(c['id'],0.),estimate,realtime=True,plan=plan)
     assert out['updates']
     assert all(u['result']['solution']=='completed' for u in out['updates'])

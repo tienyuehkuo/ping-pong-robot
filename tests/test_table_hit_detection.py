@@ -127,9 +127,8 @@ def test_prediction_is_not_confirmation_and_window_is_quarantined(sequence):
     assert a['confirmed_time_s'] is None
 
 
-@pytest.mark.parametrize('rail_loops', [False, True])
-def test_confirmed_postfit_does_not_modify_frozen_prefit(sequence, rail_loops):
-    streams,_,obs,event=sequence; d=TableHitDetector(rail_loops=rail_loops)
+def test_confirmed_postfit_does_not_modify_frozen_prefit(sequence):
+    streams,_,obs,event=sequence; d=TableHitDetector()
     d.update(through(streams,obs,1.14),obs)
     d.update(through(streams,obs,event.state.time+.02),obs)
     frozen=d.prefit; before=(frozen.position.tobytes(),frozen.velocity.tobytes(),frozen.spin.tobytes())
@@ -232,9 +231,8 @@ def test_off_table_prediction_is_not_table_hit(sequence):
     assert a['predicted_time_s'] is None and a['confirmed_time_s'] is None
 
 
-@pytest.mark.parametrize('rail_loops', [False, True])
-def test_bad_new_frame_cannot_rewrite_clean_fit(sequence, rail_loops):
-    streams,_,obs,_=sequence; d=TableHitDetector(rail_loops=rail_loops)
+def test_bad_new_frame_cannot_rewrite_clean_fit(sequence):
+    streams,_,obs,_=sequence; d=TableHitDetector()
     early=through(streams,obs,1.14); d.update(early,obs); frozen=d.prefit
     corrupted=[s.copy() for s in through(streams,obs,1.18)]
     corrupted[0][-1,0]+=.1
@@ -244,8 +242,7 @@ def test_bad_new_frame_cannot_rewrite_clean_fit(sequence, rail_loops):
 
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER')!='1',reason='native rendering opt-in')
-@pytest.mark.parametrize('rail_loops', [False, True])
-def test_native_rgb_bounce_confirmation_uses_production_contact_profile(rail_loops):
+def test_native_rgb_bounce_confirmation_uses_production_contact_profile():
     import mujoco as m
     from ping_pong_sim.demos.rgb_table_scene import scene_xml
     from ping_pong_sim.ball_physics import Aerodynamics, TIMESTEP
@@ -279,7 +276,7 @@ def test_native_rgb_bounce_confirmation_uses_production_contact_profile(rail_loo
                 observation=frame_to_bearing(renderer.render().copy(),1+float(t)-observer.clock_offset_s,camera)
                 if observation.row is not None:streams[c].append(observation.row)
     streams=[np.asarray(s) for s in streams]; obs=[c.observer for c in cameras]
-    d=TableHitDetector(rail_loops=rail_loops); _,first=d.update(through(streams,obs,1.14),obs)
+    d=TableHitDetector(); _,first=d.update(through(streams,obs,1.14),obs)
 
     _,suspected=d.update(through(streams,obs,1.30),obs); frozen=d.prefit
     before=None if frozen is None else frozen.position.tobytes()+frozen.velocity.tobytes()+frozen.spin.tobytes()
@@ -289,21 +286,3 @@ def test_native_rgb_bounce_confirmation_uses_production_contact_profile(rail_loo
     assert abs(a['confirmed_time_s']-1-truth_contacts[0][0])<.025
     assert np.linalg.norm(np.array(a['confirmed_position'])[:2]-truth_contacts[0][1][:2])<.08
     print('native_table_hit_audit='+json.dumps(dict(camera=a,diagnostic_contact_time_s=truth_contacts[0][0],detections=list(map(len,streams))),allow_nan=False))
-
-
-@pytest.mark.parametrize('rail_loops', [False, True])
-def test_unpredicted_bounce_cannot_be_accepted_as_continuous_flight(sequence, monkeypatch, rail_loops):
-    from ping_pong_sim.table_hit_detection import FlightStepPending
-    streams, _, observers, _ = sequence
-    detector = TableHitDetector(rail_loops=rail_loops)
-    monkeypatch.setattr(detector, '_predict_hit', lambda fit: None)
-    detector.update(through(streams, observers, 1.14), observers)
-    owner = detector.prefit
-    try:
-        fit, audit = detector.update(streams, observers)
-    except FlightStepPending as pending:
-        fit, audit = pending.candidate, pending.audit
-    assert fit is None
-    assert detector.prefit is owner
-    assert detector._disagreement
-    assert len(detector._rows) == sum(map(len, streams))

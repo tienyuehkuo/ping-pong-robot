@@ -98,8 +98,9 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     jobs=[{k:v for k,v in j.items() if k not in ('payload','solver_result','estimation_result')} for j in pipeline['jobs']]
     return dict(settings=dict(seed=seed,case=case,mode=mode),target=asdict(target),timing=asdict(config),duration_s=end,flight=flight_info(seed,case),
                 captures=captures,events=events,deliveries=pipeline['deliveries'],jobs=jobs,updates=pipeline['updates'],trace=pipeline['trace'],queue_history=pipeline.get('queue_history',[]),
+                handoffs=pipeline.get('handoffs',[]),
                 detections=detections,summary=summary,observations=observations,executions=executions,
-                estimates=pipeline.get('estimates',[]), handoffs=pipeline.get('handoffs',[]),
+                estimates=pipeline.get('estimates',[]),
                 scheduler_execution=pipeline.get('execution',dict(backend='serial_virtual')),
                 table_hit_detection=dict(history=table_hits,scope='Prediction-led camera-only incoming segmentation; current short capture sequence need not observe a table hit. This does not add legal-rally hit enforcement.'),
                 note='Incoming detector+fit+inverse planning wall time charged 1:1. Commit at max(310ms,deadline-40ms), then prescribed unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO on same virtual worker after incoming drains.'),assets
