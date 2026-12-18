@@ -92,9 +92,34 @@ penetration, causal capture bounds, continuous distinct-frame progression,
 pause and scrub, with no page errors (291 frames). Generation took about
 149 seconds. This is a separate measured-timing run; its longer exchange does
 not replace the earlier four-cap run or establish seed-only reproducibility.
-The final outgoing landing is not guaranteed to occur before the capped replay
-ends. The first managed-browser generation request was aborted; standalone
+That initial version used a fixed 300 ms tail and could truncate the final
+outgoing landing. The correction records through the last shot’s first
+environment contact plus 250 ms (bounded by a two-second outcome wait), includes
+the exact final native frame, and resets/caps the playback clock across
+generation, replay, resume and browser stalls. These recording-only changes do
+not change controller commands or improve a physically missed shot. The revised
+browser gate requires four alternating contacts, three table returns, and
+visible progression around every contact/landing through the final frame. The first managed-browser generation request was aborted; standalone
 Playwright acceptance completed successfully against the same healthy server.
+
+### Playback correction validation
+
+The stricter multiple-round gate failed on the corrected default seeded run:
+three legal hits, two opponent-table returns, then the third shot went long.
+The final floor contact was recorded at 2.802 s rather than truncating its
+flight. The third committed plan had zero post-bounce observations and
+estimated incoming X velocity 3.85 m/s; recorded impact X velocity was 4.51 m/s.
+This is an unresolved prediction/return-accuracy limitation. Playback completion
+and physical multi-round reliability are separate acceptance conditions.
+A playback-only browser check reused this unchanged native recording and passed:
+200 distinct displayed frames out of 205, visible progression near every hit
+and environment contact, exact final frame reached, and no page errors.
+It did not regenerate, filter or substitute a successful physical rally.
+
+The recording/route suite passed 23 tests with two opt-in skips. A separate
+final run of all nine rally tests with native RGB enabled passed in 60.36 s. The actual
+page-script clock regression (including a 60-second browser stall and replay
+reset) passes with `node tools/validation/verify_rally_playback_clock.cjs`.
 
 Native rendering tests require TEST_NATIVE_RENDER=1 and MUJOCO_GL=osmesa.
 The optional browser verifier is tools/validation/verify_rally_demo.cjs. It

@@ -114,6 +114,13 @@ class RallyWorld:
             m.mj_step(self.model,self.data)
         self.sync();self.inspect()
 
+    def record_final_sample(self):
+        """Include the exact endpoint as a frame, even between 60 Hz samples."""
+        if self.samples and abs(self.samples[-1]['time_s']-self.time)<1e-10:return
+        self.samples.append(dict(time_s=self.time,qpos=self.data.qpos.tolist(),
+            position=self.data.qpos[self.bq:self.bq+3].tolist(),
+            velocity=self.velocity[3:].tolist()))
+
     def cameras(self,side,width=640,height=480):
         self.sync();result=[]
         for i in range(2):

@@ -103,7 +103,8 @@ def _make_batch(config):
             # Transition is scheduled from the command deadline, never actual hit
             # time/velocity. World contact truth may only end an invalid rally.
             side=-side
-    world.advance(world.time+.3)
+    playback_end=finish_outgoing_flight(world)
+    world.record_final_sample()
     # Remove private fit objects before JSON export. No truth trajectory goes to peers.
     for peer in peers.values():
         for leg in peer.legs:
@@ -112,7 +113,7 @@ def _make_batch(config):
     returns=return_landings(world.events,legs)
     assets=render_playback(world.xml,samples,legs)
     return dict(settings=dict(seed=seed,case=case,mode=mode),duration_s=world.time,
-        samples=samples,events=world.events,legs=legs,
+        samples=samples,events=world.events,legs=legs,playback_end=playback_end,
         return_landings=returns,
         contact_diagnostics=dict(max_penetration_m=world.max_penetration,
             activation_overlap=list(world.activation_overlap.values())),
@@ -122,6 +123,28 @@ def _make_batch(config):
         target_gallery_version=TARGET_GALLERY_VERSION,
         timing_scope='Finite alternating receive windows. Measured callback costs in modeled concurrent lanes; not production process/IPC throughput. Rendering excluded. Earlier acquired frames drain; peers own separate flight segments.',
         world_scope='One continuous MuJoCo world, two prescribed finite rackets, one ball initialization. Real current-world RGB only; no fitted-state sharing, world-state planning or outcome-based retries.'),assets
+
+
+def finish_outgoing_flight(world, timeout_s=2.):
+    """Record the last outgoing outcome, without any further controller commands.
+
+    A fixed short tail can end before a legal table landing. Outcome truth only
+    decides recording duration here, after all controller work has ended.
+    """
+    hits=[e for e in world.events if e['object'] in ('racket_geom','racket_negative_geom')]
+    hit=hits[-1] if hits else None
+    deadline=world.time+timeout_s
+    while hit:
+        contact=next((e for e in world.events if e['time_s']>hit['time_s']
+            and e['object'] not in ('racket_geom','racket_negative_geom')),None)
+        if contact:
+            world.advance(max(world.time,contact['time_s']+.25))
+            return dict(reason='outgoing_contact',contact=contact)
+        if world.time>=deadline-1e-9:
+            return dict(reason='outgoing_timeout',contact=None)
+        world.advance(min(deadline,world.time+1/60))
+    world.advance(world.time+.25)
+    return dict(reason='no_racket_contact',contact=None)
 
 
 def return_landings(events,legs):

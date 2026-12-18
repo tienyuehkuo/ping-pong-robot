@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from ping_pong_sim.virtual_time import TimingConfig, run_pipeline
 from ping_pong_sim.demos.rally_world import RallyWorld, LiveCapture
-from ping_pong_sim.demos.rally_demo import ReturnPeer, rally_failure, return_landings
+from ping_pong_sim.demos.rally_demo import ReturnPeer, rally_failure, return_landings, finish_outgoing_flight
 from ping_pong_sim.demos.lab_app import configuration, page, Lab
 
 
@@ -108,12 +108,49 @@ def test_return_landing_scores_first_contact_not_target_aim():
     assert not return_landings([hit],legs)[0]["landed_in"]
 
 
+def test_recording_finishes_outgoing_flight_instead_of_fixed_short_tail():
+    class World:
+        time=1.06
+        def __init__(self,landing):
+            self.events=[dict(time_s=1.,object='racket_negative_geom')]
+            self.landing=landing
+        def advance(self,until):
+            assert until>=self.time
+            if self.time<self.landing<=until:
+                self.events.append(dict(time_s=self.landing,object='table'))
+            self.time=until
+    world=World(1.65)
+    end=finish_outgoing_flight(world)
+    assert end['reason']=='outgoing_contact'
+    assert end['contact']['time_s']==1.65
+    assert world.time==pytest.approx(1.9)
+    world=World(float('inf'))
+    assert finish_outgoing_flight(world)['reason']=='outgoing_timeout'
+    assert world.time==pytest.approx(3.06)
+    world=World(1.1);world.events.append(dict(time_s=1.1,object='net'));world.time=1.2
+    assert finish_outgoing_flight(world)['contact']['object']=='net'
+    assert world.time==pytest.approx(1.35)
+
+
+def test_final_native_sample_matches_recording_endpoint():
+    world=RallyWorld(20261207,0)
+    world.advance(.023)
+    world.record_final_sample()
+    assert world.samples[-1]['time_s']==pytest.approx(.023)
+    count=len(world.samples);world.record_final_sample()
+    assert len(world.samples)==count
+
+
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER')!='1',reason='native rendering opt-in')
 def test_real_rgb_rally_records_actual_outcome():
     from ping_pong_sim.demos.rally_demo import make_batch
     cfg=configuration(dict(rally_turns=['2']),physical=True)
     batch,assets=make_batch(cfg)
     assert assets and batch['samples'] and batch['legs']
+    assert batch['samples'][-1]['time_s']==pytest.approx(batch['duration_s'])
+    if batch['return_landings']:
+        assert batch['playback_end']['reason']=='outgoing_contact'
+        assert batch['return_landings'][-1]['first_environment_contact'] is not None
     assert len({s['time_s'] for s in batch['samples']})==len(batch['samples'])
     for leg in batch['legs']:
         captures=leg['acquisition']
