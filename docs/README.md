@@ -18,6 +18,8 @@
 
 ## Robot mechanism exploration
 
+- [Ten arm designs and interactive movement gallery](demos/arms.md): synchronized native kinematic animations, all ten topologies, dimensions and limitations.
+
 - [Arm requirements and initial mechanism comparison](arm-design-exploration.md): measured pilot demands, Cartesian/serial/parallel shortlist, and proposed execution gates.
 
 ## Research and history

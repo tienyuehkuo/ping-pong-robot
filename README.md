@@ -47,6 +47,8 @@ Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also nee
 
 ## Robot arm design
 
+Open **[/lab/arms/](http://localhost:8776/lab/arms/)** for [ten distinct ping-pong mechanisms with synchronized native movement animations](docs/demos/arms.md). These are kinematic concept designs, not actuator/contact validation.
+
 [Initial arm-design exploration](docs/arm-design-exploration.md) compares a five-axis Cartesian baseline with serial and parallel alternatives, using reproducible saved-plan demand measurements. These are candidate designs, not validated hardware.
 
 ## Research and older demos

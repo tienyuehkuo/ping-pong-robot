@@ -3,6 +3,8 @@
 Date: 2026-12-18. Status: requirements audit and mechanism shortlist, not a
 validated arm, CAD release, purchasing list or hardware safety approval.
 
+The subsequent [ten-design movement gallery](demos/arms.md) implements dimensioned kinematic mechanisms and native animations. This document retains the initial requirements study; the gallery does not establish actuator feasibility.
+
 ## Recommendation
 
 Prototype **three Cartesian translation axes plus a two-axis orienting wrist**

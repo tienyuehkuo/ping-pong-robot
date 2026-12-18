@@ -33,6 +33,10 @@ Each successful Generate creates a unique run ID; generating another run preserv
 
 Offline generation and rendering can be slow. The single native graphics thread serializes requests; this is a local research application, not a multi-user/hard-real-time service. Bind to localhost by default.
 
+## Ten arm movement concepts
+
+Open [/lab/arms/](http://localhost:8776/lab/arms/) for [ten distinct ping-pong mechanisms](arms.md), synchronized native kinematic animations, three views and recorded exports. This separate viewer does not run or replace the camera-return/rally controller.
+
 ## Verification
 
 [Recorded acceptance results and limits](../reports/integrated-lab-20261209.md).

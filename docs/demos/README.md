@@ -12,6 +12,7 @@ Open http://localhost:8776 and select physical camera return, RGB estimation, ti
 
 - [Physical return](closed-loop.md)
 - [Simple two-sided rally prototype](rally.md)
+- [Ten ping-pong arm designs and movement animations](arms.md)
 - [RGB observations](rgb.md)
 - [Timing scope](timing.md)
 - [Historical solver comparison](../interception-comparison.md)
