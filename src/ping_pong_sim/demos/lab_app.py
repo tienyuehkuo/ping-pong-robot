@@ -42,7 +42,8 @@ def configuration(query, *, physical=False):
     return dict(seed=seed, case=case, mode=mode, timing=asdict(timing),
                 target=asdict(target), target_mode=target_mode,
                 target_gallery_version=TARGET_GALLERY_VERSION if target_mode == 'varied' else None,
-                rally_turns=int(value('rally_turns',8)))
+                rally_turns=int(value('rally_turns',8)),
+                rally_duration_s=float(value('rally_duration_s',6.)))
 
 
 class Lab:
@@ -81,7 +82,7 @@ class Lab:
         native_case = batch.pop('_case', None)
         deviations = []
         if experiment == 'rally':
-            deviations.append('Rally: clean RGB, finite alternating receive windows, measured callback costs with modeled lane overlap; not process/IPC timing acceptance. Private per-side flight segments, no world-state sharing. Shared manual targets are not applied; each peer uses tabletop targets. Experimental modes are off.')
+            deviations.append('Rally: clean RGB, continuous independent camera-only incoming detection, measured callback costs with modeled lane overlap; not process/IPC timing acceptance. No commanded turn handoff or contact-driven control flow. Private camera-derived flight segments; truth used only for post-run evaluation. Shared manual targets are not applied; each peer uses tabletop targets. Experimental modes are off.')
         if experiment not in ('return','rally') and config['timing'].get('receive_after_bounce'):
             deviations.append('Receive-after-bounce retained in shared config but applied only to physical return; timing diagnostic uses fixed 450 ms horizon.')
         if experiment == 'comparison':

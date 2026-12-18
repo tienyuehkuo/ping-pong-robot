@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 from ping_pong_sim.virtual_time import TimingConfig, run_pipeline
 from ping_pong_sim.demos.rally_world import RallyWorld, LiveCapture
-from ping_pong_sim.demos.rally_demo import ReturnPeer, rally_failure, return_landings, finish_outgoing_flight
+from ping_pong_sim.autonomous_return import AutonomousReturnPeer
+from ping_pong_sim.demos.rally_demo import rally_failure, return_landings, finish_outgoing_flight
 from ping_pong_sim.demos.lab_app import configuration, page, Lab
 
 
@@ -41,8 +42,8 @@ def test_live_capture_is_causal_and_closes_at_commit():
 
 def test_one_world_two_independent_mirrored_peers():
     world=RallyWorld(20261207,0)
-    a=ReturnPeer(1,world.cameras(1),TimingConfig())
-    b=ReturnPeer(-1,world.cameras(-1),TimingConfig())
+    a=AutonomousReturnPeer(1,world.cameras(1),TimingConfig(),lambda *a:None,lambda c:None)
+    b=AutonomousReturnPeer(-1,world.cameras(-1),TimingConfig(),lambda *a:None,lambda c:None)
     assert replace(a.config,receiving_side=-1)==b.config
     assert a.legs is not b.legs
     for ca,cb in zip(a.cameras,b.cameras):

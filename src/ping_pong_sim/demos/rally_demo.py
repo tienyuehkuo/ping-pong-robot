@@ -1,52 +1,13 @@
-"""Finite two-peer rally: real RGB, unchanged return callbacks, one native world."""
-from dataclasses import asdict, replace
+"""Continuous camera-only peers in one native world; truth is evaluator-only."""
 from time import perf_counter
 import mujoco as m
 import numpy as np
-from ..controller_callbacks import controller_callbacks
-from ..virtual_time import TimingConfig, run_pipeline
-from ..bounce_receive import CAPTURE_END_S
 from ..world_profile import WORLD_PROFILE
 from ..ball_physics import RADIUS
-from .rgb_table_scene import capture_schedule
 from .rgb_demo import png, validate
-from .return_targets import scenario_target, TARGET_GALLERY_VERSION
-from .rally_world import RallyWorld, LiveCapture
-
-
-class ReturnPeer:
-    """Same receive system on each side; private segment state and history."""
-    def __init__(self,side,cameras,config):
-        self.side,self.cameras=side,cameras
-        self.config=replace(config,receiving_side=side,receive_after_bounce=True,
-            scheduler='concurrent',hit_time_s=1.2,anytime=False,rail_loops=False,estimator_refresh=False)
-        self.legs=[]
-        self.busy_until_s=0.
-
-    def receive(self,world,renderer,seed,case,turn):
-        origin=world.time
-        target=scenario_target(seed,case+2*turn,self.side)
-        # A commanded handoff starts a new flight segment, not a truth contact.
-        callbacks=controller_callbacks(self.cameras,self.config,True,target)
-        source=LiveCapture(world,renderer,self.side,origin)
-        schedules=capture_schedule(seed,case+turn,end_s=CAPTURE_END_S)
-        captures=[dict(id=f'{turn}:{c}:{i}',camera=c,capture_s=float(t))
-            for c,ts in enumerate(schedules) for i,t in enumerate(ts)]
-        pipeline=run_pipeline(captures,self.config,callbacks['detect'],callbacks['solve'],
-            seed=seed+case+turn,plan=callbacks['plan'],capture_provider=source)
-        # Do not move world to callback drain time: opponent observes while this
-        # finite segment drains. Costs/trace remain reported, never erased.
-        end=max((t['end_s'] for t in pipeline['trace']),default=0.)
-        self.busy_until_s=origin+end
-        commitment=source.commitment
-        chosen=None if commitment is None else next(u for u in pipeline['updates'] if u['id']==commitment['update_id'])
-        leg=dict(turn=turn,side=self.side,origin_s=origin,target=asdict(target),
-            config=asdict(self.config),acquisition=source.captured,
-            commitment=commitment,metrics=pipeline['metrics'],
-            trace=pipeline['trace'],estimates=pipeline['estimates'],updates=pipeline['updates'],
-            observations=pipeline['observations'],drain_until_s=self.busy_until_s)
-        self.legs.append(leg)
-        return leg,chosen
+from .return_targets import TARGET_GALLERY_VERSION
+from .rally_world import RallyWorld
+from .rally_runtime import run_autonomous_world
 
 
 def rally_failure(events,side,begin,end):
@@ -75,54 +36,39 @@ def _make_batch(config):
     if mode!='clean':raise ValueError('Simple rally currently supports clean RGB only')
     turns=int(config.get('rally_turns',8))
     if not 1<=turns<=24:raise ValueError('rally_turns must be 1..24')
-    timing=TimingConfig(**config['timing'])
     started=perf_counter();world=RallyWorld(seed,case)
-    peers={s:ReturnPeer(s,world.cameras(s),timing) for s in (1,-1)}
-    side=1 if case%2==0 else -1
-    legs=[];failure=None;successful=0
     with m.Renderer(world.model,height=480,width=640) as renderer:
-        for turn in range(turns):
-            peer=peers[side]
-            # If the same peer is still draining its previous segment, it cannot
-            # start a fresh owner early. Waiting advances the physical world.
-            if peer.busy_until_s>world.time:world.advance(peer.busy_until_s)
-            leg,chosen=peer.receive(world,renderer,seed,case,turn)
-            legs.append(leg)
-            if chosen is None:
-                world.advance(max(world.time,leg['origin_s']+1.2))
-                failure=('net_or_environment_contact' if any(
-                    e['time_s']>=leg['origin_s'] and e['object'] not in
-                    ('table','racket_geom','racket_negative_geom') for e in world.events)
-                    else 'no_valid_return_before_deadline');break
-            hit=leg['origin_s']+chosen['result']['return_plan']['deadline_s']
-            world.advance(hit+.06)
-            failure=rally_failure(world.events,side,leg['origin_s'],world.time)
-            leg['failure']=failure
-            if failure:break
-            successful+=1
-            # Transition is scheduled from the command deadline, never actual hit
-            # time/velocity. World contact truth may only end an invalid rally.
-            side=-side
+        peers,execution=run_autonomous_world(world,renderer,config)
+    # All controller work has ended. Truth below affects scoring/rendering only.
     playback_end=finish_outgoing_flight(world)
     world.record_final_sample()
-    # Remove private fit objects before JSON export. No truth trajectory goes to peers.
-    for peer in peers.values():
-        for leg in peer.legs:
-            for value in leg['estimates']+leg['updates']:value['result'].pop('_fit',None)
-    samples=world.samples
+    legs=sorted((leg for peer in peers.values() for leg in peer.export()),
+                key=lambda leg:(leg['origin_s'],leg['side']))
     returns=return_landings(world.events,legs)
-    assets=render_playback(world.xml,samples,legs)
+    hits=[e for e in world.events if e['object'] in ('racket_geom','racket_negative_geom')]
+    legal=0;previous=0.;failures=[]
+    for hit in hits:
+        side=1 if hit['object']=='racket_geom' else -1
+        failure=rally_failure(world.events,side,previous,hit['time_s']+1e-9)
+        legal+=failure is None
+        if failure:failures.append(dict(time_s=hit['time_s'],reason=failure))
+        previous=hit['time_s']+1e-8
+    if returns and not returns[-1]['landed_in']:
+        failures.append(dict(time_s=returns[-1]['hit_time_s'],reason='outgoing_return_out'))
+    assets=render_playback(world.xml,world.samples,legs)
+    continuous={str(side):dict(acquisition=peer.acquisition,observations=peer.observations,
+        incoming_events=peer.detection_events,trace=peer.trace) for side,peer in peers.items()}
     return dict(settings=dict(seed=seed,case=case,mode=mode),duration_s=world.time,
-        samples=samples,events=world.events,legs=legs,playback_end=playback_end,
-        return_landings=returns,
+        samples=world.samples,events=world.events,legs=legs,playback_end=playback_end,
+        continuous_peers=continuous,execution=execution,return_landings=returns,
         contact_diagnostics=dict(max_penetration_m=world.max_penetration,
             activation_overlap=list(world.activation_overlap.values())),
-        summary=dict(legal_receives=successful,opponent_table_returns=sum(r['landed_in'] for r in returns),
-            attempted_receives=len(legs),
-            stop_reason=failure or 'turn_limit',offline_generation_wall_s=perf_counter()-started),
+        summary=dict(legal_receives=legal,opponent_table_returns=sum(r['landed_in'] for r in returns),
+            attempted_receives=len(legs),stop_reason=execution['stop_reason'],
+            evaluation_failures=failures,offline_generation_wall_s=perf_counter()-started),
         target_gallery_version=TARGET_GALLERY_VERSION,
-        timing_scope='Finite alternating receive windows. Measured callback costs in modeled concurrent lanes; not production process/IPC throughput. Rendering excluded. Earlier acquired frames drain; peers own separate flight segments.',
-        world_scope='One continuous MuJoCo world, two prescribed finite rackets, one ball initialization. Real current-world RGB only; no fitted-state sharing, world-state planning or outcome-based retries.'),assets
+        timing_scope='Continuous per-peer perception with three independent modeled lanes each; measured callback costs, not process-isolated throughput. All acquired frames drain. Segments start from own camera-observed incoming motion only.',
+        world_scope='One continuous native world. No opponent commands, commanded handoff, contact-driven cycle start/stop, state sharing or outcome-based retries. Ground truth is read only after controller execution for evaluation.'),assets
 
 
 def finish_outgoing_flight(world, timeout_s=2.):

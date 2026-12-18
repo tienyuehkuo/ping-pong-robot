@@ -1,6 +1,6 @@
 # Ping-Pong Robot
 
-Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The recommended demo executes a single camera-driven return. A [simple two-sided rally prototype](docs/demos/rally.md) is also available at /lab/rally/; an earlier browser run achieved eight alternating hits, but multi-round reliability remains unresolved; see the guide for the latest playback correction and failed reliability check.
+Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The recommended demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.
 
 ## Start here: unified experiment lab
 
