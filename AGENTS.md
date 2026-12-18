@@ -43,7 +43,7 @@ pure-flight solver's collision-free scope when adding contact demos.
 
 ### Interaction playback acceptance
 
-For inverse-contact demos, Joseph requires an actually stepped MuJoCo sphere–moving-racket interaction, not analytical state substitution. Display incoming, simulated outgoing and requested outgoing paths plus visibly moving racket and ball. Native-frame buffering is acceptable, but browser animation must play continuously with requestAnimationFrame, not 500 ms image polling. Verify distinct displayed frame progression, pause/scrub/replay, contact occurrence, and independent simulated versus predicted outputs. HTTP200 or one rendered screenshot is not animation acceptance.
+For inverse-contact demos, Joseph requires an actually stepped MuJoCo sphere–moving-racket interaction, not analytical state substitution. Display incoming, simulated outgoing and requested outgoing paths plus visibly moving racket and ball. Native-frame buffering is acceptable, but browser animation must play continuously with requestAnimationFrame, not 500 ms image polling. Verify distinct displayed frame progression, pause/scrub/replay, contact occurrence, and independent simulated versus predicted outputs. HTTP200 or one rendered screenshot is not animation acceptance. Rally playback tests must play through the exact final frame and show both directions plus the last outgoing landing/contact; a few initial frames and a scrub do not establish full playthrough. Keep playback completion separate from physical multi-round reliability.
 
 ### Timing / closed-loop scope (Joseph, 2026-12-08)
 

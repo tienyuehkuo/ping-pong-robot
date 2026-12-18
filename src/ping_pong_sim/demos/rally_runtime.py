@@ -1,0 +1,63 @@
+"""RGB/command adapter for two autonomous peers; no contact-driven control flow."""
+import heapq
+import random
+
+from ..autonomous_return import AutonomousReturnPeer
+from .rgb_table_scene import capture_schedule
+
+
+def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnPeer):
+    seed, case = config['seed'], config['case']
+    duration = float(config.get('rally_duration_s', 6.))
+    if not 2 <= duration <= 30:
+        raise ValueError('rally_duration_s must be 2..30')
+    budget = int(config.get('rally_turns', 8))
+    if not 1 <= budget <= 24:
+        raise ValueError('rally_turns must be 1..24')
+    from ..virtual_time import TimingConfig
+    timing = TimingConfig(**config['timing'])
+    events, accepted, rejected = [], [], []
+    serial = 0
+    def post(when, priority, callback):
+        nonlocal serial
+        serial += 1
+        heapq.heappush(events, (when, priority, serial, callback))
+    now = 0.
+    def command_sink(command):
+        # A user recording budget limits execution, never activates the opponent.
+        if now > duration or len(accepted) >= budget:
+            rejected.append(dict(side=command['side'], time_s=now, reason='recording_budget'))
+            return
+        if abs(now-command['origin_s']-command['cutoff_s']) > 1e-7:
+            raise ValueError('cannot execute a retrospective command')
+        world.advance(now)
+        world.install(command['side'], command['update'], command['cutoff_s'], command['origin_s'])
+        accepted.append(dict(side=command['side'], time_s=now,
+            hit_time_s=command['origin_s']+command['update']['result']['return_plan']['deadline_s']))
+    peers = {side:peer_factory(side, world.cameras(side), timing, post, command_sink,
+        seed=seed, case=case) for side in (1,-1)}
+    for side, peer in peers.items():
+        rng = random.Random(seed+case+(0 if side==1 else 100003))
+        schedules = capture_schedule(seed, case+(0 if side==1 else 100003), end_s=duration)
+        for camera, times in enumerate(schedules):
+            for index, capture_s in enumerate(times):
+                capture_s = float(capture_s)
+                arrival = max(capture_s, capture_s+(timing.delivery_ms+
+                    rng.uniform(-timing.jitter_ms,timing.jitter_ms))/1000)
+                capture_id = f'{side}:{camera}:{index}'
+                def capture(peer=peer, side=side, camera=camera, at=capture_s,
+                            arrival=arrival, capture_id=capture_id):
+                    world.advance(at)
+                    renderer.update_scene(world.data,camera=f'sensor{camera+(0 if side==1 else 2)}')
+                    peer.capture(dict(id=capture_id,camera=camera,capture_s=at,
+                        payload=renderer.render().copy()),arrival)
+                post(capture_s,.75,capture)
+    # Only clock events drive execution. Never inspect world events/ball state.
+    while events:
+        now, _, _, callback = heapq.heappop(events)
+        callback()
+    world.advance(max(world.time,duration,
+        max((c['hit_time_s']+.06 for c in accepted), default=0.)))
+    return peers, dict(recording_duration_s=duration,command_budget=budget,
+        accepted_commands=accepted,rejected_commands=rejected,
+        stop_reason='recording_duration_limit')

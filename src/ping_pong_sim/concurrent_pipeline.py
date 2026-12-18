@@ -11,7 +11,9 @@ from threading import Event
 from .process_lanes import ProcessCallback, ProcessLanes
 
 
-def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None, refresh=None, anytime=False, process_callbacks=None):
+def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None, refresh=None, anytime=False, process_callbacks=None, capture_provider=None):
+    if capture_provider is not None and realtime:
+        raise ValueError("live stepped-world acquisition uses modeled scheduling, not realtime replay")
     from .virtual_time import _validate
     _validate(config)
     loops = config.rail_loops
@@ -51,6 +53,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         serial += 1
         heapq.heappush(events, (t, priority, serial, kind, data))
     for c,d in zip(captures, deliveries):
+        if capture_provider is not None:
+            push(c['capture_s'], .75, 'capture', c)
         push(d['arrival_s'], 1, 'delivery', (c,d))
     jobs, updates, trace, observations = [], [], [], []
     queue_history = []
@@ -310,7 +314,10 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                     continue
             at,_,_,kind,data = heapq.heappop(events)
             now = max(at,time.perf_counter()-epoch) if realtime else at
-            if kind == 'delivery':
+            if kind == 'capture':
+                if acquisition is None or acquisition.accepts(data['capture_s']):
+                    data['payload'] = capture_provider(data)
+            elif kind == 'delivery':
                 c,d = data
                 if acquisition is not None and not acquisition.accepts(c['capture_s']):
                     continue
@@ -318,7 +325,11 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                 fifo.append((c,d))
                 dispatch_detection(now)
             elif kind == 'receive_check':
-                acquisition.check(now)
+                previous = acquisition.commitment
+                commitment = acquisition.check(now)
+                if capture_provider is not None and previous is None and commitment is not None:
+                    chosen = next(u for u in updates if u['id'] == commitment['update_id'])
+                    capture_provider.commit(deepcopy(chosen), commitment['capture_end_s'])
             elif kind == 'detection':
                 job,value = data
                 busy['detection'] = False

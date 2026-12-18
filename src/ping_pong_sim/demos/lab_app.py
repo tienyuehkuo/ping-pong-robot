@@ -19,6 +19,7 @@ from .return_targets import query_target, TARGET_GALLERY_VERSION
 
 EXPERIMENTS = {
     'return': ('Physical camera return', 'closed_loop_demo.html'),
+    'rally': ('Simple two-sided rally', 'rally_demo.html'),
     'camera': ('RGB cameras and estimation', 'rgb_demo.html'),
     'timing': ('Timing diagnostic (no physical return)', 'timing_demo.html'),
     'comparison': ('Historical simultaneous solver comparison', 'interception.html'),
@@ -40,7 +41,9 @@ def configuration(query, *, physical=False):
     target_mode, target = query_target(query, seed, case, timing)
     return dict(seed=seed, case=case, mode=mode, timing=asdict(timing),
                 target=asdict(target), target_mode=target_mode,
-                target_gallery_version=TARGET_GALLERY_VERSION if target_mode == 'varied' else None)
+                target_gallery_version=TARGET_GALLERY_VERSION if target_mode == 'varied' else None,
+                rally_turns=int(value('rally_turns',8)),
+                rally_duration_s=float(value('rally_duration_s',6.)))
 
 
 class Lab:
@@ -55,6 +58,9 @@ class Lab:
         config = deepcopy(config)
         if experiment in self.generators:
             batch, assets = self.generators[experiment](config)
+        elif experiment == 'rally':
+            from .rally_demo import make_batch
+            batch,assets=make_batch(config)
         elif experiment in ('return', 'camera', 'timing'):
             from . import rgb_demo, timing_demo
             args = (config['seed'], config['case'], config['mode'])
@@ -75,7 +81,9 @@ class Lab:
         run_id = uuid4().hex
         native_case = batch.pop('_case', None)
         deviations = []
-        if experiment != 'return' and config['timing'].get('receive_after_bounce'):
+        if experiment == 'rally':
+            deviations.append('Rally: clean RGB, continuous independent camera-only incoming detection, measured callback costs with modeled lane overlap; not process/IPC timing acceptance. No commanded turn handoff or contact-driven control flow. Private camera-derived flight segments; truth used only for post-run evaluation. Shared manual targets are not applied; each peer uses tabletop targets. Experimental modes are off.')
+        if experiment not in ('return','rally') and config['timing'].get('receive_after_bounce'):
             deviations.append('Receive-after-bounce retained in shared config but applied only to physical return; timing diagnostic uses fixed 450 ms horizon.')
         if experiment == 'comparison':
             deviations += ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
@@ -134,7 +142,7 @@ def page(experiment):
     shell = files('ping_pong_sim.data').joinpath('lab_shell.html').read_text()
     html = html.replace('<script>', shell+'<script>', 1)
     # Initialize shared settings before the viewer's initial generation.
-    if experiment in ('return', 'camera', 'timing'):
+    if experiment in ('return', 'rally', 'camera', 'timing'):
         html = html.replace('requestAnimationFrame(tick);receiveControls();generate();', 'requestAnimationFrame(tick);window.labRestore();generate();')
         html = html.replace('requestAnimationFrame(tick);generate();', 'requestAnimationFrame(tick);window.labRestore();generate();')
     elif experiment == 'comparison':
@@ -178,7 +186,7 @@ def handler(lab):
                     if not url.path.endswith('/'):
                         self.send_response(302); self.send_header('Location', url.path+'/'); self.end_headers(); return
                     return self.send(200, page(experiment), 'text/html; charset=utf-8')
-                if action == 'generate': return self.send(200, lab.generate(experiment, configuration(q,physical=experiment=='return')))
+                if action == 'generate': return self.send(200, lab.generate(experiment, configuration(q,physical=experiment in ('return','rally'))))
                 run_id = q.get('revision', q.get('run', ['']))[0]
                 run = lab.runs[run_id]
                 if run['batch']['provenance']['experiment'] != experiment: raise ValueError('run experiment mismatch')
