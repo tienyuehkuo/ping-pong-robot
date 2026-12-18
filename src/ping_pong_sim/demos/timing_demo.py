@@ -3,10 +3,8 @@ import argparse
 from dataclasses import asdict
 from http.server import ThreadingHTTPServer
 from threading import RLock
-from time import perf_counter, thread_time
+from time import perf_counter
 import numpy as np
-from ..camera_bearing import frame_to_bearing
-from ..multiview_bearing import estimate, EstimationInterrupted
 from ..experiments.rgb_bearing_audit import degrade
 from .rgb_demo import png, handler, validate
 from .rgb_table_scene import render_case, flight_info
@@ -51,155 +49,27 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             captures.append(dict(id=cid, camera=camera, capture_s=float(t), payload=image))
             metadata.append(dict(id=cid, camera=camera, frame=frame, capture_s=float(t)))
             assets[(camera, frame, False)] = png(image)
-    observation_audit, solve_errors = [], []
-    table_hit_detector = None
-    refresh = None
-    if physical:
-        from ..table_hit_detection import TableHitDetector
-        from ..estimation_refresh import EstimationRefresh
-        if config.estimator_refresh and config.scheduler == 'concurrent':
-            refresh = EstimationRefresh()
-        table_hit_detector = TableHitDetector(
-            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops)
-
-    def detect(capture):
-        camera = capture['camera']
-        wall, cpu = perf_counter(), thread_time()
-        obs = frame_to_bearing(capture['payload'], 1+capture['capture_s']-cameras[camera].observer.clock_offset_s, cameras[camera])
-        duration, cpu_s = perf_counter()-wall, thread_time()-cpu
-        value = dict(camera=camera, capture_s=capture['capture_s'], row=obs.row,
-                     detection=asdict(obs.detection), measured_wall_s=duration, measured_cpu_s=cpu_s)
-        observation_audit.append(dict(id=capture['id'], **value))
-        return value, duration
-
-    def flight_result(fit, table_hit, streams):
-        # A precomputed policy curve allows causal dispatch after variable runtime.
-        curve_end = 1+config.hit_time_s
-        if table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):
-            curve_end = min(curve_end,table_hit['window_s'][0])
-        grid = np.linspace(fit.epoch, max(fit.epoch,curve_end), 451)
-        points = fit.predict(grid)
-        if not np.isfinite(points).all():
-            raise ValueError('nonfinite fitted curve')
-        result = dict(status=fit.status, retained=[len(s) for s in streams],
-                      estimator=dict(angular_rms_rad=fit.angular_rms_rad,
-                                     evaluations=fit.evaluations),
-                      curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
-                      blocks_previous_plan=curve_end < 1+config.hit_time_s)
+    from ..controller_callbacks import controller_callbacks
+    from ..process_lanes import ProcessCallback
+    callbacks = controller_callbacks(cameras, config, physical, target)
+    detect, solve, plan = (callbacks[name] for name in ('detect', 'solve', 'plan'))
+    refresh = callbacks['refresh']
+    process_callbacks = None
+    if physical and config.scheduler == 'concurrent' and not (config.anytime or config.rail_loops or config.estimator_refresh):
+        args = (cameras, config, physical, target)
+        process_callbacks = {stage: ProcessCallback(controller_callbacks, args, name)
+            for stage, name in (('detection', 'detect'),
+                                ('estimation' if physical else 'solver', 'solve'))}
         if physical:
-            result['_fit'] = fit
-            result['return_plan'] = None
-        result['provisional'] = bool(fit.evaluations.get('provisional'))
-        return result
-
-    def solve(snapshot, emit=None):
-        streams = []
-        for camera in range(2):
-            rows = [o['observation']['row'] for o in snapshot
-                    if int(o['camera']) == camera and o['observation']['row'] is not None]
-            streams.append(np.array(rows, dtype=float).reshape(-1, 3))
-        if min(map(len, streams)) < 2:
-            return None
-        wall, cpu = perf_counter(), thread_time()
-        stages = []
-        try:
-            table_hit = None
-            if table_hit_detector is not None:
-                table_hit_detector.iteration_callback = (None if emit is None else
-                    lambda candidate, audit: emit(flight_result(candidate, audit, streams)))
-            if table_hit_detector is None:
-                fit = estimate(streams, [c.observer for c in cameras], angular_sigma_rad=.0015, spin_sigma_rad_s=100.)
-            else:
-                fit, table_hit = table_hit_detector.update(streams, [c.observer for c in cameras])
-            if fit is None:
-                duration = perf_counter()-wall
-                return dict(status='table_hit_waiting',retained=[len(s) for s in streams],
-                            curve_times_s=[],curve_world=[],return_plan=None,table_hit=table_hit,
-                            blocks_previous_plan=True,
-                            measured_wall_s=duration,measured_cpu_s=thread_time()-cpu,
-                            processing_stages=[dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration)]),duration
-            result = flight_result(fit, table_hit, streams)
-            estimate_end = perf_counter()-wall
-            stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=estimate_end))
-            if physical:
-                result['_fit'] = fit
-                result['return_plan'] = None
-        except FlightStepPending as exc:
-            # A usable numerical iterate is not a completed detector owner.
-            # Re-enter the detector on the next immutable scheduler snapshot.
-            if exc.candidate is not None:
-                result = flight_result(exc.candidate, exc.audit, streams)
-            else:
-                result = dict(status='flight_step_pending', retained=[len(s) for s in streams],
-                    curve_times_s=[], curve_world=[], return_plan=None, rail_publish=False)
-            result.update(rail_continue=True, optimizer_converged=False)
-        except EstimationInterrupted as exc:
-            refresh.interrupted(exc)
-            return None, perf_counter()-wall
-        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-            solve_errors.append(str(exc))
-            # A failed solve still consumes its measured runtime, but cannot command.
-            result = dict(status='fit_failed', retained=[len(s) for s in streams],
-                          curve_times_s=[], curve_world=[], error=str(exc))
-        duration = perf_counter()-wall
-        if not stages:
-            stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=duration))
-        if physical and result['status']=='fit_failed':
-            result.update(blocks_previous_plan=True, return_plan=None)
-        stages[-1]['end_offset_s'] = duration
-        result.update(measured_wall_s=duration, measured_cpu_s=thread_time()-cpu, processing_stages=stages)
-        return result, duration
-
-    incumbent = None
-    incumbent_segment = None
-    from ..table_hit_detection import FlightStepPending
-    from ..timing_return import ReturnStepSession
-    return_steps = ReturnStepSession()
-
-    def plan(result, emit=None):
-        nonlocal incumbent, incumbent_segment
-        from ..timing_return import plan_return
-        fit = result.get('_fit') if config.rail_loops else result.pop('_fit', None)
-        segment = ((result.get('table_hit') or {}).get('segment'),
-                   None if fit is None else fit.epoch, result.get('plan_epoch'))
-        if result.get('blocks_previous_plan') or segment != incumbent_segment:
-            incumbent = None
-        incumbent_segment = segment
-        wall, cpu = perf_counter(), thread_time()
-        try:
-            def candidate(plan):
-                nonlocal incumbent
-                incumbent = plan
-                if emit is not None:
-                    from copy import deepcopy
-                    update = deepcopy(result)
-                    update.update(return_plan=deepcopy(plan), provisional=True)
-                    emit(update)
-            if config.rail_loops:
-                if fit is not None and not result.get('blocks_previous_plan'):
-                    result['return_plan'], result['rail_continue'] = return_steps.step(
-                        fit, config.hit_time_s, target, segment=segment,
-                        source=result['rail_source_revision'])
-                    result['provisional'] = True
-                else:
-                    return_steps.incumbent = None
-                    result.update(return_plan=None, rail_continue=False)
-            else:
-                options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
-                result['return_plan'] = (plan_return(fit, config.hit_time_s, target, **options)
-                    if fit is not None and not result.get('blocks_previous_plan') else None)
-            if emit is not None and result['return_plan'] is not None:
-                incumbent = result['return_plan']
-        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-            solve_errors.append(str(exc))
-            result.update(status='plan_failed', return_plan=None, error=str(exc))
-        duration = perf_counter()-wall
-        result.update(measured_wall_s=duration, measured_cpu_s=thread_time()-cpu,
-            processing_stages=[dict(stage='return_hit',start_offset_s=0.,end_offset_s=duration)])
-        return result, duration
+            process_callbacks['solver'] = ProcessCallback(controller_callbacks, args, 'plan')
 
     pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True,
-                            plan=plan if physical else None, refresh=refresh)
+                            plan=plan if physical else None, refresh=refresh, process_callbacks=process_callbacks)
+    observation_audit = [dict(id=j['id'], **j['detection']) for j in pipeline['jobs']
+                         if j.get('detection') is not None]
+    solve_errors = [value['error'] for j in pipeline['jobs']
+                    for value in (j.get('estimation_result'), j.get('solver_result'))
+                    if isinstance(value, dict) and value.get('error')]
     # Fit objects are private controller state, never JSON export payloads.
     for item in pipeline.get('estimates', []):
         item['result'].pop('_fit', None)

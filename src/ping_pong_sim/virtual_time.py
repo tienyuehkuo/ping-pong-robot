@@ -233,8 +233,8 @@ def _run_serial_pipeline(
             "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"]))) }
 
 
-def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False, plan=None, refresh=None):
-    """Concurrent lanes by default; realtime uses actual overlapping worker threads.
+def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False, plan=None, refresh=None, process_callbacks=None):
+    """Concurrent lanes; explicit factories enable persistent process isolation.
 
     With plan supplied, solve is an estimator over completed observation history;
     plan consumes a private copy of its newest completed non-None result. Both
@@ -271,4 +271,4 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
             solve = combined
         return _run_serial_pipeline(captures, config, detect, solve, seed)
     from .concurrent_pipeline import run_concurrent
-    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime)
+    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime, process_callbacks=process_callbacks)
