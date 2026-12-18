@@ -48,17 +48,37 @@ FLIGHT_FAMILIES = (
 )
 
 
-def flight_info(seed, index):
-    p, v, spin = launch(seed, index)
-    return dict(family=index//2 % len(FLIGHT_FAMILIES),
-                name=FLIGHT_FAMILIES[index//2 % len(FLIGHT_FAMILIES)][0],
+# Deliberate scenario definition, independent of controller predictions/results.
+# Bounded variations are drawn once, never rejected/resampled to manufacture hits.
+RECEIVE_FAMILIES = (
+    ('Table receive · standard', .45, 3.2, 1.8, 0., 0., (0.,25.,0.)),
+    ('Table receive · faster', .40, 3.8, 1.5, 0., 0., (0.,35.,0.)),
+    ('Table receive · higher', .55, 2.8, 2.0, 0., 0., (0.,-15.,0.)),
+    ('Table receive · diagonal L→R', .45, 3.3, 1.7, -.2, .45, (0.,20.,0.)),
+    ('Table receive · diagonal R→L', .45, 3.3, 1.7, .2, -.45, (0.,20.,0.)),
+    ('Table receive · descending', .80, 3.5, .2, -.1, .15, (0.,-15.,0.)),
+    ('Table receive · topspin', .45, 3.5, 1.9, .1, -.1, (0.,60.,0.)),
+    ('Table receive · sidespin', .45, 3.2, 1.8, -.1, .1, (0.,0.,60.)),
+)
+
+
+def flight_info(seed, index, *, receive=False):
+    p, v, spin = launch(seed, index,receive=receive)
+    families = RECEIVE_FAMILIES if receive else FLIGHT_FAMILIES
+    return dict(family=index//2 % len(families),launch_set='table_receive' if receive else 'stress',
+                name=families[index//2 % len(families)][0],
                 position_m=p.tolist(), velocity_m_s=v.tolist(), spin_rad_s=spin.tolist(),
-                speed_m_s=float(np.linalg.norm(v)), families=[s[0] for s in FLIGHT_FAMILIES])
+                speed_m_s=float(np.linalg.norm(v)), families=[s[0] for s in families])
 
 
-def launch(seed, index):
+def launch(seed, index, *, receive=False):
     rng = np.random.default_rng([seed, index//2, 920])
     sign = 1 if index % 2 == 0 else -1
+    if receive:
+        _,z,speed,vz,y,vy,spin=RECEIVE_FAMILIES[index//2 % len(RECEIVE_FAMILIES)]
+        return (np.array([-sign*rng.uniform(1.0,1.1),y+rng.uniform(-.02,.02),z+rng.uniform(-.01,.01)]),
+                np.array([sign*speed*rng.uniform(.98,1.02),sign*vy+rng.uniform(-.03,.03),vz+rng.uniform(-.04,.04)]),
+                sign*np.array(spin,dtype=float))
     _, z, speed, vz, y, vy, spin = FLIGHT_FAMILIES[index//2 % len(FLIGHT_FAMILIES)]
     # No acceptance filtering: hard/out-of-view cases remain in the gallery.
     return (np.array([-sign*rng.uniform(1.0, 1.2), y+rng.uniform(-.05, .05), z+rng.uniform(-.025, .025)]),
@@ -66,9 +86,9 @@ def launch(seed, index):
             sign*np.array(spin, dtype=float))
 
 
-def simulate(seed, index, times, *, allow_contacts=False):
+def simulate(seed, index, times, *, allow_contacts=False, receive=False):
     model = mujoco.MjModel.from_xml_string(scene_xml()); data = mujoco.MjData(model)
-    data.qpos[:3], data.qvel[:3], data.qvel[3:6] = launch(seed, index)
+    data.qpos[:3], data.qvel[:3], data.qvel[3:6] = launch(seed, index,receive=receive)
     aero = Aerodynamics(); ball = model.body('ball').id
     velocity = np.zeros(6); positions = []
     mujoco.mj_forward(model, data)
@@ -97,10 +117,10 @@ def capture_schedule(seed, index, *, end_s=.3):
     return result
 
 
-def render_case(seed, index, width=640, height=480, *, capture_end_s=.3, allow_contacts=False):
+def render_case(seed, index, width=640, height=480, *, capture_end_s=.3, allow_contacts=False, receive=False):
     times = capture_schedule(seed, index, end_s=capture_end_s)
     union = np.unique(np.r_[times[0], times[1], .45])
-    positions = simulate(seed, index, union, allow_contacts=allow_contacts)
+    positions = simulate(seed, index, union, allow_contacts=allow_contacts,receive=receive)
     model = mujoco.MjModel.from_xml_string(scene_xml()); data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     calibrations, frames, targets = [], [], []

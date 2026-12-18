@@ -43,7 +43,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     started = perf_counter()
     if config.receive_after_bounce:
         from ..bounce_receive import CAPTURE_END_S
-        times, cameras, images, _, _ = render_case(seed, case,capture_end_s=CAPTURE_END_S,allow_contacts=True)
+        times, cameras, images, _, _ = render_case(seed, case,capture_end_s=CAPTURE_END_S,allow_contacts=True,
+                                                 receive=config.launch_set=='auto')
     else:
         times, cameras, images, _, _ = render_case(seed, case)
     assets, captures, metadata = {}, [], []

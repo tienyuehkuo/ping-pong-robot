@@ -28,6 +28,7 @@ class TimingConfig:
     rail_loops: bool = False
     receive_after_bounce: bool = False
     receiving_side: int = 1
+    launch_set: str = 'auto'
 
     def __post_init__(self):
         if self.queue_policy == "latest":
@@ -47,7 +48,7 @@ def timing_query_values(query, *, physical=False):
                 raise ValueError(f"{key} must be true or false")
             values[key] = value in ("true", "1")
         else:
-            values[key] = value if key in ("queue_policy", "scheduler") else float(value)
+            values[key] = value if key in ("queue_policy", "scheduler", "launch_set") else float(value)
     if physical and 'receive_after_bounce' not in values:
         values['receive_after_bounce'] = not any(values.get(k) for k in ('anytime','rail_loops','estimator_refresh'))
     if values.get('receive_after_bounce') and 'hit_time_s' not in values:
@@ -56,6 +57,8 @@ def timing_query_values(query, *, physical=False):
 
 
 def _validate(config: TimingConfig) -> None:
+    if config.launch_set not in ('auto','stress'):
+        raise ValueError('launch_set must be auto or stress')
     if type(config.receive_after_bounce) is not bool:
         raise ValueError('receive_after_bounce must be boolean')
     if isinstance(config.receiving_side, bool) or config.receiving_side not in (-1,1):

@@ -128,7 +128,8 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     summary.update(scheduler=pipeline['metrics'],solve_errors=errors,offline_generation_wall_s=perf_counter()-started,
                    execution='Physical MuJoCo moving-racket contact, no ball-state substitution; outgoing RGB observation. Specified position/time target via accepted direct-contact solver; predictor and physical target errors are separate.')
     jobs=[{k:v for k,v in j.items() if k not in ('payload','solver_result','estimation_result')} for j in pipeline['jobs']]
-    return dict(settings=dict(seed=seed,case=case,mode=mode),target=asdict(target),timing=asdict(config),duration_s=end,flight=flight_info(seed,case),
+    return dict(settings=dict(seed=seed,case=case,mode=mode),target=asdict(target),timing=asdict(config),duration_s=end,
+                flight=flight_info(seed,case,receive=config.receive_after_bounce and config.launch_set=='auto'),
                 captures=captures,events=events,deliveries=pipeline['deliveries'],jobs=jobs,updates=pipeline['updates'],trace=pipeline['trace'],queue_history=pipeline.get('queue_history',[]),
                 detections=detections,summary=summary,observations=observations,executions=executions,
                 estimates=pipeline.get('estimates',[]),

@@ -26,6 +26,16 @@ starts a fresh measured run. Keep the tab open while the first run generates.
 
 ## Default predict-ahead receive prototype
 
+**Incoming scenarios:** receive mode now uses a dedicated table-receive gallery
+with conservative speed, height, width and spin ranges. Seed/case variations are
+deterministic and drawn once, with no outcome-based rejection or resampling.
+The original fast/wide/off-table stress gallery remains available under
+**Advanced settings → Incoming shots → Original stress gallery**
+(`launch_set=stress`). Fixed-hit and other diagnostic scenes retain their old
+launches. Captures, execution and exported flight metadata use the same selected
+launch definition. Changing the input gallery does not change table/net physics,
+racket calibration, controller search, or guarantee a successful return.
+
 Physical return now opens in **Predict ahead / confirm rebound** mode. In Advanced
 settings, select the receiving half (+X or −X), or explicitly choose **Fixed-hit
 diagnostic** to reproduce the older demo. Existing saved Lab settings migrate once
