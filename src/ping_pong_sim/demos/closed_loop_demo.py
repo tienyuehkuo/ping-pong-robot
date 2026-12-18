@@ -12,6 +12,7 @@ from .rgb_table_scene import flight_info, receive_gallery
 from ..timing_return import execute_return, eligible_return_updates, ReturnTarget
 from ..virtual_time import TimingConfig, timing_query_values
 from .closed_loop_render import render_execution
+from .return_targets import query_target, scenario_target
 
 
 def commit_metrics(updates, config, estimates=None):
@@ -147,7 +148,7 @@ class Demo(TimingDemo):
         self._pending={}
 
     def generate(self,seed,case,mode,config,target=None):
-        target=target or ReturnTarget()
+        target=target or scenario_target(seed,case,config.receiving_side)
         # Coalesce only overlapping identical requests (e.g. browser reload).
         # A later explicit Generate still performs a fresh measured run.
         key=(seed,case,mode,config,target)
@@ -179,11 +180,15 @@ class Demo(TimingDemo):
 
 def generate_query(demo,query):
     values=timing_query_values(query,physical=True)
-    target=ReturnTarget(**{key:float(query['target_'+key][0])
-                         for key in ReturnTarget.__dataclass_fields__ if 'target_'+key in query})
-    return demo.generate(int(query.get('seed',['20261207'])[0]),
-                         int(query.get('case',['0'])[0]),query.get('mode',['clean'])[0],
-                         TimingConfig(**values),target)
+    seed=int(query.get('seed',['20261207'])[0])
+    case=int(query.get('case',['0'])[0])
+    config=TimingConfig(**values)
+    target_mode,target=query_target(query,seed,case,config)
+    batch=demo.generate(seed,case,query.get('mode',['clean'])[0],config,target)
+    if isinstance(batch,dict):
+        batch['target_mode']=target_mode
+        batch['target_gallery_version']='v1' if target_mode=='varied' else None
+    return batch
 
 
 def main():

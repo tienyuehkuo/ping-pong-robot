@@ -15,6 +15,7 @@ from ..world_profile import WORLD_PROFILE
 from ..virtual_time import TimingConfig, timing_query_values
 from ..timing_return import ReturnTarget
 from .rgb_demo import validate
+from .return_targets import query_target
 
 EXPERIMENTS = {
     'return': ('Physical camera return', 'closed_loop_demo.html'),
@@ -36,9 +37,10 @@ def configuration(query, *, physical=False):
     seed, case, mode = int(value('seed', 20261207)), int(value('case', 0)), value('mode', 'clean')
     validate(seed, case, mode)
     timing = TimingConfig(**timing_query_values(query,physical=physical))
-    target = ReturnTarget(**{k: float(value('target_'+k, 0)) for k in ReturnTarget.__dataclass_fields__
-                             if 'target_'+k in query})
-    return dict(seed=seed, case=case, mode=mode, timing=asdict(timing), target=asdict(target))
+    target_mode, target = query_target(query, seed, case, timing)
+    return dict(seed=seed, case=case, mode=mode, timing=asdict(timing),
+                target=asdict(target), target_mode=target_mode,
+                target_gallery_version='v1' if target_mode == 'varied' else None)
 
 
 class Lab:

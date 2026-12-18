@@ -24,6 +24,25 @@ failures, and does not try to send a second response. Overlapping identical
 generation requests share one computation; a later explicit Generate still
 starts a fresh measured run. Keep the tab open while the first run generates.
 
+## Scenario return targets
+
+The return viewer now defaults to **Target → Varied by scenario**. Next scenario
+varies the requested return as well as the incoming ball. Target gallery v1 uses
+a separate seed/case random stream, without changing incoming draws or filtering
+by solver/world success. For the selected receiving half, targets lie on the
+opposite half: depth 0.45–1.20 m, lateral position ±0.60 m, height 0.18–0.55 m,
+and arrival 0.32–0.50 s after the scheduled hit. Tolerance remains 50 mm.
+These are requested 3D point/time goals, not landing points or guaranteed returns.
+
+The displayed target values update to the server-selected target after generation.
+Choose **Fixed / manual** to edit and preserve a target across scenarios. Existing
+API requests with explicit target coordinates and no `target_mode` remain fixed;
+`target_mode=varied` explicitly requests the scenario target even if stale displayed
+coordinates accompany it. New physical API requests without target fields default
+to varied. Lab provenance records the resolved target, selection mode and gallery
+version; the standalone viewer records the same mode/version. Existing recordings
+and low-level physical fixtures retain their explicitly supplied targets.
+
 ## Default predict-ahead receive prototype
 
 **Incoming scenarios:** receive mode now uses a dedicated table-receive gallery
