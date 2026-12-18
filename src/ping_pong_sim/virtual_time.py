@@ -35,7 +35,7 @@ class TimingConfig:
         _validate(self)
 
 
-def timing_query_values(query):
+def timing_query_values(query, *, physical=False):
     """Parse shared demo query fields without treating booleans as floats."""
     values = {}
     for key in TimingConfig.__dataclass_fields__:
@@ -48,6 +48,8 @@ def timing_query_values(query):
             values[key] = value in ("true", "1")
         else:
             values[key] = value if key in ("queue_policy", "scheduler") else float(value)
+    if physical and 'receive_after_bounce' not in values:
+        values['receive_after_bounce'] = not any(values.get(k) for k in ('anytime','rail_loops','estimator_refresh'))
     if values.get('receive_after_bounce') and 'hit_time_s' not in values:
         values['hit_time_s'] = 1.2
     return values

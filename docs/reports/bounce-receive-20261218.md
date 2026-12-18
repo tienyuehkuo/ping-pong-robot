@@ -12,7 +12,7 @@ Base: merged main `46c8feeae4e2513b166f20c3806ebdd78cafcd59`.
 - Native execution independently steps table/net/racket contacts, initializes the ball only at launch, and scores exactly one preceding own-half table contact as `legal_receive`. World contact truth is evaluator-only.
 - Replay distinguishes early preparation from committed execution; outgoing observation and target scoring use the selected hit time. Shared Lab configuration retains provenance while timing-only runs use their fixed 450 ms horizon.
 
-Usage and engineering bounds: [closed-loop guide](../demos/closed-loop.md#opt-in-predict-ahead-receive-prototype).
+Usage and engineering bounds: [closed-loop guide](../demos/closed-loop.md#default-predict-ahead-receive-prototype).
 
 ## Verification
 
@@ -48,4 +48,8 @@ Incoming acquisition ends at 750 ms and every possible receive stroke starts aft
 
 Native rendered RGB-to-return-to-outgoing-RGB, browser animation/control acceptance, Docker execution, and Mac playback remain **unverified**. This host lacks OSMesa/EGL libraries; no privileged installation or policy bypass was attempted. The target remains a specified 3D position/time rather than a table landing; collision-free return prediction does not guarantee physical net clearance or target accuracy. Engineering margins/gates are not measured confidence bounds or actuator feasibility.
 
-Publication: local implementation only; no push or PR requested for this bounce work.
+Initial publication status was local-only. Subsequently published as PR #41 at the user’s request.
+
+## Follow-up: receive becomes the default
+
+At the user’s explicit request, physical return page/API defaults now enable receive-after-bounce with a 1.2 s horizon. Timing-only defaults and the generic TimingConfig remain unchanged. Fixed-hit mode is explicitly selectable. Lab settings migrate once to receive mode so saved old defaults cannot hide the change; later explicit selections persist. Research scheduling flags still select their compatible fixed-hit path when no receive policy is specified. Established fixed-hit native fixtures now supply TimingConfig explicitly to retain their original scenario. Follow-up checks: **74 passed, 4 skipped in 17.10 s** (reports/receive-default-tests.log); JavaScript syntax and diff checks passed. Rendering/browser execution remains unverified.

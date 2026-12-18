@@ -12,6 +12,7 @@
 const experiment=location.pathname.split('/')[2],key='ping-pong-lab-config-v1';
 let shared=JSON.parse(sessionStorage.getItem(key)||'{}'),run=null,starting=null,reportFocus='finite_difference';
 // Migrate saved lossy queue settings: new frames never replace flight history.
+if(!shared.receive_default_v2){shared.receive_after_bounce='true';shared.hit_ms='1200';for(const id of ['rail_loops','anytime','estimator_refresh'])shared[id]='false';shared.receive_default_v2=true}
 shared.queue_policy='fifo';sessionStorage.setItem(key,JSON.stringify(shared));
 const nativeFetch=window.fetch.bind(window), el=id=>document.getElementById(id);
 const fields=['seed','case','mode','delivery_ms','jitter_ms','detection_extra_ms','solver_extra_ms','command_ms','reaction_ms','queue_policy','estimator_refresh','anytime','rail_loops','target_x','target_y','target_z','target_duration_s','target_tolerance_m','hit_ms','receive_after_bounce','receiving_side'];

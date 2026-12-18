@@ -34,7 +34,7 @@ def plan_points(update, deadline):
 
 
 def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False, target=None):
-    config = config or TimingConfig()
+    config = config or (TimingConfig(receive_after_bounce=True,hit_time_s=1.2) if physical else TimingConfig())
     if config.rail_loops and not physical:
         raise ValueError('rail_loops requires physical=True')
     if config.receive_after_bounce and not physical:

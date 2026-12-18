@@ -175,7 +175,7 @@ class Demo(TimingDemo):
 
 
 def generate_query(demo,query):
-    values=timing_query_values(query)
+    values=timing_query_values(query,physical=True)
     target=ReturnTarget(**{key:float(query['target_'+key][0])
                          for key in ReturnTarget.__dataclass_fields__ if 'target_'+key in query})
     return demo.generate(int(query.get('seed',['20261207'])[0]),

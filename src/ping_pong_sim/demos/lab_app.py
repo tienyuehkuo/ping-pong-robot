@@ -31,11 +31,11 @@ def profile():
                 validity='Provisional simulation assumptions, not experimentally validated')
 
 
-def configuration(query):
+def configuration(query, *, physical=False):
     def value(key, default): return query.get(key, [default])[0]
     seed, case, mode = int(value('seed', 20261207)), int(value('case', 0)), value('mode', 'clean')
     validate(seed, case, mode)
-    timing = TimingConfig(**timing_query_values(query))
+    timing = TimingConfig(**timing_query_values(query,physical=physical))
     target = ReturnTarget(**{k: float(value('target_'+k, 0)) for k in ReturnTarget.__dataclass_fields__
                              if 'target_'+k in query})
     return dict(seed=seed, case=case, mode=mode, timing=asdict(timing), target=asdict(target))
@@ -133,6 +133,7 @@ def page(experiment):
     html = html.replace('<script>', shell+'<script>', 1)
     # Initialize shared settings before the viewer's initial generation.
     if experiment in ('return', 'camera', 'timing'):
+        html = html.replace('requestAnimationFrame(tick);receiveControls();generate();', 'requestAnimationFrame(tick);window.labRestore();generate();')
         html = html.replace('requestAnimationFrame(tick);generate();', 'requestAnimationFrame(tick);window.labRestore();generate();')
     elif experiment == 'comparison':
         html = html.replace("fetch(path,", r"fetch('./'+path.replace(/^\//,''),")
@@ -175,7 +176,7 @@ def handler(lab):
                     if not url.path.endswith('/'):
                         self.send_response(302); self.send_header('Location', url.path+'/'); self.end_headers(); return
                     return self.send(200, page(experiment), 'text/html; charset=utf-8')
-                if action == 'generate': return self.send(200, lab.generate(experiment, configuration(q)))
+                if action == 'generate': return self.send(200, lab.generate(experiment, configuration(q,physical=experiment=='return')))
                 run_id = q.get('revision', q.get('run', ['']))[0]
                 run = lab.runs[run_id]
                 if run['batch']['provenance']['experiment'] != experiment: raise ValueError('run experiment mismatch')

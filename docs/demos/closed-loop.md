@@ -24,10 +24,12 @@ failures, and does not try to send a second response. Overlapping identical
 generation requests share one computation; a later explicit Generate still
 starts a fresh measured run. Keep the tab open while the first run generates.
 
-## Opt-in predict-ahead receive prototype
+## Default predict-ahead receive prototype
 
-In Advanced settings, choose **Predict ahead / confirm rebound** and the receiving
-half (+X or −X). Fixed-hit mode remains the default. Receive mode defaults to a
+Physical return now opens in **Predict ahead / confirm rebound** mode. In Advanced
+settings, select the receiving half (+X or −X), or explicitly choose **Fixed-hit
+diagnostic** to reproduce the older demo. Existing saved Lab settings migrate once
+to the new default; subsequent explicit selections are retained. Receive mode defaults to a
 1.2 s planning horizon (850–1400 ms); this is a maximum, not a fixed hit time.
 The backend query is `receive_after_bounce=true&receiving_side=1`.
 
@@ -67,7 +69,7 @@ return solves; experimental anytime/rail/refresh modes cannot be combined with
 it. Other Lab components retain the configuration as provenance without applying
 receive mode; the timing-only diagnostic uses its fixed 450 ms horizon.
 
-## Closed loop (default fixed-hit diagnostic)
+## Closed loop (optional fixed-hit diagnostic)
 
 1. Two same-side cameras produce asynchronous RGB captures of the actual incoming
    launch, through 300 ms. Calibration/clock offsets are supplied.

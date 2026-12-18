@@ -37,12 +37,29 @@ def test_receive_configuration_retained_but_not_applied_to_timing(monkeypatch):
     assert any('Receive-after-bounce' in d for d in result['provenance']['deviations'])
 
 
-def test_receive_ui_is_opt_in_and_shared_navigation_preserves_horizon():
+def test_receive_ui_is_default_and_shared_navigation_preserves_horizon():
     html=page('return').decode()
     assert 'id="receive_after_bounce"' in html and 'id="receiving_side"' in html
     assert 'window.receiveControls?.()' in html
     assert "Number(shared.hit_ms||1200)/1000" in html
     assert 'batch.executions.aware.hit_time_s' in html
+    assert html.index('Predict ahead / confirm rebound (default)') < html.index('Fixed-hit diagnostic</option>')
+    assert 'value="1200" min="850" max="1400"' in html
+    assert 'shared.receive_default_v2=true' in html
+    assert 'requestAnimationFrame(tick);window.labRestore();generate();' in html
+
+
+def test_physical_api_defaults_to_receive_but_explicit_fixed_mode_remains():
+    from ping_pong_sim.demos.closed_loop_demo import generate_query
+    cfg=configuration({},physical=True)['timing']
+    assert cfg['receive_after_bounce'] and cfg['hit_time_s']==1.2
+    assert not configuration({})['timing']['receive_after_bounce']
+    legacy=configuration(dict(receive_after_bounce=['false']),physical=True)['timing']
+    assert not legacy['receive_after_bounce'] and legacy['hit_time_s']==.45
+    class Demo:
+        def generate(self,*args):return args[3]
+    assert generate_query(Demo(),{}).receive_after_bounce
+    assert not generate_query(Demo(),dict(receive_after_bounce=['false'])).receive_after_bounce
 
 
 def test_run_recording_isolated_assets_and_provenance():
