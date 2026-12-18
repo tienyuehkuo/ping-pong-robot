@@ -14,10 +14,16 @@ from ..virtual_time import TimingConfig, timing_query_values
 from .closed_loop_render import render_execution
 
 
-def commit_metrics(updates, config):
+def commit_metrics(updates, config, estimates=None):
     """Physical-command eligibility is stricter than the hit-time diagnostic."""
-    cutoff = max(.31, config.hit_time_s-.04)
-    valid = eligible_return_updates(updates, cutoff, 'aware')
+    if config.receive_after_bounce:
+        from ..bounce_receive import select_receive_commit
+        chosen, cutoff, _ = select_receive_commit(updates, estimates or [], config)
+        cutoff = config.hit_time_s-.04 if cutoff is None else cutoff
+        valid = [] if chosen is None else [chosen]
+    else:
+        cutoff = max(.31, config.hit_time_s-.04)
+        valid = eligible_return_updates(updates, cutoff, 'aware')
     return dict(commit_cutoff_s=cutoff,
         return_plans_valid_at_commit=len(valid),
         return_plan_available_at_commit=bool(valid),
@@ -44,10 +50,20 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
     executions={}; observations={}
     worker_free=max((max(j.get(s+'_end_s',0.) for s in ('detection','estimation','solver')) for j in pipeline['jobs']),default=0.)
     for side,policy in ((2,'aware'),(3,'ignored')):
-        record=execute_return(seed,case,pipeline['updates'],config,policy=policy)
+        record=execute_return(seed,case,pipeline['updates'],config,policy=policy,estimates=pipeline.get('estimates'))
         for event in events:
-            eligible=eligible_return_updates(pipeline['updates'],min(event['time_s'],record['commit_cutoff_s']),policy)
-            active=max(eligible,key=lambda u:u['effective_s']) if eligible else None
+            if config.receive_after_bounce:
+                from ..bounce_receive import select_receive_commit
+                active,_,_=select_receive_commit(pipeline['updates'],pipeline.get('estimates',[]),config,policy,until_s=event['time_s'])
+                if policy=='aware':
+                    prepared=eligible_return_updates(pipeline['updates'],event['time_s'],policy)
+                    latest=max(prepared,key=lambda u:u['effective_s']) if prepared else None
+                    event['receive_preparation']=None if latest is None else dict(
+                        update_id=latest['id'],hit_time_s=latest['result']['return_plan']['deadline_s'],
+                        receive=latest['result'].get('receive'))
+            else:
+                eligible=eligible_return_updates(pipeline['updates'],min(event['time_s'],record['commit_cutoff_s']),policy)
+                active=max(eligible,key=lambda u:u['effective_s']) if eligible else None
             if policy=='aware':
                 event['active_update']=None if active is None else active['id']
                 event['solved_path_world']=[] if active is None else active['result']['curve_world'][::8]
@@ -61,7 +77,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
         assets.update(views); executions[policy]=record; observations[policy]=observer
     for event in events:
         t=event['time_s']; event['outgoing_delivered']={}; event['outgoing_observed']={}
-        if t > config.hit_time_s:
+        if t > executions['aware']['hit_time_s']:
             running=[j for j in pipeline['jobs'] if any(j.get(s+'_start_s',float('inf'))<=t<j.get(s+'_end_s',0.) for s in ('detection','estimation','solver'))]
             if running:event['worker']='draining incoming '+running[0]['id']
             observer=observations['aware']
@@ -81,16 +97,20 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
             event['outgoing_observed'][policy]=observed
             event['observer_fit'][policy]=observer['fit'] if observer['fit_available_s'] is not None and observer['fit_available_s']<=t else None
     summary={}
-    pipeline['metrics'].update(commit_metrics(pipeline['updates'], config))
+    pipeline['metrics'].update(commit_metrics(pipeline['updates'], config,pipeline.get('estimates')))
     for policy,record in executions.items():
         chosen=next((u for u in pipeline['updates'] if u['id']==record['committed_update']),None)
         requested=None if chosen is None else chosen['result']['return_plan']['requested_outgoing_velocity']
         actual=record['outgoing']
         plan=None if chosen is None else chosen['result']['return_plan']
-        target_time=config.hit_time_s+target.duration_s
+        target_time=record['hit_time_s']+target.duration_s
         at_target=[float(np.interp(target_time,record['times'],np.asarray(record['positions'])[:,i])) for i in range(3)]
         actual_error=float(np.linalg.norm(np.asarray(at_target)-target.position))
         summary[policy]=dict(contact_count=record['contact_count'],contact_time_s=record['contact_time'],
+                            hit_time_s=record['hit_time_s'],receive_after_bounce=config.receive_after_bounce,
+                            receive_commit_reason=record['receive_commit_reason'],legal_receive=record['legal_receive'],
+                            receive=None if chosen is None else chosen['result'].get('receive'),
+                            incoming_table_contacts=record['incoming_table_contacts'],
                             committed_update=record['committed_update'],commit_cutoff_s=record['commit_cutoff_s'],
                             target=asdict(target),target_position=target.position,target_time_s=target_time,
                             solver_status=None if plan is None else plan['solver_status'],
@@ -113,8 +133,8 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
                 detections=detections,summary=summary,observations=observations,executions=executions,
                 estimates=pipeline.get('estimates',[]),
                 scheduler_execution=pipeline.get('execution',dict(backend='serial_virtual')),
-                table_hit_detection=dict(history=table_hits,scope='Prediction-led camera-only incoming segmentation; current short capture sequence need not observe a table hit. This does not add legal-rally hit enforcement.'),
-                note='Incoming detector+fit+inverse planning wall time charged 1:1. Commit at max(310ms,deadline-40ms), then prescribed unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO on same virtual worker after incoming drains.'),assets
+                table_hit_detection=dict(history=table_hits,scope=('Receive mode: prepare from predicted rebound; commit only with matching camera-confirmed rebound. Physical legality is scored independently.' if config.receive_after_bounce else 'Camera-only segmentation; fixed-hit diagnostic does not enforce legal-rally timing.')),
+                note='Incoming detector+fit+inverse planning wall time charged 1:1. Receive mode uses adaptive hit time and camera-confirmed commitment; fixed mode commits at max(310ms,deadline-40ms). Unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO after incoming drains.'),assets
 
 
 class Demo(TimingDemo):

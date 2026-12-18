@@ -24,6 +24,7 @@ def render_execution(record, events, calibrations, config, *, side=2, worker_fre
     """
     model = mujoco.MjModel.from_xml_string(record['xml']); data = mujoco.MjData(model)
     times = np.asarray(record['times'])
+    hit_time = record.get('hit_time_s', config.hit_time_s)
     ball = model.body('ball').id; racket = model.body('racket').id
     bq = model.jnt_qposadr[model.body_jntadr[ball]]
     rq = model.jnt_qposadr[model.body_jntadr[racket]]
@@ -53,7 +54,7 @@ def render_execution(record, events, calibrations, config, *, side=2, worker_fre
     rng = random.Random(seed)
     with mujoco.Renderer(model, height=480, width=640) as renderer:
         for c in range(2):
-            for frame, t in enumerate(np.arange(config.hit_time_s+.025+.007*c, times[-1]-.01, 1/30)):
+            for frame, t in enumerate(np.arange(hit_time+.025+.007*c, times[-1]-.01, 1/30)):
                 pose(t); renderer.update_scene(data, camera=f'sensor{c}')
                 image = degrade(renderer.render().copy(), mode, np.random.default_rng([seed,c,frame,900]))
                 cid = f'out-{side}-{c}:{frame}'
@@ -80,7 +81,7 @@ def render_execution(record, events, calibrations, config, *, side=2, worker_fre
     for capture in sorted(captures,key=lambda c:c['arrival_s']):
         # The fixed observation window closes by capture timestamp, not truth contact.
         # Wait until its latest possible delivery, so reordered frames are included.
-        window_closed = config.hit_time_s+.16+(config.delivery_ms+config.jitter_ms)/1000
+        window_closed = hit_time+.16+(config.delivery_ms+config.jitter_ms)/1000
         if not fit_attempted and capture['arrival_s'] > window_closed:
             worker = max(worker,window_closed)
             fit_rows()
@@ -92,7 +93,7 @@ def render_execution(record, events, calibrations, config, *, side=2, worker_fre
         detections.append(dict(id=capture['id'],camera=c,capture_s=capture['capture_s'],
                                arrival_s=capture['arrival_s'],detection_start_s=start,available_s=worker,
                                measured_wall_s=measured,detection=asdict(obs.detection),row=obs.row))
-        if obs.row is not None and capture['capture_s'] <= config.hit_time_s+.16:
+        if obs.row is not None and capture['capture_s'] <= hit_time+.16:
             rows[c].append(obs.row)
     if not fit_attempted:
         fit_rows()

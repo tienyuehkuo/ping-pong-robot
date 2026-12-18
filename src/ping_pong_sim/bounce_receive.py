@@ -1,0 +1,183 @@
+"""Predict-ahead receive policy, using controller estimates and static models only.
+
+Prediction may prepare a plan. Execution commitment additionally requires a
+causally available, matching camera-confirmed rebound. No simulator imports.
+"""
+from dataclasses import dataclass
+import numpy as np
+from .ball_physics import RADIUS
+from .forward_flight import BallState, TableGeometry, TableBounceModel, predict_states, simulate_flight
+from .world_profile import WORLD_PROFILE
+
+CAPTURE_END_S = .75
+STROKE_BUFFER_S = .04
+PLANNING_ALLOWANCE_S = .16
+POSITION_GATE_M = .05
+VELOCITY_GATE_M_S = .5
+
+
+def table_geometry():
+    return TableGeometry(surface_z=WORLD_PROFILE.table_surface_z_m,
+        half_length=WORLD_PROFILE.table_length_m/2, half_width=WORLD_PROFILE.table_width_m/2,
+        floor_z=-.76, net_half_width=.8)
+
+
+@dataclass
+class ReboundFlight:
+    position: object
+    velocity: object
+    spin: object
+    epoch: float
+    aerodynamics: object
+    dt: float = .001
+
+    def predict(self, times):
+        initial = BallState(self.position,self.velocity,self.spin,self.epoch)
+        return np.array([s.position for s in predict_states(initial,times,aerodynamics=self.aerodynamics,dt=self.dt)])
+
+
+def _next_surface_time(fit, horizon_s):
+    initial = BallState(fit.position,fit.velocity,fit.spin,fit.epoch)
+    rollout = simulate_flight(initial,table=table_geometry(),aerodynamics=fit.aerodynamics,
+        bounce_model=None,dt=.002,max_time=max(.001,1+horizon_s-fit.epoch),stop_on_bounce=True)
+    return min((e.state.time-1 for e in rollout.events
+                if e.kind in ('table_bounce','floor_hit','net_hit')),default=horizon_s+.03)
+
+
+def rebound_prediction(fit, audit, side, horizon_s):
+    if side not in (-1,1):
+        raise ValueError('receiving side must be -1 or +1')
+    if fit is None or audit is None or audit.get('status') == 'unconfirmed':
+        raise ValueError('no trusted flight for receive prediction')
+    confirmed = audit.get('segment')=='post' and audit.get('confirmed_time_s') is not None
+    if confirmed:
+        when = audit['confirmed_time_s']
+        point = audit['confirmed_position']
+        rebound = ReboundFlight(fit.position,fit.velocity,fit.spin,fit.epoch,fit.aerodynamics)
+        source = 'camera_confirmed_post_bounce_fit'
+    else:
+        initial = BallState(fit.position,fit.velocity,fit.spin,fit.epoch)
+        predicted = simulate_flight(initial,table=table_geometry(),
+            bounce_model=TableBounceModel(restitution=WORLD_PROFILE.reference_restitution,friction=.3),
+            aerodynamics=fit.aerodynamics, dt=.002, max_time=max(.001,1+horizon_s-fit.epoch),
+            stop_on_bounce=False,max_bounces=1)
+        event = predicted.first_bounce
+        if event is None or event.post_bounce_state is None:
+            raise ValueError('no predicted table rebound in receive horizon')
+        when,point = event.state.time,event.state.position
+        state = event.post_bounce_state
+        rebound = ReboundFlight(state.position,state.velocity,state.spin,state.time,fit.aerodynamics)
+        source = 'predicted_table_impulse_then_flight'
+    if side*float(point[0]) <= RADIUS:
+        raise ValueError('table bounce is not on receiving half')
+    if not table_geometry().is_on_table(float(point[0]),float(point[1])):
+        raise ValueError('bounce outside table')
+    metadata = dict(source=source,confirmed=confirmed,receiving_side=side,
+        bounce_time_s=float(when-1),bounce_position=np.asarray(point).tolist(),
+        state=dict(position=np.asarray(rebound.position).tolist(),velocity=np.asarray(rebound.velocity).tolist(),
+                   spin=np.asarray(rebound.spin).tolist(),epoch_s=float(rebound.epoch-1)),
+        model=dict(type='provisional rigid impulse, static production-profile reference',
+                   restitution=WORLD_PROFILE.reference_restitution,friction=.3),
+        confirmation_required=True,position_gate_m=POSITION_GATE_M,velocity_gate_m_s=VELOCITY_GATE_M_S,
+        valid_until_s=_next_surface_time(rebound,horizon_s))
+    return rebound,metadata
+
+
+def choose_interception(fit, receive, config, dispatch_s):
+    """Earliest sampled safe-height intercept with an explicit planning margin.
+
+    No trial racket/world rollouts. Capture ends before stroke commitment so
+    prerecorded incoming frames can never depict a counterfactual post-hit world.
+    """
+    lower = max(CAPTURE_END_S+STROKE_BUFFER_S+.01,receive['bounce_time_s']+.08,
+        dispatch_s+PLANNING_ALLOWANCE_S+(config.command_ms+config.reaction_ms+config.solver_extra_ms)/1000)
+    if lower > config.hit_time_s:
+        raise ValueError('no receive time remains within planning horizon')
+    times = np.arange(lower,config.hit_time_s+1e-10,.02)
+    # Stop eligibility at a second table bounce or floor contact; never extend
+    # collision-free extrapolation through another physical event.
+    stop = receive.get('valid_until_s')
+    if stop is None:
+        stop = _next_surface_time(fit,config.hit_time_s)
+    positions = fit.predict(1+times)
+    for t,p in zip(times,positions):
+        if t < stop-.02 and .08 <= p[2] <= .75 and receive['receiving_side']*p[0] > RADIUS:
+            return float(t)
+    raise ValueError('no post-bounce interception before next surface event')
+
+
+def _state_at(result, when):
+    times = result.get('curve_times_s',[])
+    if len(times)<3 or when<times[0] or when>times[-1]:
+        return None
+    points = np.asarray(result['curve_world'])
+    p = np.array([np.interp(when,times,points[:,i]) for i in range(3)])
+    velocities = np.gradient(points, np.asarray(times), axis=0, edge_order=2)
+    v = np.array([np.interp(when,times,velocities[:,i]) for i in range(3)])
+    return p,v
+
+
+def confirmed_match(update, evidence):
+    receive = evidence.get('receive') or {}
+    prepared = update['result'].get('receive') or {}
+    plan = update['result'].get('return_plan')
+    if not receive.get('confirmed') or not plan or evidence.get('blocks_previous_plan'):
+        return False
+    if receive.get('receiving_side') != prepared.get('receiving_side'):
+        return False
+    hit = plan['deadline_s']
+    if hit <= receive['bounce_time_s']+.04 or hit >= receive.get('valid_until_s',float('inf'))-.02:
+        return False
+    state = _state_at(evidence,hit)
+    if state is None:
+        return False
+    p,v = state
+    return (np.linalg.norm(p-plan['contact_position']) <= POSITION_GATE_M and
+            np.linalg.norm(v-plan['estimated_incoming_velocity']) <= VELOCITY_GATE_M_S)
+
+
+def select_receive_commit(updates, estimates, config, policy='aware', *, until_s=float('inf')):
+    """Replay command/evidence availability; a committed hit cannot be revised.
+
+    Confirmation receives the same command/reaction delay as a plan. Later
+    commands cannot retrospectively replace a stroke committed earlier.
+    """
+    delay = (config.command_ms+config.reaction_ms)/1000
+    events = [(u['effective_s'],1,'plan',u) for u in updates]
+    events += [(e['available_s']+delay,0,'evidence',e['result']) for e in estimates]
+    pending,evidence = None,None
+    last_hold = -float('inf')
+    for at,_,kind,value in sorted(events,key=lambda e:(e[0],e[1])):
+        if at > until_s:
+            break
+        if pending is not None:
+            cutoff = pending['result']['return_plan']['deadline_s']-STROKE_BUFFER_S
+            if cutoff < at and cutoff <= until_s:
+                if evidence is not None and confirmed_match(pending,evidence):
+                    return pending,cutoff,'camera_confirmed_matching_plan'
+                pending = None
+        if kind == 'evidence':
+            evidence = value
+            if value.get('blocks_previous_plan'):
+                pending = None
+                last_hold = at
+        elif value['result'].get('blocks_previous_plan'):
+            pending = None
+            last_hold = at
+        elif value['effective_s'] > last_hold and value['result'].get('return_plan') is not None:
+            plan = value['result']['return_plan']
+            receive = value['result'].get('receive') or {}
+            cutoff = plan['deadline_s']-STROKE_BUFFER_S
+            if (value.get(policy+'_point') is not None and receive.get('confirmation_required')
+                    and receive.get('receiving_side')==config.receiving_side
+                    and plan['deadline_s']>receive.get('bounce_time_s',float('inf'))+.04
+                    and CAPTURE_END_S <= cutoff <= config.hit_time_s
+                    and at <= cutoff):
+                if (pending is None or evidence is None or
+                        not confirmed_match(pending,evidence) or confirmed_match(value,evidence)):
+                    pending = value
+    if pending is not None:
+        cutoff = pending['result']['return_plan']['deadline_s']-STROKE_BUFFER_S
+        if cutoff <= until_s and evidence is not None and confirmed_match(pending,evidence):
+            return pending,cutoff,'camera_confirmed_matching_plan'
+    return None,None,'no_confirmed_matching_plan_before_commit'

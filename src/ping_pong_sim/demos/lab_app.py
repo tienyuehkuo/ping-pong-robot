@@ -59,7 +59,8 @@ class Lab:
             if experiment == 'camera': batch, assets = rgb_demo.make_batch(*args)
             else:
                 batch, assets = timing_demo.make_batch(*args, TimingConfig(**(config['timing'] if experiment == 'return' else
-                    dict(config['timing'], anytime=False, rail_loops=False))),
+                    dict(config['timing'], anytime=False, rail_loops=False, receive_after_bounce=False,
+                         hit_time_s=.45 if config['timing'].get('receive_after_bounce') else config['timing']['hit_time_s']))),
                     physical=experiment == 'return', target=ReturnTarget(**config['target']))
         elif experiment == 'comparison':
             from .interception_demo import make_pair
@@ -72,8 +73,10 @@ class Lab:
         run_id = uuid4().hex
         native_case = batch.pop('_case', None)
         deviations = []
+        if experiment != 'return' and config['timing'].get('receive_after_bounce'):
+            deviations.append('Receive-after-bounce retained in shared config but applied only to physical return; timing diagnostic uses fixed 450 ms horizon.')
         if experiment == 'comparison':
-            deviations = ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
+            deviations += ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
                           'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.']
         if experiment != 'return' and config['timing'].get('anytime'):
             deviations.append('Anytime mode is retained but applies only to the concurrent physical-return experiment.')

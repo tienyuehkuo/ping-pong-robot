@@ -37,9 +37,15 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     config = config or TimingConfig()
     if config.rail_loops and not physical:
         raise ValueError('rail_loops requires physical=True')
+    if config.receive_after_bounce and not physical:
+        raise ValueError('receive_after_bounce requires the physical return demo')
     validate(seed, case, mode)
     started = perf_counter()
-    times, cameras, images, _, _ = render_case(seed, case)
+    if config.receive_after_bounce:
+        from ..bounce_receive import CAPTURE_END_S
+        times, cameras, images, _, _ = render_case(seed, case,capture_end_s=CAPTURE_END_S,allow_contacts=True)
+    else:
+        times, cameras, images, _, _ = render_case(seed, case)
     assets, captures, metadata = {}, [], []
     rngs = [np.random.default_rng([seed, case, i+500]) for i in range(2)]
     for camera, ts in enumerate(times):
@@ -86,7 +92,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     for update in pipeline['updates']:
         failed = not update['result']['curve_times_s']
         update['usable'] = update['activated'] and not failed
-        update['aware_point'], update['ignored_point'] = (plan_points(update, config.hit_time_s)
+        deadline = ((update['result'].get('return_plan') or {}).get('deadline_s',config.hit_time_s)
+                    if config.receive_after_bounce else config.hit_time_s)
+        update['aware_point'], update['ignored_point'] = (plan_points(update, deadline)
             if not failed else (None, None))
         # Optional audit-only path: no truth state is available to either callback.
     active_updates = [u for u in pipeline['updates'] if u['usable'] and u['aware_point'] is not None]

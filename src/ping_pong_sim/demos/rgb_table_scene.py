@@ -66,7 +66,7 @@ def launch(seed, index):
             sign*np.array(spin, dtype=float))
 
 
-def simulate(seed, index, times):
+def simulate(seed, index, times, *, allow_contacts=False):
     model = mujoco.MjModel.from_xml_string(scene_xml()); data = mujoco.MjData(model)
     data.qpos[:3], data.qvel[:3], data.qvel[3:6] = launch(seed, index)
     aero = Aerodynamics(); ball = model.body('ball').id
@@ -74,9 +74,9 @@ def simulate(seed, index, times):
     mujoco.mj_forward(model, data)
     for t in times:
         while data.time < t-1e-12:
-            model.opt.timestep = min(.0001, t-data.time)
+            model.opt.timestep = min(WORLD_PROFILE.timestep_s if allow_contacts else .0001, t-data.time)
             mujoco.mj_step1(model, data)
-            if data.ncon:
+            if data.ncon and not allow_contacts:
                 raise ValueError('flight touched table/net: collision-free solver window invalid')
             mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, ball, velocity, 0)
             force, torque = aero.wrench(velocity[3:], velocity[:3])
@@ -86,21 +86,21 @@ def simulate(seed, index, times):
     return np.array(positions)
 
 
-def capture_schedule(seed, index):
+def capture_schedule(seed, index, *, end_s=.3):
     result = []
     for i, phase in enumerate((0., .007)):
         rng = np.random.default_rng([seed, index, i+400])
-        ts = np.arange(phase, .300001, 1/30)
+        ts = np.arange(phase, end_s+.000001, 1/30)
         ts += rng.uniform(-.0005, .0005, len(ts))
-        ts = ts[(ts >= 0) & (ts <= .3)]
+        ts = ts[(ts >= 0) & (ts <= end_s)]
         result.append(ts[rng.random(len(ts)) >= .1])
     return result
 
 
-def render_case(seed, index, width=640, height=480):
-    times = capture_schedule(seed, index)
+def render_case(seed, index, width=640, height=480, *, capture_end_s=.3, allow_contacts=False):
+    times = capture_schedule(seed, index, end_s=capture_end_s)
     union = np.unique(np.r_[times[0], times[1], .45])
-    positions = simulate(seed, index, union)
+    positions = simulate(seed, index, union, allow_contacts=allow_contacts)
     model = mujoco.MjModel.from_xml_string(scene_xml()); data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     calibrations, frames, targets = [], [], []

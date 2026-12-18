@@ -24,7 +24,50 @@ failures, and does not try to send a second response. Overlapping identical
 generation requests share one computation; a later explicit Generate still
 starts a fresh measured run. Keep the tab open while the first run generates.
 
-## Closed loop
+## Opt-in predict-ahead receive prototype
+
+In Advanced settings, choose **Predict ahead / confirm rebound** and the receiving
+half (+X or −X). Fixed-hit mode remains the default. Receive mode defaults to a
+1.2 s planning horizon (850–1400 ms); this is a maximum, not a fixed hit time.
+The backend query is `receive_after_bounce=true&receiving_side=1`.
+
+- While the ball is incoming, the camera fit predicts a table impact and applies
+  the existing rigid bounce model using the static production-profile reference
+  restitution and friction 0.3. These are provisional simulation assumptions,
+  not measured physical material calibration. No MuJoCo search rollouts occur.
+- Planning starts before confirmation. The unchanged accepted return solver
+  receives the predicted post-bounce flight. During impact quarantine, the frozen
+  trusted prefit can still prepare plans. Confirmed camera postfits replace the
+  bounce-model extrapolation and allow corrected plans.
+- Sample interception times every 20 ms, after bounce +80 ms, in the receiving
+  half at 80–750 mm height, before the next modeled table/net/floor event. Reserve
+  160 ms for planning plus configured command/reaction/extra-plan delays. This
+  margin is an engineering policy, not a compute-time or actuator guarantee.
+- A plan can commit only at its own hit time −40 ms, with causally available
+  camera-confirmed rebound evidence matching its contact position within 50 mm
+  and incoming velocity within 0.5 m/s. Confirmation incurs command/reaction delay
+  too. Holds invalidate pending plans. A coherent pending plan survives an
+  incoherent replacement; later updates cannot rewrite an earlier committed hit.
+- Incoming RGB acquisition ends at 750 ms. Every stroke cutoff is later than
+  acquisition, so precomputed no-racket images cannot depict a counterfactual
+  post-hit world. This finite-batch prototype cannot confirm a bounce after that
+  capture window. Such shots remain uncommitted misses; continuous sensing and
+  earlier hardware execution remain future work.
+- Physical execution initializes the ball only at launch and independently steps
+  table, net and moving-racket contacts. Exported `legal_receive` requires exactly
+  one preceding table contact on the chosen half. Contact records score the
+  result; they never gate control. This is a one-receive prototype, not a complete
+  serve/rally rules engine. Net contact and missed/late plans remain visible.
+- Outgoing acquisition and target scoring use the selected hit time, not the
+  maximum horizon or truth-selected actual contact. An intercepted return may
+  still miss the target or net; inverse search and flight remain unchanged.
+
+Receive mode preserves process-isolated finish-then-latest scheduling and cold
+return solves; experimental anytime/rail/refresh modes cannot be combined with
+it. Other Lab components retain the configuration as provenance without applying
+receive mode; the timing-only diagnostic uses its fixed 450 ms horizon.
+
+## Closed loop (default fixed-hit diagnostic)
 
 1. Two same-side cameras produce asynchronous RGB captures of the actual incoming
    launch, through 300 ms. Calibration/clock offsets are supplied.

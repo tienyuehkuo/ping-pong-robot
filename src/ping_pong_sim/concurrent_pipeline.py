@@ -108,6 +108,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         busy[stage] = True
         # Private ownership: callbacks may mutate their copy, never published history.
         value = deepcopy(value)
+        if stage == 'solver' and config.receive_after_bounce and isinstance(value, dict):
+            value['_planning_dispatch_s'] = time.perf_counter()-epoch if realtime else now
         job[stage+'_dispatch_s'] = time.perf_counter()-epoch if realtime else now
         if realtime:
             future = pool.submit(stage, value, epoch) if isolated else pool.submit(invoke, fn, value, stage, job)

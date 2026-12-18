@@ -21,6 +21,30 @@ def test_shared_configuration_and_validation():
     with pytest.raises(ValueError): configuration(dict(delivery_ms=['nan']))
 
 
+def test_receive_configuration_retained_but_not_applied_to_timing(monkeypatch):
+    from ping_pong_sim.demos import timing_demo
+    calls=[]
+    def batch(seed,case,mode,config,**kwargs):
+        calls.append((config,kwargs))
+        return {},{}
+    monkeypatch.setattr(timing_demo,'make_batch',batch)
+    cfg=configuration(dict(receive_after_bounce=['true']))
+    result=Lab().generate('timing',cfg)
+    used,options=calls[0]
+    assert not used.receive_after_bounce and used.hit_time_s==.45
+    assert not options['physical']
+    assert result['provenance']['config']['timing']['receive_after_bounce']
+    assert any('Receive-after-bounce' in d for d in result['provenance']['deviations'])
+
+
+def test_receive_ui_is_opt_in_and_shared_navigation_preserves_horizon():
+    html=page('return').decode()
+    assert 'id="receive_after_bounce"' in html and 'id="receiving_side"' in html
+    assert 'window.receiveControls?.()' in html
+    assert "Number(shared.hit_ms||1200)/1000" in html
+    assert 'batch.executions.aware.hit_time_s' in html
+
+
 def test_run_recording_isolated_assets_and_provenance():
     lab=Lab(dict(camera=fake, timing=fake))
     c=configuration({}); a=lab.generate('camera',c); b=lab.generate('timing',c)

@@ -26,6 +26,8 @@ class TimingConfig:
     estimator_refresh: bool = False
     anytime: bool = False
     rail_loops: bool = False
+    receive_after_bounce: bool = False
+    receiving_side: int = 1
 
     def __post_init__(self):
         if self.queue_policy == "latest":
@@ -40,16 +42,24 @@ def timing_query_values(query):
         if key not in query:
             continue
         value = query[key][0]
-        if key in ("estimator_refresh", "anytime", "rail_loops"):
+        if key in ("estimator_refresh", "anytime", "rail_loops", "receive_after_bounce"):
             if value not in ("true", "false", "1", "0"):
                 raise ValueError(f"{key} must be true or false")
             values[key] = value in ("true", "1")
         else:
             values[key] = value if key in ("queue_policy", "scheduler") else float(value)
+    if values.get('receive_after_bounce') and 'hit_time_s' not in values:
+        values['hit_time_s'] = 1.2
     return values
 
 
 def _validate(config: TimingConfig) -> None:
+    if type(config.receive_after_bounce) is not bool:
+        raise ValueError('receive_after_bounce must be boolean')
+    if isinstance(config.receiving_side, bool) or config.receiving_side not in (-1,1):
+        raise ValueError('receiving_side must be -1 or +1')
+    if config.receive_after_bounce and (config.anytime or config.rail_loops or config.estimator_refresh):
+        raise ValueError('receive mode uses the established finish-then-latest solver policy')
     if type(config.rail_loops) is not bool:
         raise ValueError("rail_loops must be boolean")
     if config.rail_loops and (config.anytime or config.estimator_refresh or config.scheduler != "concurrent"):
@@ -65,8 +75,9 @@ def _validate(config: TimingConfig) -> None:
         value = getattr(config, name)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0 or value > 1000:
             raise ValueError(f"{name} must be finite and in [0, 1000]")
-    if not math.isfinite(config.hit_time_s) or not .32 <= config.hit_time_s <= .45:
-        raise ValueError("hit_time_s must be finite and in [.32, .45]")
+    lower,upper = (.85,1.4) if config.receive_after_bounce else (.32,.45)
+    if not math.isfinite(config.hit_time_s) or not lower <= config.hit_time_s <= upper:
+        raise ValueError(f'hit_time_s must be finite and in [{lower}, {upper}]')
     if config.scheduler not in ("concurrent", "serial"):
         raise ValueError("scheduler must be concurrent or serial")
     if config.queue_policy != "fifo":

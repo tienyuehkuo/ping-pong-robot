@@ -162,7 +162,7 @@ def eligible_return_updates(updates, cutoff, policy='aware'):
             u['result'].get('return_plan') is not None and u.get(policy+'_point') is not None]
 
 
-def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, contact_dt=TIMESTEP):
+def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, contact_dt=TIMESTEP, estimates=None):
     """Latest effective plan until fixed 40 ms pre-hit commit, then one stroke.
 
     Unconstrained prescribed racket positioning at activation is explicit; after
@@ -178,10 +178,20 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
     p,v,w=launch(seed,case)
     data.qpos[bq:bq+3]=p; data.qvel[bv:bv+3]=v; data.qvel[bv+3:bv+6]=w
     data.qpos[rq:rq+3]=[0,0,-10]
-    cutoff=max(.31,config.hit_time_s-.04)
-    candidates=eligible_return_updates(updates,cutoff,policy)
-    candidates.sort(key=lambda u:u['effective_s'])
-    chosen=candidates[-1] if candidates else None
+    hit_time = config.hit_time_s
+    receive_reason = None
+    if config.receive_after_bounce:
+        from .bounce_receive import select_receive_commit
+        chosen,cutoff,receive_reason = select_receive_commit(updates,estimates or [],config,policy)
+        if chosen is not None:
+            hit_time = chosen['result']['return_plan']['deadline_s']
+        else:
+            cutoff = config.hit_time_s-.04
+    else:
+        cutoff=max(.31,config.hit_time_s-.04)
+        candidates=eligible_return_updates(updates,cutoff,policy)
+        candidates.sort(key=lambda u:u['effective_s'])
+        chosen=candidates[-1] if candidates else None
     active=None; outgoing=None; onset=None; count=0; was=False; env=[]; prev=set()
     names=('times','positions','velocities','spins','quaternions','racket_positions','racket_quaternions','contact')
     samples={k:[] for k in names}
@@ -195,7 +205,7 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
         if active is not None:
             plan=active['result']['return_plan']; n=np.asarray(plan['normal']); u=np.asarray(plan['surface_velocity'])
             anchor=np.asarray(active[policy+'_point'])-(RADIUS+.008)*n
-            data.qpos[rq:rq+3]=anchor+u*(t-config.hit_time_s)
+            data.qpos[rq:rq+3]=anchor+u*(t-hit_time)
             data.qpos[rq+3:rq+7]=_quat_from_z(n)
             data.qvel[rv:rv+3]=u; data.qvel[rv+3:rv+6]=0
         else:
@@ -224,7 +234,14 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
                                cutoff-t if t<cutoff-1e-12 else float("inf"))
         force,torque=aero.wrench(vel[3:],vel[:3]); data.xfrc_applied[ball,:3]=force; data.xfrc_applied[ball,3:]=torque
         m.mj_step(model,data); was=touching; prev=others
+    table_hits = [event for event in env if event['object']=='table' and
+                  (onset is None or event['time_s']<onset)]
+    own_hits = [event for event in table_hits if config.receiving_side*event['position'][0]>RADIUS]
+    legal_receive = bool(onset is not None and len(table_hits)==1 and len(own_hits)==1)
     return dict(xml=xml,incoming_timestep_s=contact_dt,contact_timestep_s=contact_dt,**samples,contact_count=count,contact_time=onset,outgoing=outgoing,environment_contacts=env,
+                hit_time_s=hit_time, receive_after_bounce=config.receive_after_bounce,
+                receive_commit_reason=receive_reason,legal_receive=legal_receive if config.receive_after_bounce else None,
+                incoming_table_contacts=table_hits,
                 committed_update=None if chosen is None else chosen['id'],commit_cutoff_s=cutoff,
                 activation_s=None if chosen is None else cutoff,
                 note='Independent native contact; only launch initializes ball. Latest effective plan before deadline-40ms frozen; unconstrained placement at fixed commit time then continuous translation. Shared contact-resolution step throughout incoming and outgoing execution. No world feedback.')
