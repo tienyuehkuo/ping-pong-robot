@@ -1,0 +1,120 @@
+{
+  "revision": "6a541ea0c95e4553bde41e4149f5fcc1",
+  "description": "Curated three committed controller requests from one seed20261207 case0 autonomous recording; not independent cases or arm feasible motions",
+  "legs": [
+    {
+      "side": 1,
+      "origin_s": 0.007305078341487243,
+      "incoming_detection": {
+        "available_s": 0.1278149990751891
+      },
+      "commitment": {
+        "update_id": "plan:18",
+        "cutoff_s": 0.8077462886708073,
+        "source": "own_completed_camera_history"
+      },
+      "updates": [
+        {
+          "id": "plan:18",
+          "effective_s": 0.7805618936094672,
+          "aware_point": [
+            1.4061751674556449,
+            -0.05267931040943079,
+            0.27692408332251023
+          ],
+          "result": {
+            "return_plan": {
+              "normal": [
+                -0.9452855475152699,
+                0.1254424200117281,
+                0.3011634654475166
+              ],
+              "surface_velocity": [
+                -2.247052505908833,
+                -0.8479617242081032,
+                0.3670078397052815
+              ],
+              "deadline_s": 0.8477462886708074
+            }
+          }
+        }
+      ]
+    },
+    {
+      "side": -1,
+      "origin_s": 0.8998880204957438,
+      "incoming_detection": {
+        "available_s": 0.9624483950622399
+      },
+      "commitment": {
+        "update_id": "plan:19",
+        "cutoff_s": 0.7006943571926535,
+        "source": "own_completed_camera_history"
+      },
+      "updates": [
+        {
+          "id": "plan:19",
+          "effective_s": 0.6796863688235611,
+          "aware_point": [
+            -1.980058953295342,
+            0.5138261712992036,
+            0.13714991192354237
+          ],
+          "result": {
+            "return_plan": {
+              "normal": [
+                0.9338993610761642,
+                -0.23228400749699973,
+                0.27180162479769326
+              ],
+              "surface_velocity": [
+                2.3212557096085895,
+                -1.824786951795435,
+                0.6987728069044875
+              ],
+              "deadline_s": 0.7406943571926535
+            }
+          }
+        }
+      ]
+    },
+    {
+      "side": 1,
+      "origin_s": 1.6667749430628818,
+      "incoming_detection": {
+        "available_s": 1.7212212267972749
+      },
+      "commitment": {
+        "update_id": "plan:11",
+        "cutoff_s": 0.5316781199608395,
+        "source": "own_completed_camera_history"
+      },
+      "updates": [
+        {
+          "id": "plan:11",
+          "effective_s": 0.4798274998554425,
+          "aware_point": [
+            1.366942860863222,
+            -0.4597461566254248,
+            0.18590600298774393
+          ],
+          "result": {
+            "return_plan": {
+              "normal": [
+                -0.9822250676522836,
+                0.16413723371105163,
+                0.09106527870242744
+              ],
+              "surface_velocity": [
+                -1.1574436691813217,
+                3.9291513367142814,
+                0.582046096253086
+              ],
+              "deadline_s": 0.5716781199608395
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

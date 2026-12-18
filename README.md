@@ -45,6 +45,10 @@ Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also nee
 - `tests/` and `tools/validation/`: numerical, native-render and optional browser checks.
 - `reports/`, `results/`: ignored generated artifacts; no historical results were deleted by this cleanup.
 
+## Robot arm design
+
+[Initial arm-design exploration](docs/arm-design-exploration.md) compares a five-axis Cartesian baseline with serial and parallel alternatives, using reproducible saved-plan demand measurements. These are candidate designs, not validated hardware.
+
 ## Research and older demos
 
 Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for the recommended pipeline. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/project-overview.md).

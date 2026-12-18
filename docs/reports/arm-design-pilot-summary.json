@@ -1,0 +1,220 @@
+{
+  "schema": "arm-demand-audit-v1",
+  "scope": "Saved committed controller requests only; not arm feasibility or representative population coverage",
+  "source_revision": "6a541ea0c95e4553bde41e4149f5fcc1",
+  "number_of_committed_plans": 3,
+  "assumptions": {
+    "illustrative_acceleration_m_s2": 50.0,
+    "braking": "constant Cartesian deceleration from contact speed; no latency, jerk, gravity, joint coupling or tracking error",
+    "frame": "SI; table surface Z=0; negative peer rotated 180deg around Z",
+    "racket_radius_m": 0.12,
+    "racket_half_thickness_m": 0.008,
+    "ball_radius_m": 0.02,
+    "stroke": "existing 80mm cubic retraction; activation placement/velocity and retirement are unconstrained"
+  },
+  "envelope": {
+    "ball_contact_local_m": {
+      "min": [
+        1.366942860863222,
+        -0.5138261712992036,
+        0.13714991192354237
+      ],
+      "max": [
+        1.980058953295342,
+        -0.05267931040943079,
+        0.27692408332251023
+      ]
+    },
+    "racket_centre_local_m": {
+      "min": [
+        1.3944451627574859,
+        -0.5203301235091196,
+        0.12953946642920697
+      ],
+      "max": [
+        2.006208135405475,
+        -0.05619169816975918,
+        0.26849150628997975
+      ]
+    },
+    "face_normal_local": {
+      "min": [
+        -0.9822250676522836,
+        0.1254424200117281,
+        0.09106527870242744
+      ],
+      "max": [
+        -0.9338993610761642,
+        0.23228400749699973,
+        0.3011634654475166
+      ]
+    },
+    "contact_velocity_local_m_s": {
+      "min": [
+        -2.3212557096085895,
+        -0.8479617242081032,
+        0.3670078397052815
+      ],
+      "max": [
+        -1.1574436691813217,
+        3.9291513367142814,
+        0.6987728069044875
+      ]
+    },
+    "contact_speed_m_s": {
+      "min": 2.4296046601120693,
+      "max": 4.1372314090820455
+    },
+    "final_effective_plan_lead_s": {
+      "min": 0.06100798836909238,
+      "max": 0.09185062010539702
+    },
+    "prescribed_activation_speed_m_s": {
+      "min": 8.212317680755055,
+      "max": 8.864860209667444
+    },
+    "prescribed_peak_acceleration_m_s2": {
+      "min": 299.99999999999943,
+      "max": 299.99999999999943
+    },
+    "beyond_table_end_m": {
+      "min": 0.02444516275748576,
+      "max": 0.6362081354054747
+    }
+  },
+  "records": [
+    {
+      "side": 1,
+      "origin_s": 0.007305078341487243,
+      "update_id": "plan:18",
+      "hit_time_s": 0.8550513670122946,
+      "ball_contact_local_m": [
+        1.4061751674556449,
+        -0.05267931040943079,
+        0.27692408332251023
+      ],
+      "racket_centre_local_m": [
+        1.4326431627860725,
+        -0.05619169816975918,
+        0.26849150628997975
+      ],
+      "face_normal_local": [
+        -0.9452855475152699,
+        0.1254424200117281,
+        0.3011634654475166
+      ],
+      "contact_velocity_local_m_s": [
+        -2.247052505908833,
+        -0.8479617242081032,
+        0.3670078397052815
+      ],
+      "contact_speed_m_s": 2.4296046601120693,
+      "final_effective_plan_lead_s": 0.06718439506134022,
+      "recognition_to_hit_s": 0.7272363679371054,
+      "prescribed_stroke_s": 0.040000000000000036,
+      "prescribed_activation_centre_local_m": [
+        1.5981481068236476,
+        -0.03230862280237327,
+        0.22971811546596715
+      ],
+      "prescribed_activation_speed_m_s": 8.212317680755055,
+      "prescribed_peak_speed_m_s": 8.212317680755055,
+      "prescribed_peak_acceleration_m_s2": 299.99999999999943,
+      "prescribed_jerk_m_s3": 7499.999999999979,
+      "beyond_table_end_m": 0.0626431627860724,
+      "stop_time_from_contact_s": 0.048592093202241386,
+      "stop_distance_from_contact_m": 0.05902978804438284,
+      "same_side_previous_hit_interval_s": null
+    },
+    {
+      "side": -1,
+      "origin_s": 0.8998880204957438,
+      "update_id": "plan:19",
+      "hit_time_s": 1.6405823776883972,
+      "ball_contact_local_m": [
+        1.980058953295342,
+        -0.5138261712992036,
+        0.13714991192354237
+      ],
+      "racket_centre_local_m": [
+        2.006208135405475,
+        -0.5203301235091196,
+        0.12953946642920697
+      ],
+      "face_normal_local": [
+        -0.9338993610761642,
+        0.23228400749699973,
+        0.27180162479769326
+      ],
+      "contact_velocity_local_m_s": [
+        -2.3212557096085895,
+        1.824786951795435,
+        0.6987728069044875
+      ],
+      "contact_speed_m_s": 3.0341982342132043,
+      "final_effective_plan_lead_s": 0.06100798836909238,
+      "recognition_to_hit_s": 0.6781339826261573,
+      "prescribed_stroke_s": 0.040000000000000036,
+      "prescribed_activation_centre_local_m": [
+        2.1737703126759116,
+        -0.611904322180697,
+        0.07984442416921199
+      ],
+      "prescribed_activation_speed_m_s": 8.864860209667444,
+      "prescribed_peak_speed_m_s": 8.864860209667444,
+      "prescribed_peak_acceleration_m_s2": 299.99999999999943,
+      "prescribed_jerk_m_s3": 7499.999999999979,
+      "beyond_table_end_m": 0.6362081354054747,
+      "stop_time_from_contact_s": 0.06068396468426409,
+      "stop_distance_from_contact_m": 0.09206358924502528,
+      "same_side_previous_hit_interval_s": null
+    },
+    {
+      "side": 1,
+      "origin_s": 1.6667749430628818,
+      "update_id": "plan:11",
+      "hit_time_s": 2.238453063023721,
+      "ball_contact_local_m": [
+        1.366942860863222,
+        -0.4597461566254248,
+        0.18590600298774393
+      ],
+      "racket_centre_local_m": [
+        1.3944451627574859,
+        -0.4643419991693342,
+        0.18335617518407596
+      ],
+      "face_normal_local": [
+        -0.9822250676522836,
+        0.16413723371105163,
+        0.09106527870242744
+      ],
+      "contact_velocity_local_m_s": [
+        -1.1574436691813217,
+        3.9291513367142814,
+        0.582046096253086
+      ],
+      "contact_speed_m_s": 4.1372314090820455,
+      "final_effective_plan_lead_s": 0.09185062010539702,
+      "recognition_to_hit_s": 0.5172318362264463,
+      "prescribed_stroke_s": 0.040000000000000036,
+      "prescribed_activation_centre_local_m": [
+        1.5193209149369216,
+        -0.6346390313347898,
+        0.1527891090377583
+      ],
+      "prescribed_activation_speed_m_s": 8.667999574413846,
+      "prescribed_peak_speed_m_s": 8.667999574413846,
+      "prescribed_peak_acceleration_m_s2": 299.99999999999943,
+      "prescribed_jerk_m_s3": 7499.999999999979,
+      "beyond_table_end_m": 0.02444516275748576,
+      "stop_time_from_contact_s": 0.08274462818164091,
+      "stop_distance_from_contact_m": 0.1711668373229501,
+      "same_side_previous_hit_interval_s": 1.3834016960114266
+    }
+  ],
+  "source": {
+    "path": "docs/reports/arm-design-pilot-input.json",
+    "sha256": "fa576e415542857c0621988397afb0d560f55638b7326f63f30a9682df62b698"
+  }
+}
