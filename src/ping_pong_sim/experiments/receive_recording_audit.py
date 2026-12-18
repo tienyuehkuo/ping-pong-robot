@@ -27,14 +27,13 @@ def cameras():
     return result
 
 
-def replay(recording, *, modeled_costs=False):
+def recording_callbacks(recording, modeled_costs=False):
     cfg=TimingConfig(**recording["timing"])
     callbacks=controller_callbacks(cameras(),cfg,True,ReturnTarget(**recording["target"]))
     detections={d["id"]:d for d in recording["detections"]}
     def detect(capture):
         value=detections[capture["id"]]
         return value,value["measured_wall_s"]
-    captures=[dict(c,payload=None) for c in recording["captures"]]
     def timed(name,cost):
         def callback(value):
             completed=callbacks[name](value)
@@ -43,7 +42,24 @@ def replay(recording, *, modeled_costs=False):
             result,measured=completed
             return result,cost if modeled_costs else measured
         return callback
-    pipeline=run_pipeline(captures,cfg,detect,timed("solve",.01),recording["settings"]["seed"],plan=timed("plan",.04))
+    return dict(detect=detect,solve=timed('solve',.01),plan=timed('plan',.04))
+
+
+def replay(recording, *, modeled_costs=False, process_lanes=False):
+    if modeled_costs and process_lanes:
+        raise ValueError('modeled costs and measured process lanes are separate audits')
+    cfg=TimingConfig(**recording['timing'])
+    callbacks=recording_callbacks(recording,modeled_costs)
+    captures=[dict(c,payload=None) for c in recording['captures']]
+    factories=None
+    if process_lanes:
+        from ..process_lanes import ProcessCallback
+        payload={k:recording[k] for k in ('timing','target','detections')}
+        factories={stage:ProcessCallback(recording_callbacks,(payload,),name)
+            for stage,name in (('detection','detect'),('estimation','solve'),('solver','plan'))}
+    pipeline=run_pipeline(captures,cfg,callbacks['detect'],callbacks['solve'],
+        recording['settings']['seed']+recording['settings']['case'],
+        plan=callbacks['plan'],realtime=process_lanes,process_callbacks=factories)
     for u in pipeline["updates"]:
         p=u["result"].get("return_plan")
         u["aware_point"],u["ignored_point"]=plan_points(u,p["deadline_s"]) if p else (None,None)
@@ -54,6 +70,8 @@ def replay(recording, *, modeled_costs=False):
 def summary(pipeline,r):
     chosen=next((u for u in pipeline["updates"] if u["id"]==r["committed_update"]),None)
     outcome={k:r[k] for k in ("committed_update","commit_cutoff_s","hit_time_s","contact_count","contact_time","legal_receive","outgoing","activation_overlap_m","max_racket_penetration_m")}
+    outcome['acquisition']=pipeline.get('execution',{}).get('receive_acquisition')
+    outcome['scheduler_backend']=pipeline.get('execution',{}).get('backend')
     if chosen is not None:
         p=chosen["result"]["return_plan"];t=p["target_time_s"]
         actual=np.array([np.interp(t,r["times"],np.array(r["positions"])[:,i]) for i in range(3)])
@@ -65,8 +83,18 @@ def summary(pipeline,r):
 
 def main():
     parser=argparse.ArgumentParser(__doc__);parser.add_argument("recording");parser.add_argument("--output")
+    parser.add_argument('--process-lanes',action='store_true',help='Measure production process lanes with recorded bearings')
+    parser.add_argument('--trace-output',help='Write compact controller completion and acquisition diagnostics')
     args=parser.parse_args();recording=json.loads(Path(args.recording).read_text())
-    pipeline,r=replay(recording);out=summary(pipeline,r)
+    pipeline,r=replay(recording,process_lanes=args.process_lanes);out=summary(pipeline,r)
+    if args.trace_output:
+        trace=dict(outcome=out,estimates=[dict(id=e['id'],available_s=e['available_s'],
+            retained=e['result'].get('retained'),receive=e['result'].get('receive'),
+            error=e['result'].get('error')) for e in pipeline['estimates']],
+            plans=[dict(id=u['id'],available_s=u['available_s'],error=u['result'].get('error'),
+                receive=u['result'].get('receive'),plan=u['result'].get('return_plan') is not None)
+                for u in pipeline['updates']])
+        Path(args.trace_output).write_text(json.dumps(trace,indent=2)+'\n')
     print(json.dumps(out,indent=2))
     if args.output:Path(args.output).write_text(json.dumps(out,indent=2)+"\n")
 

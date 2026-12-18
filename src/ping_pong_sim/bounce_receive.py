@@ -11,9 +11,11 @@ from .world_profile import WORLD_PROFILE
 
 CAPTURE_END_S = .75
 STROKE_BUFFER_S = .04
-PLANNING_ALLOWANCE_S = .16
+PLANNING_ALLOWANCE_S = .04
 POSITION_GATE_M = .05
 VELOCITY_GATE_M_S = .5
+EDGE_INSIDE_M = .25
+EDGE_OUTSIDE_M = .35
 
 
 def table_geometry():
@@ -142,26 +144,36 @@ def rebound_prediction(fit, audit, side, horizon_s):
     return rebound,metadata
 
 
-def choose_interception(fit, receive, config, dispatch_s):
-    """Earliest sampled safe-height intercept with an explicit planning margin.
+def choose_interception(fit, receive, config, dispatch_s, planning_s=PLANNING_ALLOWANCE_S):
+    """Prefer the receiving end-edge region; derive time from arrival there.
 
-    No trial racket/world rollouts. Capture ends before stroke commitment so
-    prerecorded incoming frames can never depict a counterfactual post-hit world.
+    Acquisition closes causally at commitment, independently of its maximum
+    recording horizon. Static planning allowance is a reserve, not a latency bound.
     """
-    lower = max(CAPTURE_END_S+STROKE_BUFFER_S+.01,receive['bounce_time_s']+.08,
-        dispatch_s+PLANNING_ALLOWANCE_S+(config.command_ms+config.reaction_ms+config.solver_extra_ms)/1000)
+    lower = max(receive['bounce_time_s']+.08,fit.epoch-1,
+        dispatch_s+planning_s+STROKE_BUFFER_S+
+        (config.command_ms+config.reaction_ms+config.solver_extra_ms)/1000)
     if lower > config.hit_time_s:
         raise ValueError('no receive time remains within planning horizon')
-    times = np.arange(lower,config.hit_time_s+1e-10,.02)
+    times = np.arange(lower,config.hit_time_s+1e-10,.005)
     # Stop eligibility at a second table bounce or floor contact; never extend
     # collision-free extrapolation through another physical event.
     stop = receive.get('valid_until_s')
     if stop is None:
         stop = _next_surface_time(fit,config.hit_time_s)
     positions = fit.predict(1+times)
-    for t,p in zip(times,positions):
-        if t < stop-.02 and .08 <= p[2] <= .75 and receive['receiving_side']*p[0] > RADIUS:
-            return float(t)
+    eligible = [(float(t),p) for t,p in zip(times,positions)
+        if t < stop-.02 and .08 <= p[2] <= .75 and receive['receiving_side']*p[0] > RADIUS]
+    edge = table_geometry().half_length
+    preferred = [(t,p) for t,p in eligible
+        if edge-EDGE_INSIDE_M <= receive['receiving_side']*p[0] <= edge+EDGE_OUTSIDE_M]
+    candidates = preferred or eligible
+    if candidates:
+        t,p = min(candidates,key=lambda item:abs(receive['receiving_side']*item[1][0]-edge))
+        receive['interception'] = dict(policy='receiving_end_edge_region',
+            edge_x_m=receive['receiving_side']*edge,inside_m=EDGE_INSIDE_M,outside_m=EDGE_OUTSIDE_M,
+            preferred_region=bool(preferred),position_m=p.tolist(),arrival_s=t)
+        return t
     raise ValueError('no post-bounce interception before next surface event')
 
 
@@ -240,7 +252,7 @@ def select_receive_commit(updates, estimates, config, policy='aware', *, until_s
                     and plan['deadline_s']>receive.get('bounce_time_s',float('inf'))+.04
                     and plan['deadline_s'] < receive.get('valid_until_s',float('inf'))-.02
                     and plan['deadline_s'] <= config.hit_time_s
-                    and CAPTURE_END_S <= cutoff <= config.hit_time_s
+                    and 0 <= cutoff <= config.hit_time_s
                     and at <= cutoff):
                 if (pending is None or evidence is None or
                         not estimate_match(pending,evidence) or estimate_match(value,evidence)):
@@ -252,3 +264,33 @@ def select_receive_commit(updates, estimates, config, policy='aware', *, until_s
                       confirmed_match(pending,evidence) else 'prediction_based_plan')
             return pending,cutoff,reason
     return None,None,'no_valid_plan_before_commit'
+
+
+class ReceiveAcquisition:
+    """Causal acquisition boundary from completed controller work only.
+
+    Future no-racket captures are never acquired after commitment. Frames
+    captured earlier still deliver/process, even if their delivery is delayed.
+    """
+    def __init__(self,config,updates,estimates):
+        self.config,self.updates,self.estimates = config,updates,estimates
+        self.commitment = None
+
+    def prepare(self,update):
+        plan = update['result'].get('return_plan')
+        if plan is None:
+            return []
+        state = _state_at(update['result'],plan['deadline_s'])
+        update['aware_point'] = None if state is None else state[0].tolist()
+        update['ignored_point'] = update['aware_point']
+        return [update['effective_s'],plan['deadline_s']-STROKE_BUFFER_S]
+
+    def check(self,when):
+        if self.commitment is None:
+            chosen,cutoff,reason = select_receive_commit(self.updates,self.estimates,self.config,until_s=when)
+            if chosen is not None:
+                self.commitment = dict(update_id=chosen['id'],capture_end_s=cutoff,reason=reason)
+        return self.commitment
+
+    def accepts(self,capture_s):
+        return self.commitment is None or capture_s < self.commitment['capture_end_s']

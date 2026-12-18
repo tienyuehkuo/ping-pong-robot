@@ -118,6 +118,9 @@ def _run_serial_pipeline(
     trace: list[dict[str, Any]] = []
     jobs: list[dict[str, Any]] = []
     updates: list[dict[str, Any]] = []
+    from .bounce_receive import ReceiveAcquisition
+    estimates = []
+    acquisition = ReceiveAcquisition(config,updates,estimates) if config.receive_after_bounce else None
     metrics: dict[str, Any] = {
         "captures": len(ordered), "delivered": 0, "stale_dropped": 0,
         "queue_dropped": 0, "detections_completed": 0, "solves_completed": 0,
@@ -178,6 +181,8 @@ def _run_serial_pipeline(
         now, _, _, kind, data = heapq.heappop(events)
         if kind == "delivery":
             c = data
+            if acquisition is not None and not acquisition.accepts(c['capture_s']):
+                continue
             metrics["delivered"] += 1
             item = {"capture": c, "arrival": now}
             cam = str(c.get("camera", ""))
@@ -186,6 +191,8 @@ def _run_serial_pipeline(
                 jobs.append({"id": c["id"], "status": "queued"})
             else:
                 launch(item, now)
+        elif kind == 'receive_check':
+            acquisition.check(now)
         elif kind == "detected":
             job, output = data
             worker = False
@@ -234,6 +241,12 @@ def _run_serial_pipeline(
                       "consumed_capture_ids": snapshot_ids, "result": result,
                       "expired": effective > config.hit_time_s, "activated": effective <= config.hit_time_s}
             updates.append(update)
+            if acquisition is not None:
+                estimates.append(dict(id=update['id'],available_s=available,result=result))
+                for when in acquisition.prepare(update):
+                    if when >= now:
+                        serial += 1
+                        heapq.heappush(events,(when,.5,serial,'receive_check',None))
             record("command", available, effective, {"id": job["id"], "camera": job["camera"],
                    "capture_s": job["capture_s"]}, activated=update["activated"], expired=update["expired"])
             if update["activated"]:
@@ -244,7 +257,16 @@ def _run_serial_pipeline(
             dispatch(now)
     trace.sort(key=lambda x: (x["start_s"], x["end_s"], x["stage"]))
     observations.sort(key=lambda o: (o["capture_s"], str(o["camera"]), str(o["id"])))
+    execution = {}
+    if acquisition is not None:
+        not_acquired = [d for d in deliveries if not acquisition.accepts(d['capture_s'])]
+        deliveries = [d for d in deliveries if acquisition.accepts(d['capture_s'])]
+        metrics.update(captures=len(deliveries),captures_not_acquired=len(not_acquired))
+        execution['receive_acquisition'] = dict(commitment=acquisition.commitment,
+            not_acquired_ids=[d['id'] for d in not_acquired])
     return {"trace": trace, "jobs": jobs, "updates": updates, "metrics": metrics,
+            "execution": execution,
+            "estimates": estimates,
             "observations": observations,
             "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"]))) }
 
@@ -267,7 +289,9 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
             raise ValueError("cooperative refresh requires the concurrent scheduler")
         if plan is not None:
             estimate = solve or (lambda obs: (list(obs), 0.))
+            planning_cost_s = .04
             def combined(observations):
+                nonlocal planning_cost_s
                 estimated = estimate(observations)
                 if estimated is None:
                     return None
@@ -276,7 +300,11 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
                     return None, cost
                 from copy import deepcopy
                 estimate_stages = deepcopy(value.get('processing_stages', [])) if isinstance(value, dict) else []
+                if config.receive_after_bounce and isinstance(value, dict):
+                    value['_planning_dispatch_s'] = max(o['available_s'] for o in observations)+cost
+                    value['_planning_allowance_s'] = max(.01,1.25*planning_cost_s)
                 planned, plan_cost = plan(deepcopy(value))
+                planning_cost_s = plan_cost
                 if any(not math.isfinite(float(t)) or float(t)<0 for t in (cost, plan_cost)):
                     raise ValueError('callback duration must be finite and nonnegative')
                 if isinstance(planned, dict) and estimate_stages:

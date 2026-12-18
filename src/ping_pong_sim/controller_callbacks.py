@@ -167,7 +167,8 @@ def controller_callbacks(cameras, config, physical, target):
                 deadline = config.hit_time_s
                 if config.receive_after_bounce and fit is not None and not result.get('blocks_previous_plan'):
                     from .bounce_receive import choose_interception
-                    deadline = choose_interception(fit,result['receive'],config,result.pop('_planning_dispatch_s',0.))
+                    deadline = choose_interception(fit,result['receive'],config,
+                        result.pop('_planning_dispatch_s',0.),result.pop('_planning_allowance_s',.04))
                     result['receive']['hit_time_s'] = deadline
                 result['return_plan'] = (plan_return(fit, deadline, target, **options)
                     if fit is not None and not result.get('blocks_previous_plan') else None)

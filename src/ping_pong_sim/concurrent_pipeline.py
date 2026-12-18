@@ -58,6 +58,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
     estimate_stage = 'estimation' if plan is not None else 'solver'
     busy = {'detection':False, 'solver':False, 'estimation':False}
     estimates, pending_plan = [], None
+    from .bounce_receive import ReceiveAcquisition
+    acquisition = ReceiveAcquisition(config,updates,estimates) if config.receive_after_bounce else None
     blocked_version = -1
     estimate_revision = 0
     dirty = False
@@ -91,6 +93,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
     publications = SimpleQueue()
     wake = Event()
     publication_serial = 0
+    planning_cost_s = .04
 
     def invoke(fn, value, stage, job):
         start = time.perf_counter()-epoch
@@ -110,6 +113,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         value = deepcopy(value)
         if stage == 'solver' and config.receive_after_bounce and isinstance(value, dict):
             value['_planning_dispatch_s'] = time.perf_counter()-epoch if realtime else now
+            value['_planning_allowance_s'] = max(.01,1.25*planning_cost_s)
         job[stage+'_dispatch_s'] = time.perf_counter()-epoch if realtime else now
         if realtime:
             future = pool.submit(stage, value, epoch) if isolated else pool.submit(invoke, fn, value, stage, job)
@@ -119,6 +123,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             complete(stage, job, fn(value), now, now)
 
     def complete(stage, job, result, start, actual_end):
+        nonlocal planning_cost_s
         if stage != 'detection' and result is None:
             value, duration = None, 0.
         else:
@@ -129,6 +134,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         extra = (config.detection_extra_ms if stage == 'detection' else
                  config.solver_extra_ms if stage == 'solver' else 0.)/1000
         end = max(actual_end, start+duration)+extra
+        if stage == 'solver' and config.receive_after_bounce:
+            planning_cost_s = max(actual_end-start,duration)
         job[stage+'_start_s'] = start
         job[stage+'_end_s'] = end
         job[stage if stage=='detection' else stage+'_result'] = value
@@ -184,6 +191,9 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
 
     def dispatch_plan(now):
         nonlocal pending_plan, publication_serial
+        if acquisition is not None and acquisition.commitment is not None:
+            pending_plan = None
+            return
         if busy['solver'] or pending_plan is None:
             return
         source, value = pending_plan
@@ -230,6 +240,10 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         update['estimate_revision'] = job.get('estimate_revision')
         update['provisional'] = job.get('provisional', False)
         updates.append(update)
+        if acquisition is not None:
+            for when in acquisition.prepare(update):
+                if when >= now:
+                    push(when,.5,'receive_check',None)
         metrics['updates_expired' if expired else 'updates_activated'] += 1
         metrics['updates_eligible'] += int(not expired)
         trace.append(dict(stage='command',lane='command',start_s=now,end_s=effective,
@@ -242,6 +256,8 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         estimates.append(dict(id=job['id'], available_s=now,
             provisional=job.get('provisional', False),
             observation_version=job['observation_version'], result=deepcopy(result)))
+        if acquisition is not None:
+            push(now+(config.command_ms+config.reaction_ms)/1000,.5,'receive_check',None)
         if isinstance(result, dict) and result.get('blocks_previous_plan'):
             blocked_version = job['observation_version']
             publish(job, result, now)
@@ -296,9 +312,13 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             now = max(at,time.perf_counter()-epoch) if realtime else at
             if kind == 'delivery':
                 c,d = data
+                if acquisition is not None and not acquisition.accepts(c['capture_s']):
+                    continue
                 metrics['delivered'] += 1
                 fifo.append((c,d))
                 dispatch_detection(now)
+            elif kind == 'receive_check':
+                acquisition.check(now)
             elif kind == 'detection':
                 job,value = data
                 busy['detection'] = False
@@ -378,6 +398,13 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             queued_items = list(fifo)
             queue_history.append(dict(time_s=now,pending_ids=[c['id'] for c,_ in queued_items],
                                       depth=len(queued_items),solver_pending=dirty,planner_pending=pending_plan is not None))
+        if acquisition is not None:
+            not_acquired = [d for d in deliveries if not acquisition.accepts(d['capture_s'])]
+            deliveries = [d for d in deliveries if acquisition.accepts(d['capture_s'])]
+            metrics.update(captures=len(deliveries),captures_not_acquired=len(not_acquired))
+            execution['receive_acquisition'] = dict(commitment=acquisition.commitment,
+                not_acquired_ids=[d['id'] for d in not_acquired],
+                scope='Acquisition stops at commitment; all earlier captured frames retain delivery/history.')
         return dict(jobs=jobs,updates=updates,trace=sorted(trace,key=lambda t:(t['start_s'],t['end_s'])),
             deliveries=sorted(deliveries,key=lambda d:(d['arrival_s'],str(d['id']))),metrics=metrics,execution=execution,
             observations=observations,estimates=estimates,queue_history=queue_history)

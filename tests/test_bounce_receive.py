@@ -57,14 +57,14 @@ def test_adaptive_intercept_reserves_dispatch_and_stroke_margin():
     # Tall slow rebound provides an eligible post-bounce flight at 800+ ms.
     f=flight((.4,0,.02),(.2,0,3.5),1.5)
     a=dict(bounce_time_s=.5,receiving_side=1)
-    t=choose_interception(f,a,config(command_ms=20,reaction_ms=30),.63)
+    t=choose_interception(f,a,config(command_ms=20,reaction_ms=30),.63,planning_s=.16)
     assert t>=.63+.16+.05 and t-.04>=CAPTURE_END_S and t<=1.2
     with pytest.raises(ValueError):choose_interception(f,a,config(),1.2)
 
 
 def test_next_bounce_and_wrong_half_excluded():
     with pytest.raises(ValueError):
-        choose_interception(flight((.4,0,.02),(.2,0,1),1.5),dict(bounce_time_s=.5,receiving_side=1),config(),.2)
+        choose_interception(flight((.4,0,.02),(.2,0,1),1.5),dict(bounce_time_s=.5,receiving_side=1),config(),.7)
     with pytest.raises(ValueError):
         choose_interception(flight((-.8,0,.02),(.1,0,3.5),1.5),dict(bounce_time_s=.5,receiving_side=1),config(),.2)
 

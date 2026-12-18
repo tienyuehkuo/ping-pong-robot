@@ -70,10 +70,16 @@ The backend query is `receive_after_bounce=true&receiving_side=1`.
   weakly observed spin uncertainty are exported. The prior scales (15/15/5 mm
   position, 1 m/s velocity, 30 rad/s spin) and 1.5 mrad bearing noise are explicit
   engineering assumptions, not calibrated statistical guarantees.
-- Sample interception times every 20 ms, after bounce +80 ms, in the receiving
-  half at 80–750 mm height, before the next modeled table/net/floor event. Reserve
-  160 ms for planning plus configured command/reaction/extra-plan delays. This
-  margin is an engineering policy, not a compute-time or actuator guarantee.
+- Prefer an interception region 250 mm inside to 350 mm beyond the receiving
+  end edge, at 80–750 mm height and after bounce +80 ms. Sample the predicted
+  trajectory every 5 ms and choose the feasible point closest to the edge; its
+  arrival determines the contact time. If the region is no longer feasible, use
+  the closest feasible point on the remaining receiving-half trajectory before
+  the next modeled table/net/floor event. Reserve the observed last planning cost
+  ×1.25 (minimum 10 ms, initial estimate 40 ms ×1.25), command/reaction/extra-plan
+  delays, and the 40 ms stroke buffer. Actual completion/command availability
+  still gates execution. The reserve is an engineering estimate, not a latency
+  or actuator guarantee.
 - At its own hit time −40 ms, commit the latest valid completed plan, including
   a prediction-based plan with no camera-confirmed bounce. Newer available
   rebound estimates must agree within 50 mm contact position and 0.5 m/s incoming
@@ -82,12 +88,14 @@ The backend query is `receive_after_bounce=true&receiving_side=1`.
   missing confirmation alone does not. A coherent pending plan survives an
   incoherent replacement; later updates cannot rewrite an earlier committed hit.
   Exports distinguish `prediction_based_plan` from `camera_confirmed_matching_plan`.
-- Incoming RGB acquisition ends at 750 ms. Every stroke cutoff is later than
-  acquisition, so precomputed no-racket images cannot depict a counterfactual
-  post-hit world. This finite-batch prototype cannot confirm a bounce after that
-  capture window, but can attempt a prediction-based receive. Sparse post-bounce
-  samples do not need to produce a full new fit before commitment. Continuous
-  sensing and earlier hardware execution remain future work.
+- Incoming RGB acquisition has a maximum 750 ms horizon and closes earlier at
+  stroke commitment. The scheduler selects commitment from completed controller
+  work, never world contact truth. Prerecorded no-racket frames at/after that
+  boundary are not acquired, processed, or exported; earlier captured frames
+  retain their timestamps and drain even if delivery occurs after commitment.
+  The same boundary is enforced in virtual, process-isolated and serial lanes.
+  Exports identify not-acquired frame IDs separately from frame drops. Missing
+  camera confirmation still permits a prediction-based attempt.
 - Physical execution initializes the ball only at launch and independently steps
   table, net and moving-racket contacts. Exported `legal_receive` requires exactly
   one preceding table contact on the chosen half. Contact records score the
@@ -111,6 +119,8 @@ Recorded-bearing audit (no rendering or production-throughput claim):
 python -m ping_pong_sim.experiments.receive_recording_audit recording.json --output results/receive-audit.json
 ```
 
+Add `--process-lanes` to measure the production process-isolated scheduler;
+`--trace-output results/receive-trace.json` writes compact completion diagnostics.
 This reuses exported RGB detections and capture timestamps, measures new
 estimation/planning costs, then independently executes the selected racket.
 It reports actual target error separately from predictor error; a clean contact

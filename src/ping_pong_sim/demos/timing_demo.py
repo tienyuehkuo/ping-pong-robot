@@ -72,6 +72,12 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
 
     pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True,
                             plan=plan if physical else None, refresh=refresh, process_callbacks=process_callbacks)
+    if config.receive_after_bounce:
+        acquired = {d['id'] for d in pipeline['deliveries']}
+        omitted = [c for c in metadata if c['id'] not in acquired]
+        metadata = [c for c in metadata if c['id'] in acquired]
+        for c in omitted:
+            assets.pop((c['camera'],c['frame'],False),None)
     observation_audit = [dict(id=j['id'], **j['detection']) for j in pipeline['jobs']
                          if j.get('detection') is not None]
     solve_errors = [value['error'] for j in pipeline['jobs']
