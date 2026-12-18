@@ -271,7 +271,7 @@ def _run_serial_pipeline(
             "deliveries": sorted(deliveries, key=lambda d: (d["arrival_s"], str(d["id"]))) }
 
 
-def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False, plan=None, refresh=None, process_callbacks=None):
+def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=0, *, realtime=False, plan=None, refresh=None, process_callbacks=None, capture_provider=None):
     """Concurrent lanes; explicit factories enable persistent process isolation.
 
     With plan supplied, solve is an estimator over completed observation history;
@@ -285,6 +285,8 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
     if config.rail_loops and (not realtime or plan is None):
         raise ValueError("rail_loops requires actual threaded physical estimation/planning lanes")
     if config.scheduler == "serial":
+        if capture_provider is not None:
+            raise ValueError("live acquisition requires concurrent scheduling")
         if refresh is not None:
             raise ValueError("cooperative refresh requires the concurrent scheduler")
         if plan is not None:
@@ -315,4 +317,4 @@ def run_pipeline(captures, config=TimingConfig(), detect=None, solve=None, seed=
             solve = combined
         return _run_serial_pipeline(captures, config, detect, solve, seed)
     from .concurrent_pipeline import run_concurrent
-    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime, process_callbacks=process_callbacks)
+    return run_concurrent(captures, config, detect, solve, seed, realtime=realtime, plan=plan, refresh=refresh, anytime=config.anytime, process_callbacks=process_callbacks, capture_provider=capture_provider)

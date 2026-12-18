@@ -19,6 +19,7 @@ The research selector mounts real experiment pages on the **same server**; no if
 ## Experiments and boundaries
 
 - **Physical camera return:** RGB → estimate → target solver → prescribed moving racket → actual collision → passive outgoing RGB. No privileged truth enters the controller. Unlimited racket placement/speed, not a robot actuator demonstration.
+- **Simple rally:** two independent mirrored return peers in one continuous native world; finite alternating live-RGB windows with measured callback costs and modeled lane overlap, not process/IPC throughput. [Scope and acceptance](rally.md).
 - **Camera:** same RGB scene/seed/case/stress, prefix estimation, no queue/deadline execution.
 - **Timing:** shared scene and settings, measured controller costs plus configured delays. Ideal contact-point diagnostic; explicitly not a physical return. Timestamp-ignored diagnostic remains labeled here, not promoted into the main return.
 - **Table:** independently stepped production RGB table scene, four case families by case modulo 4. Measures actual contact onset, incoming and outgoing velocity/spin, and effective restitution. No analytical rebound injection; aero disabled to isolate contact. Seed/image stress do not affect this measurement.
