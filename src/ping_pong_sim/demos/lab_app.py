@@ -20,6 +20,7 @@ from .return_targets import query_target, TARGET_GALLERY_VERSION
 EXPERIMENTS = {
     'return': ('Physical camera return', 'closed_loop_demo.html'),
     'rally': ('Simple two-sided rally', 'rally_demo.html'),
+    'arms': ('Ten ping-pong arm concepts (kinematic)', 'arm_gallery.html'),
     'camera': ('RGB cameras and estimation', 'rgb_demo.html'),
     'timing': ('Timing diagnostic (no physical return)', 'timing_demo.html'),
     'comparison': ('Historical simultaneous solver comparison', 'interception.html'),
@@ -43,7 +44,8 @@ def configuration(query, *, physical=False):
                 target=asdict(target), target_mode=target_mode,
                 target_gallery_version=TARGET_GALLERY_VERSION if target_mode == 'varied' else None,
                 rally_turns=int(value('rally_turns',8)),
-                rally_duration_s=float(value('rally_duration_s',6.)))
+                rally_duration_s=float(value('rally_duration_s',6.)),
+                arm_view=value('arm_view','oblique'))
 
 
 class Lab:
@@ -58,6 +60,9 @@ class Lab:
         config = deepcopy(config)
         if experiment in self.generators:
             batch, assets = self.generators[experiment](config)
+        elif experiment == 'arms':
+            from .arm_gallery import make_batch
+            batch,assets=make_batch(config)
         elif experiment == 'rally':
             from .rally_demo import make_batch
             batch,assets=make_batch(config)
@@ -81,6 +86,8 @@ class Lab:
         run_id = uuid4().hex
         native_case = batch.pop('_case', None)
         deviations = []
+        if experiment == 'arms':
+            deviations.append('Ten distinct prescribed kinematic mechanism concepts; shared illustrative motion, native rendering, no ball/contact dynamics, actuator feasibility or collision safety validation. Camera/target/timing settings retained but not used; only arm_view selects the view.')
         if experiment == 'rally':
             deviations.append('Rally: clean RGB, continuous independent camera-only incoming detection, measured callback costs with modeled lane overlap; not process/IPC timing acceptance. No commanded turn handoff or contact-driven control flow. Private camera-derived flight segments; truth used only for post-run evaluation. Shared manual targets are not applied; each peer uses tabletop targets. Experimental modes are off.')
         if experiment not in ('return','rally') and config['timing'].get('receive_after_bounce'):
@@ -99,6 +106,8 @@ class Lab:
         if experiment == 'table':
             deviations.append('Aerodynamics disabled to isolate contact; seed/image stress retained but not applied. Case modulo 4 selects the component launch.')
         actual_profile = profile()
+        if experiment == 'arms':
+            actual_profile['experiment_overrides'] = dict(execution='prescribed kinematic decorative geometry',ball='hidden, not played',dynamics='not stepped; no aero/contact or actuator validation')
         if experiment == 'table':
             actual_profile['experiment_overrides'] = dict(aerodynamics=False)
         if experiment == 'comparison':

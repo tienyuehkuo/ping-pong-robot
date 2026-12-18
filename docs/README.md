@@ -16,6 +16,12 @@
 4. [Direct racket-to-target search](direct-contact.md), [forward flight](forward-flight.md), and [surface contact](surface-contact.md)
 5. [Contact calibration protocol](contact-calibration-protocol.md) and [frozen contact comparison](calibrated-comparison-demo.md)
 
+## Robot mechanism exploration
+
+- [Ten arm designs and interactive movement gallery](demos/arms.md): synchronized native kinematic animations, all ten topologies, dimensions and limitations.
+
+- [Arm requirements and initial mechanism comparison](arm-design-exploration.md): measured pilot demands, Cartesian/serial/parallel shortlist, and proposed execution gates.
+
 ## Research and history
 
 - [Research index](research-index.md): studies, older solver alternatives and retained evidence.

@@ -25,6 +25,10 @@ These studies are reproducibility records, not a list of equally recommended pro
 - [bearing solver goal](bearing-solver-goal.md)
 - [bearing uncertainty study](bearing-uncertainty-study.md)
 
+## Robot mechanisms
+
+- [Arm design exploration](arm-design-exploration.md): initial requirements audit and candidate mechanisms; no hardware selection or dynamic arm validation yet.
+
 ## Physics, solvers and evaluation
 
 - [backprop solver](backprop-solver.md)
