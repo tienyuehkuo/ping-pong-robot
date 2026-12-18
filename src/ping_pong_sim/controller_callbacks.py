@@ -35,8 +35,16 @@ def controller_callbacks(cameras, config, physical, target):
         original_fit = fit
         receive = None
         if physical and config.receive_after_bounce:
-            from .bounce_receive import rebound_prediction
+            from .bounce_receive import rebound_prediction, correct_sparse_rebound, _next_surface_time
             fit,receive = rebound_prediction(fit,table_hit,config.receiving_side,config.hit_time_s)
+            if not receive['confirmed']:
+                fit,correction = correct_sparse_rebound(fit,table_hit,streams,[c.observer for c in cameras])
+                receive['correction'] = correction
+                if correction['observations']:
+                    receive['source'] = correction['source']
+                    receive['valid_until_s'] = _next_surface_time(fit,config.hit_time_s)
+                    receive['state'] = dict(position=fit.position.tolist(),velocity=fit.velocity.tolist(),
+                        spin=fit.spin.tolist(),epoch_s=fit.epoch-1)
         # A precomputed policy curve allows causal dispatch after variable runtime.
         curve_end = 1+config.hit_time_s
         if receive is None and table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):

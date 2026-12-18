@@ -50,7 +50,14 @@ The backend query is `receive_after_bounce=true&receiving_side=1`.
 - Planning starts before confirmation. The unchanged accepted return solver
   receives the predicted post-bounce flight. During impact quarantine, the frozen
   trusted prefit can still prepare plans. Confirmed camera postfits replace the
-  bounce-model extrapolation and allow corrected plans.
+  bounce-model extrapolation and allow corrected plans. Before a full postfit is
+  observable, every unique bearing beyond the impact uncertainty window can
+  update a rebound MAP estimate, even from one camera. Each snapshot refits its
+  complete post-window history against the same predicted bounce prior, avoiding
+  repeated counting of an earlier posterior. Position/velocity corrections and
+  weakly observed spin uncertainty are exported. The prior scales (15/15/5 mm
+  position, 1 m/s velocity, 30 rad/s spin) and 1.5 mrad bearing noise are explicit
+  engineering assumptions, not calibrated statistical guarantees.
 - Sample interception times every 20 ms, after bounce +80 ms, in the receiving
   half at 80–750 mm height, before the next modeled table/net/floor event. Reserve
   160 ms for planning plus configured command/reaction/extra-plan delays. This
@@ -72,11 +79,30 @@ The backend query is `receive_after_bounce=true&receiving_side=1`.
 - Physical execution initializes the ball only at launch and independently steps
   table, net and moving-racket contacts. Exported `legal_receive` requires exactly
   one preceding table contact on the chosen half. Contact records score the
-  result; they never gate control. This is a one-receive prototype, not a complete
+  result; they never gate control. The racket starts 80 mm retracted from its
+  solved linear stroke and follows a cubic normal approach that joins the solved
+  pose, velocity and zero normal acceleration at contact. Placement/reach/speed
+  remain unconstrained. This is prediction-only clearance, not a guarantee against
+  arbitrary unknown ball-state errors. Exported activation overlap and maximum
+  penetration are evaluator diagnostics, never controller feedback.
+  This is a one-receive prototype, not a complete
   serve/rally rules engine. Net contact and missed/late plans remain visible.
 - Outgoing acquisition and target scoring use the selected hit time, not the
   maximum horizon or truth-selected actual contact. An intercepted return may
-  still miss the target or net; inverse search and flight remain unchanged.
+  still miss the target or net; inverse search and flight remain unchanged. The
+  requested outgoing overlay now samples relative to the solver launch epoch,
+  starting exactly at the planned contact point.
+
+Recorded-bearing audit (no rendering or production-throughput claim):
+
+```bash
+python -m ping_pong_sim.experiments.receive_recording_audit recording.json --output results/receive-audit.json
+```
+
+This reuses exported RGB detections and capture timestamps, measures new
+estimation/planning costs, then independently executes the selected racket.
+It reports actual target error separately from predictor error; a clean contact
+alone does not establish target success.
 
 Receive mode preserves process-isolated finish-then-latest scheduling and cold
 return solves; experimental anytime/rail/refresh modes cannot be combined with

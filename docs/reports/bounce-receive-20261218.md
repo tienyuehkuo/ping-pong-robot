@@ -1,5 +1,7 @@
 # Predict-ahead / correct-after-bounce receive prototype — 2026-12-18
 
+Latest follow-up: [sparse rebound correction and clean stroke approach](sparse-rebound-correction-20261218.md). This supersedes the earlier contact-count-only acceptance; actual target accuracy remains separately scored.
+
 Base: merged main `46c8feeae4e2513b166f20c3806ebdd78cafcd59`.
 
 ## Implemented

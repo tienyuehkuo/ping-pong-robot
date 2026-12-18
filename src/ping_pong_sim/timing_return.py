@@ -74,7 +74,8 @@ def plan_return(fit, deadline_s, target=None, *, search_config=None,
 
     def format_plan(candidate, *, provisional, quality_source, status, stage=None,
                     evaluations=None, wall_s=None, termination=None):
-        requested_states = predict_states(candidate.launch,np.linspace(state.time,state.time+.65,41),dt=.001)
+        requested_states = predict_states(candidate.launch,
+            candidate.launch.time+np.linspace(0.,.65,41),dt=.001)
         plan = dict(requested_outgoing_path=[s.position.tolist() for s in requested_states],
                 contact_position=state.position.tolist(),normal=candidate.surface.normal.tolist(),
                 surface_velocity=candidate.surface.point_velocity.tolist(),deadline_s=deadline_s,
@@ -162,6 +163,20 @@ def eligible_return_updates(updates, cutoff, policy='aware'):
             u['result'].get('return_plan') is not None and u.get(policy+'_point') is not None]
 
 
+def stroke_state(plan, point, when, activation):
+    """Prediction-only retracted placement with a C2 contact-time join.
+
+    Initial placement remains unconstrained, but is offset 80 mm away from the
+    solved face. Unknown world-state errors can still cause a miss or collision.
+    """
+    hit=plan['deadline_s'];n=np.asarray(plan['normal']);u=np.asarray(plan['surface_velocity'])
+    remaining=max(0.,min(1.,(hit-when)/(hit-activation)))
+    anchor=np.asarray(point)-(RADIUS+.008)*n
+    position=anchor+u*(when-hit)-.08*remaining**3*n
+    velocity=u+(.24*remaining**2/(hit-activation))*n
+    return position,velocity
+
+
 def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, contact_dt=TIMESTEP, estimates=None):
     """Latest effective plan until fixed 40 ms pre-hit commit, then one stroke.
 
@@ -193,6 +208,7 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
         candidates.sort(key=lambda u:u['effective_s'])
         chosen=candidates[-1] if candidates else None
     active=None; outgoing=None; onset=None; count=0; was=False; env=[]; prev=set()
+    activation_overlap=None; max_penetration=0.
     names=('times','positions','velocities','spins','quaternions','racket_positions','racket_quaternions','contact')
     samples={k:[] for k in names}
     aero=Aerodynamics(); vel=np.zeros(6); gb=model.geom('ball').id; gr=model.geom('racket_geom').id
@@ -204,10 +220,10 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
             active=chosen
         if active is not None:
             plan=active['result']['return_plan']; n=np.asarray(plan['normal']); u=np.asarray(plan['surface_velocity'])
-            anchor=np.asarray(active[policy+'_point'])-(RADIUS+.008)*n
-            data.qpos[rq:rq+3]=anchor+u*(t-hit_time)
+            position,velocity=stroke_state(plan,active[policy+'_point'],t,cutoff)
+            data.qpos[rq:rq+3]=position
             data.qpos[rq+3:rq+7]=_quat_from_z(n)
-            data.qvel[rv:rv+3]=u; data.qvel[rv+3:rv+6]=0
+            data.qvel[rv:rv+3]=velocity; data.qvel[rv+3:rv+6]=0
         else:
             data.qpos[rq:rq+3]=[0,0,-10]; data.qvel[rv:rv+6]=0
         m.mj_forward(model,data); m.mj_objectVelocity(model,data,m.mjtObj.mjOBJ_BODY,ball,vel,0)
@@ -216,6 +232,11 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
             c=data.contact[j]; ids={int(c.geom1),int(c.geom2)}
             if gb in ids: others.update(ids-{gb})
         touching=gr in others
+        penetration=max((-float(data.contact[j].dist) for j in range(data.ncon)
+            if {int(data.contact[j].geom1),int(data.contact[j].geom2)}=={gb,gr}),default=0.)
+        max_penetration=max(max_penetration,penetration)
+        if active is not None and activation_overlap is None:
+            activation_overlap=max(0.,penetration)
         if touching and not was:
             count+=1
             if onset is None: onset=t
@@ -244,4 +265,5 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
                 incoming_table_contacts=table_hits,
                 committed_update=None if chosen is None else chosen['id'],commit_cutoff_s=cutoff,
                 activation_s=None if chosen is None else cutoff,
-                note='Independent native contact; only launch initializes ball. Latest effective plan before deadline-40ms frozen; unconstrained placement at fixed commit time then continuous translation. Shared contact-resolution step throughout incoming and outgoing execution. No world feedback.')
+                activation_overlap_m=activation_overlap,max_racket_penetration_m=max_penetration,
+                note='Independent native contact; only launch initializes ball. Latest effective plan before deadline-40ms frozen; prediction-only retracted placement at commit then continuous C2 approach to solved contact; no truth-dependent repositioning. Shared contact-resolution step throughout incoming and outgoing execution. No world feedback.')

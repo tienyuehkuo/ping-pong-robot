@@ -36,6 +36,65 @@ class ReboundFlight:
         return np.array([s.position for s in predict_states(initial,times,aerodynamics=self.aerodynamics,dt=self.dt)])
 
 
+def correct_sparse_rebound(prior, audit, streams, observers):
+    """MAP update of one rebound from asynchronous bearings, not impact truth.
+
+    Refit all unique post-window observations against the same physical prior;
+    never count a previous posterior again as independent evidence. Prior scales
+    are engineering assumptions, not calibrated confidence bounds.
+    """
+    from scipy.optimize import least_squares
+    from .bearing_aero import directions, _bearing_jacobian
+    from .adaptive_flight import position_sensitivities
+    boundary = (audit.get('window_s') or [0, prior.epoch])[1]
+    rows = {}
+    for camera, (stream, observer) in enumerate(zip(streams, observers)):
+        for row in stream:
+            when = float(row[2]+observer.clock_offset_s)
+            if when > max(boundary, prior.epoch):
+                ray = directions(row[0], row[1]) @ observer.rotation_to_world.T
+                key = (camera, when)
+                if key in rows and not np.allclose(rows[key][2],ray,atol=1e-12,rtol=0):
+                    raise ValueError('conflicting bearings at one camera timestamp')
+                rows[key] = (when, observer.position,ray)
+    if not rows:
+        return prior, dict(observations=0, source='prediction_only')
+    values = sorted(rows.values(), key=lambda r:r[0])
+    times = np.array([r[0]-prior.epoch for r in values])
+    origins = np.array([r[1] for r in values]); rays = np.array([r[2] for r in values])
+    mean = np.r_[prior.position,prior.velocity,prior.spin]
+    scales = np.array([.015,.015,.005,1.,1.,1.,30.,30.,30.])
+    sigma = .0015
+    cache = [None,None,None]
+    def joint(x):
+        if cache[0] is None or not np.array_equal(x,cache[0]):
+            p,j = position_sensitivities(BallState.from_vector(x,0.),times,
+                aerodynamics=prior.aerodynamics,rtol=1e-7,atol=1e-9)
+            cache[:] = [x.copy(),p,j]
+        return cache[1],cache[2]
+    def residual(x):
+        p,_ = joint(x); delta = p-origins
+        q = delta/np.maximum(np.linalg.norm(delta,axis=1),1e-12)[:,None]
+        return np.r_[((q-rays)/sigma).ravel(),(x-mean)/scales]
+    def jacobian(x):
+        p,j = joint(x)
+        return np.vstack((_bearing_jacobian(p-origins,j,sigma),np.diag(1/scales)))
+    solved = least_squares(residual,mean,jac=jacobian,x_scale=scales,max_nfev=20)
+    p,j = joint(solved.x); delta = p-origins
+    q = delta/np.maximum(np.linalg.norm(delta,axis=1),1e-12)[:,None]
+    angles = np.arctan2(np.linalg.norm(np.cross(q,rays),axis=1),np.sum(q*rays,axis=1))
+    rms = float(np.sqrt(np.mean(angles**2)))
+    if not solved.success or not np.isfinite(solved.x).all() or rms > .004 or np.any(np.sum(delta*rays,axis=1)<=0):
+        raise ValueError('sparse rebound update rejected')
+    # Posterior is conditional on the prior; expose that distinction explicitly.
+    covariance = np.linalg.pinv(jacobian(solved.x).T @ jacobian(solved.x))
+    corrected = ReboundFlight(solved.x[:3],solved.x[3:6],solved.x[6:],prior.epoch,prior.aerodynamics)
+    return corrected, dict(source='sparse_camera_rebound_map',observations=len(values),
+        angular_rms_rad=rms,solver_nfev=solved.nfev,
+        prior_std=scales.tolist(),posterior_std=np.sqrt(np.maximum(0,np.diag(covariance))).tolist(),
+        uncertainty_scope='Local prior-conditional approximation; engineering prior, not calibrated confidence')
+
+
 def _next_surface_time(fit, horizon_s):
     initial = BallState(fit.position,fit.velocity,fit.spin,fit.epoch)
     rollout = simulate_flight(initial,table=table_geometry(),aerodynamics=fit.aerodynamics,

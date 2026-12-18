@@ -111,6 +111,8 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
                             receive_commit_reason=record['receive_commit_reason'],legal_receive=record['legal_receive'],
                             receive=None if chosen is None else chosen['result'].get('receive'),
                             incoming_table_contacts=record['incoming_table_contacts'],
+                            activation_overlap_m=record.get('activation_overlap_m'),
+                            max_racket_penetration_m=record.get('max_racket_penetration_m'),
                             committed_update=record['committed_update'],commit_cutoff_s=record['commit_cutoff_s'],
                             target=asdict(target),target_position=target.position,target_time_s=target_time,
                             solver_status=None if plan is None else plan['solver_status'],
@@ -135,7 +137,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
                 estimates=pipeline.get('estimates',[]),
                 scheduler_execution=pipeline.get('execution',dict(backend='serial_virtual')),
                 table_hit_detection=dict(history=table_hits,scope=('Receive mode: prepare and commit from predicted rebound; newer contradictory estimates invalidate plans. Camera confirmation refines but is not required. Physical legality is scored independently.' if config.receive_after_bounce else 'Camera-only segmentation; fixed-hit diagnostic does not enforce legal-rally timing.')),
-                note='Incoming detector+fit+inverse planning wall time charged 1:1. Receive mode uses adaptive hit time and camera-confirmed commitment; fixed mode commits at max(310ms,deadline-40ms). Unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO after incoming drains.'),assets
+                note='Incoming detector+fit+inverse planning wall time charged 1:1. Receive mode uses adaptive hit time, sparse camera corrections and prediction-based commitment; fixed mode commits at max(310ms,deadline-40ms). Unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO after incoming drains.'),assets
 
 
 class Demo(TimingDemo):
