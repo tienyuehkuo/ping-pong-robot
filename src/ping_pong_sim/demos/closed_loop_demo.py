@@ -14,6 +14,17 @@ from ..virtual_time import TimingConfig, timing_query_values
 from .closed_loop_render import render_execution
 
 
+def commit_metrics(updates, config):
+    """Physical-command eligibility is stricter than the hit-time diagnostic."""
+    cutoff = max(.31, config.hit_time_s-.04)
+    valid = eligible_return_updates(updates, cutoff, 'aware')
+    return dict(commit_cutoff_s=cutoff,
+        return_plans_valid_at_commit=len(valid),
+        return_plan_available_at_commit=bool(valid),
+        return_plans_after_commit=sum(u['effective_s'] > cutoff and
+            u['result'].get('return_plan') is not None for u in updates))
+
+
 def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,errors,assets,cameras,started,target=None):
     target=target or ReturnTarget()
     end=config.hit_time_s+.65
@@ -70,6 +81,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
             event['outgoing_observed'][policy]=observed
             event['observer_fit'][policy]=observer['fit'] if observer['fit_available_s'] is not None and observer['fit_available_s']<=t else None
     summary={}
+    pipeline['metrics'].update(commit_metrics(pipeline['updates'], config))
     for policy,record in executions.items():
         chosen=next((u for u in pipeline['updates'] if u['id']==record['committed_update']),None)
         requested=None if chosen is None else chosen['result']['return_plan']['requested_outgoing_velocity']

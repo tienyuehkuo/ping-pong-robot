@@ -1,4 +1,4 @@
-"""Causal perception/solver lanes with virtual fixtures and actual threaded execution."""
+"""Causal lanes with virtual fixtures, isolated processes and legacy threads."""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from collections import deque
@@ -8,9 +8,10 @@ import random
 import time
 from queue import SimpleQueue, Empty
 from threading import Event
+from .process_lanes import ProcessCallback, ProcessLanes
 
 
-def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None, refresh=None, anytime=False):
+def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, plan=None, refresh=None, anytime=False, process_callbacks=None):
     from .virtual_time import _validate
     _validate(config)
     loops = config.rail_loops
@@ -22,6 +23,19 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         raise ValueError('anytime requires actual threaded separate lanes')
     detect = detect or (lambda c: (c.get('payload'), 0.))
     solve = solve or (lambda obs: (list(obs), 0.))
+    callbacks = {'detection': detect, 'estimation' if plan is not None else 'solver': solve}
+    if plan is not None:
+        callbacks['solver'] = plan
+    if realtime and process_callbacks is not None:
+        if set(process_callbacks) != set(callbacks):
+            raise ValueError('process callback stages must match scheduler lanes')
+        if not all(isinstance(fn, ProcessCallback) for fn in process_callbacks.values()):
+            raise ValueError('process callbacks require spawn-safe ProcessCallback factories')
+        callbacks = process_callbacks
+    isolated = any(isinstance(fn, ProcessCallback) for fn in callbacks.values())
+    if isolated and (not realtime or anytime or loops or refresh is not None or
+                     not all(isinstance(fn, ProcessCallback) for fn in callbacks.values())):
+        raise ValueError('isolated lanes require realtime plain callbacks in every lane')
     captures = sorted((dict(c) for c in captures), key=lambda c: (float(c['capture_s']), str(c['id'])))
     if len({c['id'] for c in captures}) != len(captures):
         raise ValueError('capture ids must be unique')
@@ -67,7 +81,11 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
     execution['estimator_refresh'] = dict(enabled=refresh is not None,
         min_iterations=None if refresh is None else refresh.min_iterations,
         max_consecutive_interruptions=None if refresh is None else refresh.max_interruptions)
-    pool = ThreadPoolExecutor(max_workers=3 if plan is not None else 2, thread_name_prefix='ping-pong') if realtime else None
+    pool = (ProcessLanes(callbacks) if isolated else
+            ThreadPoolExecutor(max_workers=3 if plan is not None else 2, thread_name_prefix='ping-pong') if realtime else None)
+    if isolated:
+        execution.update(backend='process', process_isolation=pool.metadata,
+            timing='monotonic callback time plus IPC/dispatch/result receipt; warmed workers; rendering/startup excluded')
     futures = {}
     epoch = time.perf_counter()
     publications = SimpleQueue()
@@ -90,8 +108,9 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
         busy[stage] = True
         # Private ownership: callbacks may mutate their copy, never published history.
         value = deepcopy(value)
+        job[stage+'_dispatch_s'] = time.perf_counter()-epoch if realtime else now
         if realtime:
-            future = pool.submit(invoke, fn, value, stage, job)
+            future = pool.submit(stage, value, epoch) if isolated else pool.submit(invoke, fn, value, stage, job)
             futures[future] = (stage, job)
             future.add_done_callback(lambda completed: wake.set())
         else:
@@ -258,6 +277,10 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
                     if future.done():
                         stage,job = futures.pop(future)
                         result,start,end = future.result()  # Propagate failures; finally drains workers.
+                        if isolated:
+                            job[stage+'_callback_end_s'] = end
+                            # Include serialization, IPC and scheduler receipt in availability.
+                            end = max(end, time.perf_counter()-epoch)
                         complete(stage,job,result,start,end)
                 now = time.perf_counter()-epoch
                 if not events or events[0][0] > now:
@@ -358,4 +381,7 @@ def run_concurrent(captures, config, detect, solve, seed, *, realtime=False, pla
             observations=observations,estimates=estimates,queue_history=queue_history)
     finally:
         if pool is not None:
-            pool.shutdown(wait=True,cancel_futures=True)
+            if isolated:
+                pool.shutdown()
+            else:
+                pool.shutdown(wait=True,cancel_futures=True)
