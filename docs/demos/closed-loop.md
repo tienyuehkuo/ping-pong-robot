@@ -26,13 +26,22 @@ starts a fresh measured run. Keep the tab open while the first run generates.
 
 ## Scenario return targets
 
-The return viewer now defaults to **Target → Varied by scenario**. Next scenario
-varies the requested return as well as the incoming ball. Target gallery v1 uses
+The return viewer now defaults to **Target → Varied tabletop targets**. Next scenario
+varies the requested return as well as the incoming ball. Target gallery v2_tabletop uses
 a separate seed/case random stream, without changing incoming draws or filtering
 by solver/world success. For the selected receiving half, targets lie on the
-opposite half: depth 0.45–1.20 m, lateral position ±0.60 m, height 0.18–0.55 m,
-and arrival 0.32–0.50 s after the scheduled hit. Tolerance remains 50 mm.
-These are requested 3D point/time goals, not landing points or guaranteed returns.
+opposite half: depth 0.45–1.20 m, lateral position ±0.60 m, and arrival
+0.32–0.50 s after the scheduled hit. Target height is the canonical table surface
+plus ball radius (currently 0.02 m), so the ball bottom touches the tabletop at
+the requested point. X/Y remain at least 160 mm inside outer edges. Tolerance
+remains 50 mm. The old v1 gallery used airborne heights; saved explicit targets
+remain unchanged.
+
+The unchanged solver still optimizes a ball-centre position at a specified time.
+These tabletop aims do not guarantee net clearance, a descending arrival or a
+legal first outgoing bounce. Existing point/time error scoring remains separate
+from landing-in acceptance; reaching the target tolerance alone is not proof of
+a legal return. World/net physics and calibration are unchanged.
 
 The displayed target values update to the server-selected target after generation.
 Choose **Fixed / manual** to edit and preserve a target across scenarios. Existing

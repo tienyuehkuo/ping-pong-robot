@@ -12,7 +12,7 @@ from .rgb_table_scene import flight_info, receive_gallery
 from ..timing_return import execute_return, eligible_return_updates, ReturnTarget
 from ..virtual_time import TimingConfig, timing_query_values
 from .closed_loop_render import render_execution
-from .return_targets import query_target, scenario_target
+from .return_targets import query_target, scenario_target, TARGET_GALLERY_VERSION
 
 
 def commit_metrics(updates, config, estimates=None):
@@ -187,7 +187,7 @@ def generate_query(demo,query):
     batch=demo.generate(seed,case,query.get('mode',['clean'])[0],config,target)
     if isinstance(batch,dict):
         batch['target_mode']=target_mode
-        batch['target_gallery_version']='v1' if target_mode=='varied' else None
+        batch['target_gallery_version']=TARGET_GALLERY_VERSION if target_mode=='varied' else None
     return batch
 
 

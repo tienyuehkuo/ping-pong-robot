@@ -6,6 +6,8 @@ from ping_pong_sim.demos.return_targets import scenario_target
 from ping_pong_sim.demos.lab_app import configuration, Lab, page
 from ping_pong_sim.demos.closed_loop_demo import generate_query
 from ping_pong_sim.timing_return import ReturnTarget
+from ping_pong_sim.ball_physics import RADIUS
+from ping_pong_sim.world_profile import WORLD_PROFILE
 
 
 def test_target_variety_repeatability_and_bounds():
@@ -16,10 +18,13 @@ def test_target_variety_repeatability_and_bounds():
     points=np.array([t.position for t in targets])
     assert np.ptp(points[:,0])>.6
     assert np.ptp(points[:,1])>1.
-    assert np.ptp(points[:,2])>.3
+    assert np.ptp(points[:,2])==0
     assert np.ptp([t.duration_s for t in targets])>.14
     for t in targets:
-        assert -1.2<=t.x<=-.45 and -.6<=t.y<=.6 and .18<=t.z<=.55
+        assert -1.2<=t.x<=-.45 and -.6<=t.y<=.6
+        assert t.z-RADIUS==pytest.approx(WORLD_PROFILE.table_surface_z_m)
+        assert abs(t.x)+.16<WORLD_PROFILE.table_length_m/2
+        assert abs(t.y)+.16<WORLD_PROFILE.table_width_m/2
         assert .32<=t.duration_s<=.5 and t.tolerance_m==.05
 
 
@@ -40,7 +45,7 @@ def test_query_defaults_and_fixed_override_match_both_routes():
     for c in [0,2,50]:
         query=dict(seed=['42'],case=[str(c)])
         config=configuration(query,physical=True)
-        assert config['target_mode']=='varied' and config['target_gallery_version']=='v1'
+        assert config['target_mode']=='varied' and config['target_gallery_version']=='v2_tabletop'
         assert generate_query(Demo(),query)['target']==config['target']
         assert config['target']==asdict(scenario_target(42,c))
     explicit=dict(target_x=['-.6'])
@@ -60,9 +65,9 @@ def test_recorded_config_and_ui_preserve_selected_target():
     lab=Lab({'return':lambda config:(dict(target=config['target']),{})})
     run=lab.generate('return',cfg)
     assert run['target']==run['provenance']['config']['target']
-    assert run['provenance']['config']['target_gallery_version']=='v1'
+    assert run['provenance']['config']['target_gallery_version']=='v2_tabletop'
     html=page('return').decode()
-    assert 'id="target_mode"' in html and 'Varied by scenario (default)' in html
+    assert 'id="target_mode"' in html and 'Varied tabletop targets (default)' in html
     assert "'target_mode','target_x'" in html
     assert "$('target_'+key).value=batch.target[key]" in html
     assert 'window.targetControls?.()' in html
