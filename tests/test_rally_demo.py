@@ -48,6 +48,14 @@ def test_one_world_two_independent_mirrored_peers():
     for ca,cb in zip(a.cameras,b.cameras):
         np.testing.assert_allclose(cb.observer.position,ca.observer.position*[-1,-1,1])
     assert world.model.ncam==4
+    for i in range(4):
+        marker=world.model.geom(f'camera_marker{i}')
+        camera=world.model.camera(f'sensor{i}')
+        np.testing.assert_allclose(marker.pos,camera.pos)
+        assert marker.contype==marker.conaffinity==0
+        np.testing.assert_allclose(marker.size,world.model.geom('camera_marker0').size)
+        if i>=2:
+            np.testing.assert_allclose(marker.pos,world.model.geom(f'camera_marker{i-2}').pos*[-1,-1,1])
     assert world.rackets[1]!=world.rackets[-1]
     data=world.data
     world.advance(.01);before=data.qpos[world.bq:world.bq+3].copy()

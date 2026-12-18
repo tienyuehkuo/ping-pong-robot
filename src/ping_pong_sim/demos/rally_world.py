@@ -29,6 +29,11 @@ def rally_xml():
         camera.set('pos',' '.join(map(str,p)))
         camera.set('xyaxes',' '.join(map(str,axes.ravel())))
         body.append(camera)
+        # MuJoCo cameras are invisible; mirror their non-colliding body markers too.
+        marker=ET.fromstring(ET.tostring(body.find(f"geom[@name='camera_marker{i}']")))
+        marker.set('name',f'camera_marker{i+2}')
+        marker.set('pos',' '.join(map(str,p)))
+        body.append(marker)
     return ET.tostring(root,encoding='unicode')
 
 
