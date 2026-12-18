@@ -62,6 +62,17 @@ def test_physical_api_defaults_to_receive_but_explicit_fixed_mode_remains():
     assert not generate_query(Demo(),dict(receive_after_bounce=['false'])).receive_after_bounce
 
 
+def test_receive_gallery_menu_lists_all_families_and_keeps_next_direction():
+    from ping_pong_sim.demos.rgb_table_scene import RECEIVE_FAMILIES
+    html=page('return').decode()
+    for i,family in enumerate(RECEIVE_FAMILIES):
+        assert f'<option value="{i}">{family[0]}</option>' in html
+    assert "Number($('case').value)+2" in html
+    assert 'value="receive_v1"' in html
+    legacy=configuration(dict(launch_set=['receive_v1']),physical=True)
+    assert legacy['timing']['launch_set']=='receive_v1'
+
+
 def test_run_recording_isolated_assets_and_provenance():
     lab=Lab(dict(camera=fake, timing=fake))
     c=configuration({}); a=lab.generate('camera',c); b=lab.generate('timing',c)

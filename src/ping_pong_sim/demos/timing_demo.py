@@ -7,7 +7,7 @@ from time import perf_counter
 import numpy as np
 from ..experiments.rgb_bearing_audit import degrade
 from .rgb_demo import png, handler, validate
-from .rgb_table_scene import render_case, flight_info
+from .rgb_table_scene import render_case, flight_info, receive_gallery
 from ..virtual_time import TimingConfig, run_pipeline, timing_query_values
 from .timing_render import render
 
@@ -44,7 +44,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     if config.receive_after_bounce:
         from ..bounce_receive import CAPTURE_END_S
         times, cameras, images, _, _ = render_case(seed, case,capture_end_s=CAPTURE_END_S,allow_contacts=True,
-                                                 receive=config.launch_set=='auto')
+                                                 receive=receive_gallery(config))
     else:
         times, cameras, images, _, _ = render_case(seed, case)
     assets, captures, metadata = {}, [], []

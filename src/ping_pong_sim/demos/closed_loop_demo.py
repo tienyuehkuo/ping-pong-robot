@@ -8,7 +8,7 @@ from time import perf_counter
 import numpy as np
 from .timing_demo import Demo as TimingDemo, make_batch
 from .rgb_demo import handler
-from .rgb_table_scene import flight_info
+from .rgb_table_scene import flight_info, receive_gallery
 from ..timing_return import execute_return, eligible_return_updates, ReturnTarget
 from ..virtual_time import TimingConfig, timing_query_values
 from .closed_loop_render import render_execution
@@ -131,7 +131,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
                    execution='Physical MuJoCo moving-racket contact, no ball-state substitution; outgoing RGB observation. Specified position/time target via accepted direct-contact solver; predictor and physical target errors are separate.')
     jobs=[{k:v for k,v in j.items() if k not in ('payload','solver_result','estimation_result')} for j in pipeline['jobs']]
     return dict(settings=dict(seed=seed,case=case,mode=mode),target=asdict(target),timing=asdict(config),duration_s=end,
-                flight=flight_info(seed,case,receive=config.receive_after_bounce and config.launch_set=='auto'),
+                flight=flight_info(seed,case,receive=receive_gallery(config)),
                 captures=captures,events=events,deliveries=pipeline['deliveries'],jobs=jobs,updates=pipeline['updates'],trace=pipeline['trace'],queue_history=pipeline.get('queue_history',[]),
                 detections=detections,summary=summary,observations=observations,executions=executions,
                 estimates=pipeline.get('estimates',[]),

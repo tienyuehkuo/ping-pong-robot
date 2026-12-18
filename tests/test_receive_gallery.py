@@ -1,14 +1,14 @@
 """Scenario validation only: world contact truth never enters the controller."""
 import numpy as np
 import pytest
-from ping_pong_sim.demos.rgb_table_scene import launch, flight_info, simulate
+from ping_pong_sim.demos.rgb_table_scene import launch, flight_info, simulate, RECEIVE_FAMILIES, receive_gallery
 from ping_pong_sim.timing_return import execute_return
 from ping_pong_sim.virtual_time import TimingConfig, timing_query_values
 from ping_pong_sim.bounce_receive import rebound_prediction, ReboundFlight
 from ping_pong_sim.ball_physics import Aerodynamics
 
 
-@pytest.mark.parametrize("case",range(16))
+@pytest.mark.parametrize("case",range(2*len(RECEIVE_FAMILIES)))
 def test_all_receive_families_bounce_on_correct_half_in_native_world(case):
     side=1 if case%2==0 else -1
     cfg=TimingConfig(receive_after_bounce=True,receiving_side=side,hit_time_s=.85)
@@ -26,11 +26,11 @@ def test_all_receive_families_bounce_on_correct_half_in_native_world(case):
 
 
 def test_receive_gallery_is_deterministic_and_metadata_identifies_it():
-    for case in range(16):
+    for case in range(2*len(RECEIVE_FAMILIES)):
         a=launch(42,case,receive=True);b=launch(42,case,receive=True)
         for x,y in zip(a,b):np.testing.assert_array_equal(x,y)
         info=flight_info(42,case,receive=True)
-        assert info["launch_set"]=="table_receive" and len(info["families"])==8
+        assert info["launch_set"]=="table_receive" and len(info["families"])==12 and info["gallery_version"]=="v2"
         np.testing.assert_array_equal(info["position_m"],a[0])
     assert flight_info(42,0)["launch_set"]=="stress"
 
@@ -56,9 +56,48 @@ def test_camera_capture_and_execution_share_receive_launch_and_physics():
 
 @pytest.mark.parametrize("seed",[0,42,20261207,20261218])
 def test_receive_gallery_predicts_bounces_without_resampling(seed):
-    for case in range(16):
+    for case in range(6*len(RECEIVE_FAMILIES)):
         p,v,w=launch(seed,case,receive=True)
         side=1 if case%2==0 else -1
         fit=ReboundFlight(p,v,w,1.,Aerodynamics())
         _,meta=rebound_prediction(fit,{"segment":"pre","status":"predicted"},side,1.2)
         assert .35<meta["bounce_time_s"]<.65 and not meta["confirmed"]
+
+
+def test_gallery_has_visible_diversity_and_fresh_repeatable_variants():
+    shots=[launch(20261207,2*i,receive=True) for i in range(12)]
+    positions,velocities,spins=map(np.array,zip(*shots))
+    assert np.ptp(positions[:,1])>.85
+    assert np.ptp(positions[:,2])>.8
+    assert np.ptp(velocities[:,0])>1.8
+    assert np.ptp(velocities[:,1])>2.5
+    assert np.ptp(spins[:,1])>150
+    assert np.ptp(spins[:,2])>90
+    bounces=[]
+    for p,v,w in shots:
+        _,meta=rebound_prediction(ReboundFlight(p,v,w,1.,Aerodynamics()),
+            {"segment":"pre","status":"predicted"},1,1.2)
+        bounces.append(meta['bounce_position'])
+    assert np.ptp(np.array(bounces)[:,0])>.7
+    assert np.ptp(np.array(bounces)[:,1])>.85
+    # Next increments by two, so the same family repeats after twelve clicks.
+    for i in range(12):
+        a=launch(42,2*i,receive=True);b=launch(42,2*(i+12),receive=True)
+        assert all(not np.array_equal(x,y) for x,y in zip(a,b))
+        c=launch(43,2*i,receive=True)
+        assert all(not np.array_equal(x,y) for x,y in zip(a,c))
+        # Opposite direction is a 180-degree rotation, including axial spin.
+        other=launch(42,2*i+1,receive=True)
+        for x,y in zip(a,other):
+            np.testing.assert_array_equal(y,x*np.array([-1,-1,1]))
+
+
+def test_versioned_gallery_preserves_recorded_launch():
+    cfg=TimingConfig(receive_after_bounce=True,hit_time_s=.85,launch_set='receive_v1')
+    assert receive_gallery(cfg)=='v1'
+    p,v,w=launch(20261207,20,receive='v1')
+    rng=np.random.default_rng([20261207,10,920])
+    expected=np.array([-rng.uniform(1.,1.1),rng.uniform(-.02,.02),.55+rng.uniform(-.01,.01)])
+    np.testing.assert_array_equal(p,expected)
+    assert flight_info(20261207,20,receive='v1')['gallery_version']=='v1'
+    assert len(flight_info(0,0,receive='v1')['families'])==8

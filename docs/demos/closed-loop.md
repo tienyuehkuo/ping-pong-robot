@@ -27,8 +27,20 @@ starts a fresh measured run. Keep the tab open while the first run generates.
 ## Default predict-ahead receive prototype
 
 **Incoming scenarios:** receive mode now uses a dedicated table-receive gallery
-with conservative speed, height, width and spin ranges. Seed/case variations are
-deterministic and drawn once, with no outcome-based rejection or resampling.
+with 12 visibly varied families: standard, fast low, high arc, two crosscourt
+directions, high descending, strong topspin/sidespin, short backspin, deep drive,
+and two wide lanes. Forward speed centers span 3.1–5.1 m/s, launch heights
+0.30–1.15 m, and crosscourt lateral speed reaches ±1.5 m/s. Within each family,
+position varies by up to ±80 mm laterally and ±35 mm vertically, forward speed
+by ±7%, lateral/vertical velocity by ±0.16/0.12 m/s, and spin magnitude by ±30%
+plus ±10 rad/s per axis. Seed/case variations are deterministic and drawn once,
+with no outcome-based rejection or resampling. **Next scenario** advances to the
+next family; after twelve clicks, families repeat with fresh variations.
+The old eight-family gallery is retained as **Legacy table receives (replay)**
+(`launch_set=receive_v1`). Old recorded detections require that version when
+replayed against native execution; their original `auto` referred to v1.
+New exports include `flight.gallery_version`; curated old fixtures explicitly
+select v1 without changing their measurements or quality assertions.
 The original fast/wide/off-table stress gallery remains available under
 **Advanced settings → Incoming shots → Original stress gallery**
 (`launch_set=stress`). Fixed-hit and other diagnostic scenes retain their old

@@ -57,8 +57,8 @@ def timing_query_values(query, *, physical=False):
 
 
 def _validate(config: TimingConfig) -> None:
-    if config.launch_set not in ('auto','stress'):
-        raise ValueError('launch_set must be auto or stress')
+    if config.launch_set not in ('auto','stress','receive_v1'):
+        raise ValueError('launch_set must be auto, stress or receive_v1')
     if type(config.receive_after_bounce) is not bool:
         raise ValueError('receive_after_bounce must be boolean')
     if isinstance(config.receiving_side, bool) or config.receiving_side not in (-1,1):

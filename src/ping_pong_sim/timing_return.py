@@ -11,7 +11,7 @@ from .calibrated_contact import CalibratedContactLaw
 from .direct_contact import search_direct_contact, DirectContactConfig
 from .surface_contact import SurfaceContact
 from .inverse_shot import ShotTarget, PositionGoal
-from .demos.rgb_table_scene import scene_xml, launch
+from .demos.rgb_table_scene import scene_xml, launch, receive_gallery
 from .ball_physics import RADIUS, TIMESTEP, Aerodynamics, CONTACT_SOLIMP
 from .inverse_contact_dynamics import _quat_from_z
 from .demos.contact_comparison import STIFFNESS, DAMPING
@@ -190,7 +190,7 @@ def execute_return(seed, case, updates, config, policy='aware', follow=.65, *, c
     ball=model.body('ball').id; racket=model.body('racket').id
     bq=model.jnt_qposadr[model.body_jntadr[ball]]; bv=model.jnt_dofadr[model.body_jntadr[ball]]
     rq=model.jnt_qposadr[model.body_jntadr[racket]]; rv=model.jnt_dofadr[model.body_jntadr[racket]]
-    p,v,w=launch(seed,case,receive=config.receive_after_bounce and config.launch_set=='auto')
+    p,v,w=launch(seed,case,receive=receive_gallery(config))
     data.qpos[bq:bq+3]=p; data.qvel[bv:bv+3]=v; data.qvel[bv+3:bv+6]=w
     data.qpos[rq:rq+3]=[0,0,-10]
     hit_time = config.hit_time_s
