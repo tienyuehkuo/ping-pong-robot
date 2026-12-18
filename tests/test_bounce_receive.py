@@ -20,7 +20,7 @@ def flight(p=(.3, 0, .5), v=(1.2, .1, -.6), epoch=1.):
 def prepared(hit=.9, at=.4, name='prepared'):
     plan=dict(deadline_s=hit,contact_position=[.8,0,.3],estimated_incoming_velocity=[1,0,-1])
     return dict(id=name,effective_s=at,aware_point=plan['contact_position'],ignored_point=plan['contact_position'],
-        result=dict(return_plan=plan,receive=dict(confirmation_required=True,receiving_side=1,bounce_time_s=.5)))
+        result=dict(return_plan=plan,receive=dict(confirmation_required=False,receiving_side=1,bounce_time_s=.5)))
 
 
 def evidence(at=.7, *, offset=0., velocity=1., blocked=False):
@@ -33,7 +33,7 @@ def evidence(at=.7, *, offset=0., velocity=1., blocked=False):
 def test_predict_before_bounce_and_correct_after():
     f=flight()
     predicted,a=rebound_prediction(f,dict(segment='pre',status='predicted'),1,1.2)
-    assert not a['confirmed'] and a['confirmation_required']
+    assert not a['confirmed'] and not a['confirmation_required']
     assert 0<a['bounce_time_s']<.5
     assert predicted.velocity[2]>0 and predicted.epoch>f.epoch
     corrected=flight((.7,.01,.2),(1,.1,.4),1.4)
@@ -83,10 +83,10 @@ def test_corrected_next_surface_event_invalidates_otherwise_matching_old_plan():
 
 
 @pytest.mark.parametrize('ev',[
-    [],[evidence(.86)],[evidence(offset=.06)],[evidence(velocity=2.)],
+    [evidence(offset=.06)],[evidence(velocity=2.)],
     [evidence(blocked=True)],
 ])
-def test_no_commit_without_timely_matching_confirmation(ev):
+def test_newer_contradictory_evidence_blocks_commit(ev):
     assert select_receive_commit([prepared()],ev,config())[0] is None
 
 
@@ -124,8 +124,76 @@ def test_recovery_after_hold_requires_fresh_plan():
 
 
 def test_command_and_reaction_delays_apply_to_evidence():
-    assert select_receive_commit([prepared()],[evidence(.8)],config(command_ms=40,reaction_ms=30))[0] is None
-    assert select_receive_commit([prepared()],[evidence(.78)],config(command_ms=40,reaction_ms=30))[0] is not None
+    # A contradiction arriving after commitment cannot cancel it retrospectively.
+    assert select_receive_commit([prepared()],[evidence(.8,offset=.1)],config(command_ms=40,reaction_ms=30))[0] is not None
+    assert select_receive_commit([prepared()],[evidence(.78,offset=.1)],config(command_ms=40,reaction_ms=30))[0] is None
+
+
+@pytest.mark.parametrize('estimates',[[],[evidence(.9)]])
+def test_missing_or_late_confirmation_does_not_block_prediction(estimates):
+    u=prepared()
+    chosen,cutoff,reason=select_receive_commit([u],estimates,config())
+    assert chosen is u and cutoff==pytest.approx(.86)
+    assert reason=='prediction_based_plan'
+    assert select_receive_commit([u],estimates,config(),until_s=.85)[0] is None
+
+
+def test_unconfirmed_newer_prediction_can_invalidate_or_refine():
+    e=evidence(offset=.1)
+    e['result']['receive']['confirmed']=False
+    assert select_receive_commit([prepared()],[e],config())[0] is None
+    fresh=prepared(at=.8,name='refined')
+    fresh['result']['return_plan']['contact_position'][0]+=.1
+    assert select_receive_commit([prepared(),fresh],[e],config())[0] is fresh
+
+
+def test_latest_valid_prediction_and_no_retrospective_replacement():
+    old=prepared();fresh=prepared(at=.8,name='latest')
+    late=prepared(hit=1.1,at=.9,name='too-late')
+    assert select_receive_commit([old,fresh,late],[],config())[0] is fresh
+    fresh['result']['receive']['valid_until_s']=.91
+    assert select_receive_commit([old,fresh],[],config())[0] is old
+
+
+def test_receive_detector_missing_samples_do_not_timeout_as_contradiction():
+    from ping_pong_sim.table_hit_detection import TableHitDetector
+    from ping_pong_sim.multiview_bearing import Observer
+    observers=[Observer([2,-.6,1]),Observer([2,.6,1])]
+    streams=[np.array([[1.,0.,1.9]]) for _ in observers]
+    for mandatory in (True,False):
+        detector=TableHitDetector(require_confirmation=mandatory)
+        detector.prefit=flight();detector._window=(1.465,1.535)
+        detector._predicted=(1.5,np.array([.4,0,.02]));detector._frozen=True
+        _,audit=detector.update(streams,observers)
+        assert audit['status']==('unconfirmed' if mandatory else 'suspected')
+        assert audit['confirmed_time_s'] is None
+
+
+def sparse_recording():
+    import json
+    from pathlib import Path
+    return json.loads((Path(__file__).parent/'fixtures/receive_sparse_case20.json').read_text())
+
+
+def test_uploaded_case20_commits_without_confirmed_bounce():
+    d=sparse_recording();cfg=TimingConfig(**d['timing'])
+    assert all(not e['result']['receive']['confirmed'] for e in d['estimates'])
+    chosen,cutoff,reason=select_receive_commit(d['updates'],d['estimates'],cfg)
+    assert chosen['id']=='plan:35' and cutoff==pytest.approx(.9394646259995716)
+    assert reason=='prediction_based_plan'
+    assert select_receive_commit(d['updates'],d['estimates'],cfg,until_s=cutoff-.001)[0] is None
+
+
+def test_uploaded_sparse_case20_executes_independent_native_contact():
+    from ping_pong_sim.timing_return import execute_return
+    d=sparse_recording();cfg=TimingConfig(**d['timing'])
+    record=execute_return(d['settings']['seed'],d['settings']['case'],
+        d['updates'],cfg,estimates=d['estimates'],follow=.05)
+    assert record['committed_update']=='plan:35'
+    assert record['receive_commit_reason']=='prediction_based_plan'
+    assert record['contact_count']==1 and record['legal_receive']
+    assert record['incoming_table_contacts'][0]['time_s']<record['contact_time']
+    assert record['contact_time']>=record['activation_s']>=CAPTURE_END_S
 
 
 def test_late_command_and_wrong_side_cannot_commit():
@@ -195,7 +263,7 @@ def test_camera_bearings_prepare_then_correct_and_execute_native_receive(monkeyp
     u=dict(id='camera-corrected',effective_s=.78,result=corrected,
            aware_point=plan['contact_position'],ignored_point=plan['contact_position'])
     estimates=[dict(available_s=.76,result=post)]
-    assert select_receive_commit([u],[],cfg)[0] is None
+    assert select_receive_commit([u],[],cfg)[0] is u
     record=timing_return.execute_return(20261207,0,[u],cfg,follow=.05,estimates=estimates)
     assert record['committed_update']==u['id']
     assert record['legal_receive'] and record['contact_count']==1
@@ -208,9 +276,9 @@ def test_camera_bearings_prepare_then_correct_and_execute_native_receive(monkeyp
     np.testing.assert_array_equal(np.asarray(record['positions'])[before],positions[before])
 
 
-def test_receive_commit_metrics_require_confirmation():
+def test_receive_commit_metrics_allow_prediction_without_confirmation():
     from ping_pong_sim.demos.closed_loop_demo import commit_metrics
-    assert not commit_metrics([prepared()],config())['return_plan_available_at_commit']
+    assert commit_metrics([prepared()],config())['return_plan_available_at_commit']
     m=commit_metrics([prepared()],config(),[evidence()])
     assert m['return_plan_available_at_commit'] and m['commit_cutoff_s']==pytest.approx(.86)
 

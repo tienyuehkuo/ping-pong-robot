@@ -29,7 +29,8 @@ class TableHitDetector:
     def __init__(self, *, surface_z=0., half_length=1.37, half_width=.7625,
                  window_s=.035, horizon_s=.9, min_per_camera=4,
                  angular_gate_rad=.006, max_fit_rms_rad=.004,
-                 position_tolerance_m=.08, refresh_check=None, iteration_callback=None, rail_loops=False):
+                 position_tolerance_m=.08, refresh_check=None, iteration_callback=None, rail_loops=False,
+                 require_confirmation=True):
         vals=(surface_z,half_length,half_width,window_s,horizon_s,
               angular_gate_rad,max_fit_rms_rad,position_tolerance_m)
         if not all(math.isfinite(v) for v in vals) or min(vals[1:])<=0 or min_per_camera<3:
@@ -46,6 +47,7 @@ class TableHitDetector:
         self._checkpoint=None
         self._refresh_allowed=True
         self.rail_loops=rail_loops
+        self.require_confirmation=require_confirmation
 
     @staticmethod
     def _streams(rows, observers):
@@ -237,7 +239,8 @@ class TableHitDetector:
                             self.postfit=candidate; self._confirmed=event; self._status='confirmed'
                             fit=self.postfit; segment='post'
                         else:self._status='unconfirmed'
-                    if latest>self._window[1]+.25 and self._confirmed is None:self._status='unconfirmed'
+                    if self.require_confirmation and latest>self._window[1]+.25 and self._confirmed is None:
+                        self._status='unconfirmed'
         except (ValueError,RuntimeError,np.linalg.LinAlgError) as exc:
             self._last_error=str(exc); fit=None; self._status='unconfirmed'; self._frozen=True
         audit=dict(status=self._status,segment=segment,latest_capture_s=latest,

@@ -19,7 +19,8 @@ def controller_callbacks(cameras, config, physical, target):
         if config.estimator_refresh and config.scheduler == 'concurrent':
             refresh = EstimationRefresh()
         table_hit_detector = TableHitDetector(
-            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops)
+            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops,
+            require_confirmation=not config.receive_after_bounce)
 
     def detect(capture):
         camera = capture['camera']
@@ -79,7 +80,7 @@ def controller_callbacks(cameras, config, physical, target):
             if (fit is None and config.receive_after_bounce and table_hit is not None
                     and table_hit.get('status') == 'suspected' and table_hit_detector.prefit is not None):
                 # Keep preparing from the frozen accepted prefit during the
-                # observation quarantine; commitment still needs confirmation.
+                # observation quarantine; missing confirmation does not block commitment.
                 fit = table_hit_detector.prefit
             if fit is None:
                 duration = perf_counter()-wall

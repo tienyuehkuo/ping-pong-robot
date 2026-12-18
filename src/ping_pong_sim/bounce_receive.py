@@ -1,7 +1,7 @@
 """Predict-ahead receive policy, using controller estimates and static models only.
 
-Prediction may prepare a plan. Execution commitment additionally requires a
-causally available, matching camera-confirmed rebound. No simulator imports.
+Prediction may prepare and commit a plan. Causally available newer estimates
+can invalidate it; missing bounce confirmation alone cannot. No simulator imports.
 """
 from dataclasses import dataclass
 import numpy as np
@@ -78,7 +78,7 @@ def rebound_prediction(fit, audit, side, horizon_s):
                    spin=np.asarray(rebound.spin).tolist(),epoch_s=float(rebound.epoch-1)),
         model=dict(type='provisional rigid impulse, static production-profile reference',
                    restitution=WORLD_PROFILE.reference_restitution,friction=.3),
-        confirmation_required=True,position_gate_m=POSITION_GATE_M,velocity_gate_m_s=VELOCITY_GATE_M_S,
+        confirmation_required=False,position_gate_m=POSITION_GATE_M,velocity_gate_m_s=VELOCITY_GATE_M_S,
         valid_until_s=_next_surface_time(rebound,horizon_s))
     return rebound,metadata
 
@@ -117,11 +117,12 @@ def _state_at(result, when):
     return p,v
 
 
-def confirmed_match(update, evidence):
+def estimate_match(update, evidence):
+    """Check a plan against an available rebound estimate, predicted or observed."""
     receive = evidence.get('receive') or {}
     prepared = update['result'].get('receive') or {}
     plan = update['result'].get('return_plan')
-    if not receive.get('confirmed') or not plan or evidence.get('blocks_previous_plan'):
+    if not receive or not plan or evidence.get('blocks_previous_plan'):
         return False
     if receive.get('receiving_side') != prepared.get('receiving_side'):
         return False
@@ -136,10 +137,15 @@ def confirmed_match(update, evidence):
             np.linalg.norm(v-plan['estimated_incoming_velocity']) <= VELOCITY_GATE_M_S)
 
 
+def confirmed_match(update, evidence):
+    """Diagnostic: agreement specifically with a camera-confirmed estimate."""
+    return bool((evidence.get("receive") or {}).get("confirmed")) and estimate_match(update, evidence)
+
+
 def select_receive_commit(updates, estimates, config, policy='aware', *, until_s=float('inf')):
     """Replay command/evidence availability; a committed hit cannot be revised.
 
-    Confirmation receives the same command/reaction delay as a plan. Later
+    Evidence receives the same command/reaction delay as a plan. Later
     commands cannot retrospectively replace a stroke committed earlier.
     """
     delay = (config.command_ms+config.reaction_ms)/1000
@@ -153,8 +159,10 @@ def select_receive_commit(updates, estimates, config, policy='aware', *, until_s
         if pending is not None:
             cutoff = pending['result']['return_plan']['deadline_s']-STROKE_BUFFER_S
             if cutoff < at and cutoff <= until_s:
-                if evidence is not None and confirmed_match(pending,evidence):
-                    return pending,cutoff,'camera_confirmed_matching_plan'
+                if evidence is None or estimate_match(pending,evidence):
+                    reason = ('camera_confirmed_matching_plan' if evidence is not None and
+                              confirmed_match(pending,evidence) else 'prediction_based_plan')
+                    return pending,cutoff,reason
                 pending = None
         if kind == 'evidence':
             evidence = value
@@ -168,16 +176,20 @@ def select_receive_commit(updates, estimates, config, policy='aware', *, until_s
             plan = value['result']['return_plan']
             receive = value['result'].get('receive') or {}
             cutoff = plan['deadline_s']-STROKE_BUFFER_S
-            if (value.get(policy+'_point') is not None and receive.get('confirmation_required')
+            if (value.get(policy+'_point') is not None and receive
                     and receive.get('receiving_side')==config.receiving_side
                     and plan['deadline_s']>receive.get('bounce_time_s',float('inf'))+.04
+                    and plan['deadline_s'] < receive.get('valid_until_s',float('inf'))-.02
+                    and plan['deadline_s'] <= config.hit_time_s
                     and CAPTURE_END_S <= cutoff <= config.hit_time_s
                     and at <= cutoff):
                 if (pending is None or evidence is None or
-                        not confirmed_match(pending,evidence) or confirmed_match(value,evidence)):
+                        not estimate_match(pending,evidence) or estimate_match(value,evidence)):
                     pending = value
     if pending is not None:
         cutoff = pending['result']['return_plan']['deadline_s']-STROKE_BUFFER_S
-        if cutoff <= until_s and evidence is not None and confirmed_match(pending,evidence):
-            return pending,cutoff,'camera_confirmed_matching_plan'
-    return None,None,'no_confirmed_matching_plan_before_commit'
+        if cutoff <= until_s and (evidence is None or estimate_match(pending,evidence)):
+            reason = ('camera_confirmed_matching_plan' if evidence is not None and
+                      confirmed_match(pending,evidence) else 'prediction_based_plan')
+            return pending,cutoff,reason
+    return None,None,'no_valid_plan_before_commit'

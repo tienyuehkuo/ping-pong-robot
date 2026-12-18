@@ -55,16 +55,20 @@ The backend query is `receive_after_bounce=true&receiving_side=1`.
   half at 80–750 mm height, before the next modeled table/net/floor event. Reserve
   160 ms for planning plus configured command/reaction/extra-plan delays. This
   margin is an engineering policy, not a compute-time or actuator guarantee.
-- A plan can commit only at its own hit time −40 ms, with causally available
-  camera-confirmed rebound evidence matching its contact position within 50 mm
-  and incoming velocity within 0.5 m/s. Confirmation incurs command/reaction delay
-  too. Holds invalidate pending plans. A coherent pending plan survives an
+- At its own hit time −40 ms, commit the latest valid completed plan, including
+  a prediction-based plan with no camera-confirmed bounce. Newer available
+  rebound estimates must agree within 50 mm contact position and 0.5 m/s incoming
+  velocity, and must place contact before the next surface event. Estimates incur
+  command/reaction delay too. Explicit rejection/holds invalidate pending plans;
+  missing confirmation alone does not. A coherent pending plan survives an
   incoherent replacement; later updates cannot rewrite an earlier committed hit.
+  Exports distinguish `prediction_based_plan` from `camera_confirmed_matching_plan`.
 - Incoming RGB acquisition ends at 750 ms. Every stroke cutoff is later than
   acquisition, so precomputed no-racket images cannot depict a counterfactual
   post-hit world. This finite-batch prototype cannot confirm a bounce after that
-  capture window. Such shots remain uncommitted misses; continuous sensing and
-  earlier hardware execution remain future work.
+  capture window, but can attempt a prediction-based receive. Sparse post-bounce
+  samples do not need to produce a full new fit before commitment. Continuous
+  sensing and earlier hardware execution remain future work.
 - Physical execution initializes the ball only at launch and independently steps
   table, net and moving-racket contacts. Exported `legal_receive` requires exactly
   one preceding table contact on the chosen half. Contact records score the

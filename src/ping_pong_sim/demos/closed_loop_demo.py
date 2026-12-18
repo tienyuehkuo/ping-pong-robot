@@ -134,7 +134,7 @@ def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,er
                 detections=detections,summary=summary,observations=observations,executions=executions,
                 estimates=pipeline.get('estimates',[]),
                 scheduler_execution=pipeline.get('execution',dict(backend='serial_virtual')),
-                table_hit_detection=dict(history=table_hits,scope=('Receive mode: prepare from predicted rebound; commit only with matching camera-confirmed rebound. Physical legality is scored independently.' if config.receive_after_bounce else 'Camera-only segmentation; fixed-hit diagnostic does not enforce legal-rally timing.')),
+                table_hit_detection=dict(history=table_hits,scope=('Receive mode: prepare and commit from predicted rebound; newer contradictory estimates invalidate plans. Camera confirmation refines but is not required. Physical legality is scored independently.' if config.receive_after_bounce else 'Camera-only segmentation; fixed-hit diagnostic does not enforce legal-rally timing.')),
                 note='Incoming detector+fit+inverse planning wall time charged 1:1. Receive mode uses adaptive hit time and camera-confirmed commitment; fixed mode commits at max(310ms,deadline-40ms). Unlimited racket stroke; no truth feedback. Outgoing observer is passive FIFO after incoming drains.'),assets
 
 
