@@ -19,7 +19,8 @@ def controller_callbacks(cameras, config, physical, target):
         if config.estimator_refresh and config.scheduler == 'concurrent':
             refresh = EstimationRefresh()
         table_hit_detector = TableHitDetector(
-            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops)
+            refresh_check=None if refresh is None else refresh.should_interrupt, rail_loops=config.rail_loops,
+            require_confirmation=not config.receive_after_bounce)
 
     def detect(capture):
         camera = capture['camera']
@@ -31,23 +32,38 @@ def controller_callbacks(cameras, config, physical, target):
         return value, duration
 
     def flight_result(fit, table_hit, streams):
+        original_fit = fit
+        receive = None
+        if physical and config.receive_after_bounce:
+            from .bounce_receive import rebound_prediction, correct_sparse_rebound, _next_surface_time
+            fit,receive = rebound_prediction(fit,table_hit,config.receiving_side,config.hit_time_s)
+            if not receive['confirmed']:
+                fit,correction = correct_sparse_rebound(fit,table_hit,streams,[c.observer for c in cameras])
+                receive['correction'] = correction
+                if correction['observations']:
+                    receive['source'] = correction['source']
+                    receive['valid_until_s'] = _next_surface_time(fit,config.hit_time_s)
+                    receive['state'] = dict(position=fit.position.tolist(),velocity=fit.velocity.tolist(),
+                        spin=fit.spin.tolist(),epoch_s=fit.epoch-1)
         # A precomputed policy curve allows causal dispatch after variable runtime.
         curve_end = 1+config.hit_time_s
-        if table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):
+        if receive is None and table_hit is not None and table_hit.get('segment')!='post' and table_hit.get('window_s'):
             curve_end = min(curve_end,table_hit['window_s'][0])
         grid = np.linspace(fit.epoch, max(fit.epoch,curve_end), 451)
         points = fit.predict(grid)
         if not np.isfinite(points).all():
             raise ValueError('nonfinite fitted curve')
-        result = dict(status=fit.status, retained=[len(s) for s in streams],
-                      estimator=dict(angular_rms_rad=fit.angular_rms_rad,
-                                     evaluations=fit.evaluations),
+        result = dict(status=original_fit.status, retained=[len(s) for s in streams],
+                      estimator=dict(angular_rms_rad=original_fit.angular_rms_rad,
+                                     evaluations=original_fit.evaluations),
                       curve_times_s=(grid-1).tolist(), curve_world=points.tolist(),table_hit=table_hit,
                       blocks_previous_plan=curve_end < 1+config.hit_time_s)
         if physical:
             result['_fit'] = fit
             result['return_plan'] = None
-        result['provisional'] = bool(fit.evaluations.get('provisional'))
+        if receive is not None:
+            result['receive'] = receive
+        result['provisional'] = bool(original_fit.evaluations.get('provisional'))
         return result
 
     def solve(snapshot, emit=None):
@@ -69,6 +85,11 @@ def controller_callbacks(cameras, config, physical, target):
                 fit = estimate(streams, [c.observer for c in cameras], angular_sigma_rad=.0015, spin_sigma_rad_s=100.)
             else:
                 fit, table_hit = table_hit_detector.update(streams, [c.observer for c in cameras])
+            if (fit is None and config.receive_after_bounce and table_hit is not None
+                    and table_hit.get('status') == 'suspected' and table_hit_detector.prefit is not None):
+                # Keep preparing from the frozen accepted prefit during the
+                # observation quarantine; missing confirmation does not block commitment.
+                fit = table_hit_detector.prefit
             if fit is None:
                 duration = perf_counter()-wall
                 return dict(status='table_hit_waiting',retained=[len(s) for s in streams],
@@ -79,7 +100,7 @@ def controller_callbacks(cameras, config, physical, target):
             result = flight_result(fit, table_hit, streams)
             estimate_end = perf_counter()-wall
             stages.append(dict(stage='incoming_estimation',start_offset_s=0.,end_offset_s=estimate_end))
-            if physical:
+            if physical and not config.receive_after_bounce:
                 result['_fit'] = fit
                 result['return_plan'] = None
         except FlightStepPending as exc:
@@ -143,7 +164,13 @@ def controller_callbacks(cameras, config, physical, target):
                     result.update(return_plan=None, rail_continue=False)
             else:
                 options = {} if emit is None else dict(on_feasible_candidate=candidate, warm_start=incumbent)
-                result['return_plan'] = (plan_return(fit, config.hit_time_s, target, **options)
+                deadline = config.hit_time_s
+                if config.receive_after_bounce and fit is not None and not result.get('blocks_previous_plan'):
+                    from .bounce_receive import choose_interception
+                    deadline = choose_interception(fit,result['receive'],config,
+                        result.pop('_planning_dispatch_s',0.),result.pop('_planning_allowance_s',.04))
+                    result['receive']['hit_time_s'] = deadline
+                result['return_plan'] = (plan_return(fit, deadline, target, **options)
                     if fit is not None and not result.get('blocks_previous_plan') else None)
             if emit is not None and result['return_plan'] is not None:
                 incumbent = result['return_plan']

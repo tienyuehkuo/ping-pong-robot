@@ -15,6 +15,7 @@ from ..world_profile import WORLD_PROFILE
 from ..virtual_time import TimingConfig, timing_query_values
 from ..timing_return import ReturnTarget
 from .rgb_demo import validate
+from .return_targets import query_target, TARGET_GALLERY_VERSION
 
 EXPERIMENTS = {
     'return': ('Physical camera return', 'closed_loop_demo.html'),
@@ -31,14 +32,15 @@ def profile():
                 validity='Provisional simulation assumptions, not experimentally validated')
 
 
-def configuration(query):
+def configuration(query, *, physical=False):
     def value(key, default): return query.get(key, [default])[0]
     seed, case, mode = int(value('seed', 20261207)), int(value('case', 0)), value('mode', 'clean')
     validate(seed, case, mode)
-    timing = TimingConfig(**timing_query_values(query))
-    target = ReturnTarget(**{k: float(value('target_'+k, 0)) for k in ReturnTarget.__dataclass_fields__
-                             if 'target_'+k in query})
-    return dict(seed=seed, case=case, mode=mode, timing=asdict(timing), target=asdict(target))
+    timing = TimingConfig(**timing_query_values(query,physical=physical))
+    target_mode, target = query_target(query, seed, case, timing)
+    return dict(seed=seed, case=case, mode=mode, timing=asdict(timing),
+                target=asdict(target), target_mode=target_mode,
+                target_gallery_version=TARGET_GALLERY_VERSION if target_mode == 'varied' else None)
 
 
 class Lab:
@@ -59,7 +61,8 @@ class Lab:
             if experiment == 'camera': batch, assets = rgb_demo.make_batch(*args)
             else:
                 batch, assets = timing_demo.make_batch(*args, TimingConfig(**(config['timing'] if experiment == 'return' else
-                    dict(config['timing'], anytime=False, rail_loops=False))),
+                    dict(config['timing'], anytime=False, rail_loops=False, receive_after_bounce=False,
+                         hit_time_s=.45 if config['timing'].get('receive_after_bounce') else config['timing']['hit_time_s']))),
                     physical=experiment == 'return', target=ReturnTarget(**config['target']))
         elif experiment == 'comparison':
             from .interception_demo import make_pair
@@ -72,8 +75,10 @@ class Lab:
         run_id = uuid4().hex
         native_case = batch.pop('_case', None)
         deviations = []
+        if experiment != 'return' and config['timing'].get('receive_after_bounce'):
+            deviations.append('Receive-after-bounce retained in shared config but applied only to physical return; timing diagnostic uses fixed 450 ms horizon.')
         if experiment == 'comparison':
-            deviations = ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
+            deviations += ['Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
                           'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.']
         if experiment != 'return' and config['timing'].get('anytime'):
             deviations.append('Anytime mode is retained but applies only to the concurrent physical-return experiment.')
@@ -130,6 +135,7 @@ def page(experiment):
     html = html.replace('<script>', shell+'<script>', 1)
     # Initialize shared settings before the viewer's initial generation.
     if experiment in ('return', 'camera', 'timing'):
+        html = html.replace('requestAnimationFrame(tick);receiveControls();generate();', 'requestAnimationFrame(tick);window.labRestore();generate();')
         html = html.replace('requestAnimationFrame(tick);generate();', 'requestAnimationFrame(tick);window.labRestore();generate();')
     elif experiment == 'comparison':
         html = html.replace("fetch(path,", r"fetch('./'+path.replace(/^\//,''),")
@@ -172,7 +178,7 @@ def handler(lab):
                     if not url.path.endswith('/'):
                         self.send_response(302); self.send_header('Location', url.path+'/'); self.end_headers(); return
                     return self.send(200, page(experiment), 'text/html; charset=utf-8')
-                if action == 'generate': return self.send(200, lab.generate(experiment, configuration(q)))
+                if action == 'generate': return self.send(200, lab.generate(experiment, configuration(q,physical=experiment=='return')))
                 run_id = q.get('revision', q.get('run', ['']))[0]
                 run = lab.runs[run_id]
                 if run['batch']['provenance']['experiment'] != experiment: raise ValueError('run experiment mismatch')

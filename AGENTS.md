@@ -75,6 +75,16 @@ Do not assert that the timestamp-ignored baseline must miss: finite racket
 geometry can still hit, and measured runtimes change selected plans across hosts.
 Use fixed modeled costs only in functional test fixtures, retain measured timing
 in the running demo, and cover controlled hit/miss geometries separately.
+For receive execution, contact count or legal-bounce ordering alone is insufficient:
+check activation overlap/penetration, outgoing direction and velocity, and actual
+target error separately from predictor error. A generous regression bound must
+never be reported as meeting the user target tolerance.
+Receive opportunities are selected spatially near the receiving end edge; derive
+their deadlines from predicted arrival, without a fixed acquisition-horizon floor.
+When allowing early strokes, close prerecorded no-racket acquisition causally at
+commitment, preserve every earlier captured frame, and exclude later captures
+from processing and export. Incoming-table coverage alone is not controller
+interception or return-quality acceptance.
 Lesson: Mac Docker build failed on this invalid assertion, 2026-12-08.
 
 ## Repository hygiene

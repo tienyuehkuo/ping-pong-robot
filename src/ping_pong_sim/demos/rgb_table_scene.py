@@ -48,17 +48,65 @@ FLIGHT_FAMILIES = (
 )
 
 
-def flight_info(seed, index):
-    p, v, spin = launch(seed, index)
-    return dict(family=index//2 % len(FLIGHT_FAMILIES),
-                name=FLIGHT_FAMILIES[index//2 % len(FLIGHT_FAMILIES)][0],
+# Deliberate scenario definition, independent of controller predictions/results.
+# Bounded variations are drawn once, never rejected/resampled to manufacture hits.
+RECEIVE_FAMILIES_V1 = (
+    ('Table receive · standard', .45, 3.2, 1.8, 0., 0., (0.,25.,0.)),
+    ('Table receive · faster', .40, 3.8, 1.5, 0., 0., (0.,35.,0.)),
+    ('Table receive · higher', .55, 2.8, 2.0, 0., 0., (0.,-15.,0.)),
+    ('Table receive · diagonal L→R', .45, 3.3, 1.7, -.2, .45, (0.,20.,0.)),
+    ('Table receive · diagonal R→L', .45, 3.3, 1.7, .2, -.45, (0.,20.,0.)),
+    ('Table receive · descending', .80, 3.5, .2, -.1, .15, (0.,-15.,0.)),
+    ('Table receive · topspin', .45, 3.5, 1.9, .1, -.1, (0.,60.,0.)),
+    ('Table receive · sidespin', .45, 3.2, 1.8, -.1, .1, (0.,0.,60.)),
+)
+
+RECEIVE_FAMILIES = (
+    ('Table receive · standard drive', .45, 3.3, 1.6, 0., 0., (0.,25.,0.)),
+    ('Table receive · fast low drive', .30, 5.0, 1.35, 0., 0., (0.,40.,0.)),
+    ('Table receive · high arc', .65, 3.2, 1.8, 0., 0., (0.,-20.,0.)),
+    ('Table receive · wide crosscourt L→R', .45, 3.6, 1.6, -.50, 1.5, (0.,20.,0.)),
+    ('Table receive · wide crosscourt R→L', .45, 3.6, 1.6, .50, -1.5, (0.,20.,0.)),
+    ('Table receive · high descending', 1.15, 3.8, -.45, -.25, .2, (0.,-15.,0.)),
+    ('Table receive · strong topspin', .50, 4.0, 1.8, .25, -.2, (0.,120.,0.)),
+    ('Table receive · strong sidespin', .45, 3.5, 1.6, -.25, .3, (0.,0.,120.)),
+    ('Table receive · short backspin', .40, 3.1, 1.6, .15, -.2, (0.,-70.,0.)),
+    ('Table receive · deep drive', .45, 5.1, 1.5, -.15, .2, (0.,25.,0.)),
+    ('Table receive · wide left lane', .50, 3.5, 1.5, -.48, 0., (0.,35.,0.)),
+    ('Table receive · wide right lane', .50, 3.5, 1.5, .48, 0., (0.,35.,0.)),
+)
+
+
+def receive_gallery(config):
+    """One selection shared by capture, execution and exported metadata."""
+    if not config.receive_after_bounce or config.launch_set == 'stress':
+        return False
+    return 'v1' if config.launch_set == 'receive_v1' else True
+
+
+def flight_info(seed, index, *, receive=False):
+    p, v, spin = launch(seed, index,receive=receive)
+    families = (RECEIVE_FAMILIES_V1 if receive == 'v1' else RECEIVE_FAMILIES) if receive else FLIGHT_FAMILIES
+    return dict(family=index//2 % len(families),launch_set='table_receive' if receive else 'stress',
+                gallery_version=('v1' if receive == 'v1' else 'v2') if receive else 'stress_v1',
+                name=families[index//2 % len(families)][0],
                 position_m=p.tolist(), velocity_m_s=v.tolist(), spin_rad_s=spin.tolist(),
-                speed_m_s=float(np.linalg.norm(v)), families=[s[0] for s in FLIGHT_FAMILIES])
+                speed_m_s=float(np.linalg.norm(v)), families=[s[0] for s in families])
 
 
-def launch(seed, index):
+def launch(seed, index, *, receive=False):
     rng = np.random.default_rng([seed, index//2, 920])
     sign = 1 if index % 2 == 0 else -1
+    if receive == 'v1':
+        _,z,speed,vz,y,vy,spin=RECEIVE_FAMILIES_V1[index//2 % len(RECEIVE_FAMILIES_V1)]
+        return (np.array([-sign*rng.uniform(1.0,1.1),y+rng.uniform(-.02,.02),z+rng.uniform(-.01,.01)]),
+                np.array([sign*speed*rng.uniform(.98,1.02),sign*vy+rng.uniform(-.03,.03),vz+rng.uniform(-.04,.04)]),
+                sign*np.array(spin,dtype=float))
+    if receive:
+        _,z,speed,vz,y,vy,spin=RECEIVE_FAMILIES[index//2 % len(RECEIVE_FAMILIES)]
+        return (np.array([-sign*rng.uniform(1.0,1.16),sign*(y+rng.uniform(-.08,.08)),z+rng.uniform(-.035,.035)]),
+                np.array([sign*speed*rng.uniform(.93,1.07),sign*(vy+rng.uniform(-.16,.16)),vz+rng.uniform(-.12,.12)]),
+                np.array([sign,sign,1])*(np.array(spin,dtype=float)*rng.uniform(.7,1.3)+rng.uniform(-10.,10.,3)))
     _, z, speed, vz, y, vy, spin = FLIGHT_FAMILIES[index//2 % len(FLIGHT_FAMILIES)]
     # No acceptance filtering: hard/out-of-view cases remain in the gallery.
     return (np.array([-sign*rng.uniform(1.0, 1.2), y+rng.uniform(-.05, .05), z+rng.uniform(-.025, .025)]),
@@ -66,17 +114,17 @@ def launch(seed, index):
             sign*np.array(spin, dtype=float))
 
 
-def simulate(seed, index, times):
+def simulate(seed, index, times, *, allow_contacts=False, receive=False):
     model = mujoco.MjModel.from_xml_string(scene_xml()); data = mujoco.MjData(model)
-    data.qpos[:3], data.qvel[:3], data.qvel[3:6] = launch(seed, index)
+    data.qpos[:3], data.qvel[:3], data.qvel[3:6] = launch(seed, index,receive=receive)
     aero = Aerodynamics(); ball = model.body('ball').id
     velocity = np.zeros(6); positions = []
     mujoco.mj_forward(model, data)
     for t in times:
         while data.time < t-1e-12:
-            model.opt.timestep = min(.0001, t-data.time)
+            model.opt.timestep = min(WORLD_PROFILE.timestep_s if allow_contacts else .0001, t-data.time)
             mujoco.mj_step1(model, data)
-            if data.ncon:
+            if data.ncon and not allow_contacts:
                 raise ValueError('flight touched table/net: collision-free solver window invalid')
             mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, ball, velocity, 0)
             force, torque = aero.wrench(velocity[3:], velocity[:3])
@@ -86,21 +134,21 @@ def simulate(seed, index, times):
     return np.array(positions)
 
 
-def capture_schedule(seed, index):
+def capture_schedule(seed, index, *, end_s=.3):
     result = []
     for i, phase in enumerate((0., .007)):
         rng = np.random.default_rng([seed, index, i+400])
-        ts = np.arange(phase, .300001, 1/30)
+        ts = np.arange(phase, end_s+.000001, 1/30)
         ts += rng.uniform(-.0005, .0005, len(ts))
-        ts = ts[(ts >= 0) & (ts <= .3)]
+        ts = ts[(ts >= 0) & (ts <= end_s)]
         result.append(ts[rng.random(len(ts)) >= .1])
     return result
 
 
-def render_case(seed, index, width=640, height=480):
-    times = capture_schedule(seed, index)
+def render_case(seed, index, width=640, height=480, *, capture_end_s=.3, allow_contacts=False, receive=False):
+    times = capture_schedule(seed, index, end_s=capture_end_s)
     union = np.unique(np.r_[times[0], times[1], .45])
-    positions = simulate(seed, index, union)
+    positions = simulate(seed, index, union, allow_contacts=allow_contacts,receive=receive)
     model = mujoco.MjModel.from_xml_string(scene_xml()); data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     calibrations, frames, targets = [], [], []

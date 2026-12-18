@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from ping_pong_sim.demos import timing_demo as demo
 from ping_pong_sim.demos.timing_demo import make_batch
+from ping_pong_sim.virtual_time import TimingConfig
 
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER') != '1',reason='native rendering opt-in')
@@ -36,7 +37,8 @@ def test_camera_to_physical_contact_to_outgoing_rgb(monkeypatch):
                               verification_candidates=1,dt=.064,verify_dt=.001)
     monkeypatch.setattr(timing_return,'plan_return',
                         lambda fit,deadline,target=None:real_plan(fit,deadline,target,search_config=search))
-    batch,assets=make_batch(physical=True)
+    # Preserve this established fixed-hit fixture explicitly as receive becomes default.
+    batch,assets=make_batch(physical=True,config=TimingConfig())
     aware=batch['summary']['aware']
     assert batch['table_hit_detection']['history']
     assert batch['events'][0]['table_hit_detection'] is None
@@ -94,7 +96,7 @@ def test_camera_to_physical_contact_to_outgoing_rgb(monkeypatch):
 
 @pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER') != '1',reason='native rendering opt-in')
 def test_blank_rgb_never_invents_return_or_outgoing_state():
-    batch,_=make_batch(mode='blank',physical=True)
+    batch,_=make_batch(mode='blank',physical=True,config=TimingConfig())
     for policy in ('aware','ignored'):
         assert batch['summary'][policy]['contact_count']==0
         assert batch['summary'][policy]['committed_update'] is None

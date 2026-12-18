@@ -24,7 +24,142 @@ failures, and does not try to send a second response. Overlapping identical
 generation requests share one computation; a later explicit Generate still
 starts a fresh measured run. Keep the tab open while the first run generates.
 
-## Closed loop
+## Scenario return targets
+
+The return viewer now defaults to **Target → Varied tabletop targets**. Next scenario
+varies the requested return as well as the incoming ball. Target gallery v2_tabletop uses
+a separate seed/case random stream, without changing incoming draws or filtering
+by solver/world success. For the selected receiving half, targets lie on the
+opposite half: depth 0.45–1.20 m, lateral position ±0.60 m, and arrival
+0.32–0.50 s after the scheduled hit. Target height is the canonical table surface
+plus ball radius (currently 0.02 m), so the ball bottom touches the tabletop at
+the requested point. X/Y remain at least 160 mm inside outer edges. Tolerance
+remains 50 mm. The old v1 gallery used airborne heights; saved explicit targets
+remain unchanged.
+
+The unchanged solver still optimizes a ball-centre position at a specified time.
+These tabletop aims do not guarantee net clearance, a descending arrival or a
+legal first outgoing bounce. Existing point/time error scoring remains separate
+from landing-in acceptance; reaching the target tolerance alone is not proof of
+a legal return. World/net physics and calibration are unchanged.
+
+The displayed target values update to the server-selected target after generation.
+Choose **Fixed / manual** to edit and preserve a target across scenarios. Existing
+API requests with explicit target coordinates and no `target_mode` remain fixed;
+`target_mode=varied` explicitly requests the scenario target even if stale displayed
+coordinates accompany it. New physical API requests without target fields default
+to varied. Lab provenance records the resolved target, selection mode and gallery
+version; the standalone viewer records the same mode/version. Existing recordings
+and low-level physical fixtures retain their explicitly supplied targets.
+
+## Default predict-ahead receive prototype
+
+**Incoming scenarios:** receive mode now uses a dedicated table-receive gallery
+with 12 visibly varied families: standard, fast low, high arc, two crosscourt
+directions, high descending, strong topspin/sidespin, short backspin, deep drive,
+and two wide lanes. Forward speed centers span 3.1–5.1 m/s, launch heights
+0.30–1.15 m, and crosscourt lateral speed reaches ±1.5 m/s. Within each family,
+position varies by up to ±80 mm laterally and ±35 mm vertically, forward speed
+by ±7%, lateral/vertical velocity by ±0.16/0.12 m/s, and spin magnitude by ±30%
+plus ±10 rad/s per axis. Seed/case variations are deterministic and drawn once,
+with no outcome-based rejection or resampling. **Next scenario** advances to the
+next family; after twelve clicks, families repeat with fresh variations.
+The old eight-family gallery is retained as **Legacy table receives (replay)**
+(`launch_set=receive_v1`). Old recorded detections require that version when
+replayed against native execution; their original `auto` referred to v1.
+New exports include `flight.gallery_version`; curated old fixtures explicitly
+select v1 without changing their measurements or quality assertions.
+The original fast/wide/off-table stress gallery remains available under
+**Advanced settings → Incoming shots → Original stress gallery**
+(`launch_set=stress`). Fixed-hit and other diagnostic scenes retain their old
+launches. Captures, execution and exported flight metadata use the same selected
+launch definition. Changing the input gallery does not change table/net physics,
+racket calibration, controller search, or guarantee a successful return.
+
+Physical return now opens in **Predict ahead / confirm rebound** mode. In Advanced
+settings, select the receiving half (+X or −X), or explicitly choose **Fixed-hit
+diagnostic** to reproduce the older demo. Existing saved Lab settings migrate once
+to the new default; subsequent explicit selections are retained. Receive mode defaults to a
+1.2 s planning horizon (850–1400 ms); this is a maximum, not a fixed hit time.
+The backend query is `receive_after_bounce=true&receiving_side=1`.
+
+- While the ball is incoming, the camera fit predicts a table impact and applies
+  the existing rigid bounce model using the static production-profile reference
+  restitution and friction 0.3. These are provisional simulation assumptions,
+  not measured physical material calibration. No MuJoCo search rollouts occur.
+- Planning starts before confirmation. The unchanged accepted return solver
+  receives the predicted post-bounce flight. During impact quarantine, the frozen
+  trusted prefit can still prepare plans. Confirmed camera postfits replace the
+  bounce-model extrapolation and allow corrected plans. Before a full postfit is
+  observable, every unique bearing beyond the impact uncertainty window can
+  update a rebound MAP estimate, even from one camera. Each snapshot refits its
+  complete post-window history against the same predicted bounce prior, avoiding
+  repeated counting of an earlier posterior. Position/velocity corrections and
+  weakly observed spin uncertainty are exported. The prior scales (15/15/5 mm
+  position, 1 m/s velocity, 30 rad/s spin) and 1.5 mrad bearing noise are explicit
+  engineering assumptions, not calibrated statistical guarantees.
+- Prefer an interception region 250 mm inside to 350 mm beyond the receiving
+  end edge, at 80–750 mm height and after bounce +80 ms. Sample the predicted
+  trajectory every 5 ms and choose the feasible point closest to the edge; its
+  arrival determines the contact time. If the region is no longer feasible, use
+  the closest feasible point on the remaining receiving-half trajectory before
+  the next modeled table/net/floor event. Reserve the observed last planning cost
+  ×1.25 (minimum 10 ms, initial estimate 40 ms ×1.25), command/reaction/extra-plan
+  delays, and the 40 ms stroke buffer. Actual completion/command availability
+  still gates execution. The reserve is an engineering estimate, not a latency
+  or actuator guarantee.
+- At its own hit time −40 ms, commit the latest valid completed plan, including
+  a prediction-based plan with no camera-confirmed bounce. Newer available
+  rebound estimates must agree within 50 mm contact position and 0.5 m/s incoming
+  velocity, and must place contact before the next surface event. Estimates incur
+  command/reaction delay too. Explicit rejection/holds invalidate pending plans;
+  missing confirmation alone does not. A coherent pending plan survives an
+  incoherent replacement; later updates cannot rewrite an earlier committed hit.
+  Exports distinguish `prediction_based_plan` from `camera_confirmed_matching_plan`.
+- Incoming RGB acquisition has a maximum 750 ms horizon and closes earlier at
+  stroke commitment. The scheduler selects commitment from completed controller
+  work, never world contact truth. Prerecorded no-racket frames at/after that
+  boundary are not acquired, processed, or exported; earlier captured frames
+  retain their timestamps and drain even if delivery occurs after commitment.
+  The same boundary is enforced in virtual, process-isolated and serial lanes.
+  Exports identify not-acquired frame IDs separately from frame drops. Missing
+  camera confirmation still permits a prediction-based attempt.
+- Physical execution initializes the ball only at launch and independently steps
+  table, net and moving-racket contacts. Exported `legal_receive` requires exactly
+  one preceding table contact on the chosen half. Contact records score the
+  result; they never gate control. The racket starts 80 mm retracted from its
+  solved linear stroke and follows a cubic normal approach that joins the solved
+  pose, velocity and zero normal acceleration at contact. Placement/reach/speed
+  remain unconstrained. This is prediction-only clearance, not a guarantee against
+  arbitrary unknown ball-state errors. Exported activation overlap and maximum
+  penetration are evaluator diagnostics, never controller feedback.
+  This is a one-receive prototype, not a complete
+  serve/rally rules engine. Net contact and missed/late plans remain visible.
+- Outgoing acquisition and target scoring use the selected hit time, not the
+  maximum horizon or truth-selected actual contact. An intercepted return may
+  still miss the target or net; inverse search and flight remain unchanged. The
+  requested outgoing overlay now samples relative to the solver launch epoch,
+  starting exactly at the planned contact point.
+
+Recorded-bearing audit (no rendering or production-throughput claim):
+
+```bash
+python -m ping_pong_sim.experiments.receive_recording_audit recording.json --output results/receive-audit.json
+```
+
+Add `--process-lanes` to measure the production process-isolated scheduler;
+`--trace-output results/receive-trace.json` writes compact completion diagnostics.
+This reuses exported RGB detections and capture timestamps, measures new
+estimation/planning costs, then independently executes the selected racket.
+It reports actual target error separately from predictor error; a clean contact
+alone does not establish target success.
+
+Receive mode preserves process-isolated finish-then-latest scheduling and cold
+return solves; experimental anytime/rail/refresh modes cannot be combined with
+it. Other Lab components retain the configuration as provenance without applying
+receive mode; the timing-only diagnostic uses its fixed 450 ms horizon.
+
+## Closed loop (optional fixed-hit diagnostic)
 
 1. Two same-side cameras produce asynchronous RGB captures of the actual incoming
    launch, through 300 ms. Calibration/clock offsets are supplied.

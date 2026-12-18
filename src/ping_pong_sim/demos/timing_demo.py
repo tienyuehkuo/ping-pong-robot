@@ -7,7 +7,7 @@ from time import perf_counter
 import numpy as np
 from ..experiments.rgb_bearing_audit import degrade
 from .rgb_demo import png, handler, validate
-from .rgb_table_scene import render_case, flight_info
+from .rgb_table_scene import render_case, flight_info, receive_gallery
 from ..virtual_time import TimingConfig, run_pipeline, timing_query_values
 from .timing_render import render
 
@@ -34,12 +34,19 @@ def plan_points(update, deadline):
 
 
 def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=False, target=None):
-    config = config or TimingConfig()
+    config = config or (TimingConfig(receive_after_bounce=True,hit_time_s=1.2) if physical else TimingConfig())
     if config.rail_loops and not physical:
         raise ValueError('rail_loops requires physical=True')
+    if config.receive_after_bounce and not physical:
+        raise ValueError('receive_after_bounce requires the physical return demo')
     validate(seed, case, mode)
     started = perf_counter()
-    times, cameras, images, _, _ = render_case(seed, case)
+    if config.receive_after_bounce:
+        from ..bounce_receive import CAPTURE_END_S
+        times, cameras, images, _, _ = render_case(seed, case,capture_end_s=CAPTURE_END_S,allow_contacts=True,
+                                                 receive=receive_gallery(config))
+    else:
+        times, cameras, images, _, _ = render_case(seed, case)
     assets, captures, metadata = {}, [], []
     rngs = [np.random.default_rng([seed, case, i+500]) for i in range(2)]
     for camera, ts in enumerate(times):
@@ -65,6 +72,12 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
 
     pipeline = run_pipeline(captures, config, detect, solve, seed=seed+case, realtime=True,
                             plan=plan if physical else None, refresh=refresh, process_callbacks=process_callbacks)
+    if config.receive_after_bounce:
+        acquired = {d['id'] for d in pipeline['deliveries']}
+        omitted = [c for c in metadata if c['id'] not in acquired]
+        metadata = [c for c in metadata if c['id'] in acquired]
+        for c in omitted:
+            assets.pop((c['camera'],c['frame'],False),None)
     observation_audit = [dict(id=j['id'], **j['detection']) for j in pipeline['jobs']
                          if j.get('detection') is not None]
     solve_errors = [value['error'] for j in pipeline['jobs']
@@ -86,7 +99,9 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     for update in pipeline['updates']:
         failed = not update['result']['curve_times_s']
         update['usable'] = update['activated'] and not failed
-        update['aware_point'], update['ignored_point'] = (plan_points(update, config.hit_time_s)
+        deadline = ((update['result'].get('return_plan') or {}).get('deadline_s',config.hit_time_s)
+                    if config.receive_after_bounce else config.hit_time_s)
+        update['aware_point'], update['ignored_point'] = (plan_points(update, deadline)
             if not failed else (None, None))
         # Optional audit-only path: no truth state is available to either callback.
     active_updates = [u for u in pipeline['updates'] if u['usable'] and u['aware_point'] is not None]

@@ -21,6 +21,58 @@ def test_shared_configuration_and_validation():
     with pytest.raises(ValueError): configuration(dict(delivery_ms=['nan']))
 
 
+def test_receive_configuration_retained_but_not_applied_to_timing(monkeypatch):
+    from ping_pong_sim.demos import timing_demo
+    calls=[]
+    def batch(seed,case,mode,config,**kwargs):
+        calls.append((config,kwargs))
+        return {},{}
+    monkeypatch.setattr(timing_demo,'make_batch',batch)
+    cfg=configuration(dict(receive_after_bounce=['true']))
+    result=Lab().generate('timing',cfg)
+    used,options=calls[0]
+    assert not used.receive_after_bounce and used.hit_time_s==.45
+    assert not options['physical']
+    assert result['provenance']['config']['timing']['receive_after_bounce']
+    assert any('Receive-after-bounce' in d for d in result['provenance']['deviations'])
+
+
+def test_receive_ui_is_default_and_shared_navigation_preserves_horizon():
+    html=page('return').decode()
+    assert 'id="receive_after_bounce"' in html and 'id="receiving_side"' in html
+    assert 'window.receiveControls?.()' in html
+    assert "Number(shared.hit_ms||1200)/1000" in html
+    assert 'batch.executions.aware.hit_time_s' in html
+    assert html.index('Predict ahead / confirm rebound (default)') < html.index('Fixed-hit diagnostic</option>')
+    assert 'value="1200" min="850" max="1400"' in html
+    assert 'shared.receive_default_v2=true' in html
+    assert 'requestAnimationFrame(tick);window.labRestore();generate();' in html
+
+
+def test_physical_api_defaults_to_receive_but_explicit_fixed_mode_remains():
+    from ping_pong_sim.demos.closed_loop_demo import generate_query
+    cfg=configuration({},physical=True)['timing']
+    assert cfg['receive_after_bounce'] and cfg['hit_time_s']==1.2
+    assert not configuration({})['timing']['receive_after_bounce']
+    legacy=configuration(dict(receive_after_bounce=['false']),physical=True)['timing']
+    assert not legacy['receive_after_bounce'] and legacy['hit_time_s']==.45
+    class Demo:
+        def generate(self,*args):return args[3]
+    assert generate_query(Demo(),{}).receive_after_bounce
+    assert not generate_query(Demo(),dict(receive_after_bounce=['false'])).receive_after_bounce
+
+
+def test_receive_gallery_menu_lists_all_families_and_keeps_next_direction():
+    from ping_pong_sim.demos.rgb_table_scene import RECEIVE_FAMILIES
+    html=page('return').decode()
+    for i,family in enumerate(RECEIVE_FAMILIES):
+        assert f'<option value="{i}">{family[0]}</option>' in html
+    assert "Number($('case').value)+2" in html
+    assert 'value="receive_v1"' in html
+    legacy=configuration(dict(launch_set=['receive_v1']),physical=True)
+    assert legacy['timing']['launch_set']=='receive_v1'
+
+
 def test_run_recording_isolated_assets_and_provenance():
     lab=Lab(dict(camera=fake, timing=fake))
     c=configuration({}); a=lab.generate('camera',c); b=lab.generate('timing',c)
