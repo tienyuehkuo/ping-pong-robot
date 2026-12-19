@@ -17,6 +17,8 @@ def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnP
     from ..virtual_time import TimingConfig
     timing = TimingConfig(**config['timing'])
     events, accepted, rejected = [], [], []
+    preparations, preparation_rejections = [], []
+    preparing = {}
     serial = 0
     def post(when, priority, callback):
         nonlocal serial
@@ -32,10 +34,35 @@ def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnP
             raise ValueError('cannot execute a retrospective command')
         world.advance(now)
         world.install(command['side'], command['update'], command['cutoff_s'], command['origin_s'])
+        preparing.pop(command['side'],None)
         accepted.append(dict(side=command['side'], time_s=now,
             hit_time_s=command['origin_s']+command['update']['result']['return_plan']['deadline_s']))
+    def preparation_sink(command):
+        if abs(now-command['time_s'])>1e-7:
+            raise ValueError('cannot execute a retrospective preparation')
+        if now>duration or (command['kind']=='prepare' and len(accepted)>=budget):
+            preparation_rejections.append(dict(side=command['side'],time_s=now,reason='recording_budget'))
+            return
+        if command['kind']=='cancel_preparation' and preparing.get(command['side'])!=(command['segment'],command['update_id']):
+            preparation_rejections.append(dict(side=command['side'],time_s=now,reason='superseded_cancellation'))
+            return
+        world.advance(now)
+        if command['kind']=='prepare':
+            result=world.prepare(command['side'],command['update'],now,command['origin_s'])
+        elif command['kind']=='cancel_preparation':
+            result=world.cancel_preparation(command['side'],now)
+        else:
+            raise ValueError('unknown preparation command')
+        entry=dict(side=command['side'],time_s=now,kind=command['kind'],segment=command['segment'])
+        if command['kind']=='prepare':entry['update_id']=command['update']['id']
+        if result is None:
+            preparation_rejections.append(dict(entry,reason='too_late_or_inactive'))
+        else:
+            preparations.append(dict(entry,motion=result))
+            if command['kind']=='prepare':preparing[command['side']]=(command['segment'],command['update']['id'])
+            else:preparing.pop(command['side'],None)
     peers = {side:peer_factory(side, world.cameras(side), timing, post, command_sink,
-        seed=seed, case=case) for side in (1,-1)}
+        seed=seed, case=case,preparation_sink=preparation_sink) for side in (1,-1)}
     for side, peer in peers.items():
         rng = random.Random(seed+case+(0 if side==1 else 100003))
         schedules = capture_schedule(seed, case+(0 if side==1 else 100003), end_s=duration)
@@ -60,4 +87,5 @@ def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnP
         max((c['hit_time_s']+.06 for c in accepted), default=0.)))
     return peers, dict(recording_duration_s=duration,command_budget=budget,
         accepted_commands=accepted,rejected_commands=rejected,
+        preparations=preparations,preparation_rejections=preparation_rejections,
         stop_reason='recording_duration_limit')

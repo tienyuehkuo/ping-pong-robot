@@ -91,6 +91,43 @@ its older short-strike execution; the ten-arm kinematic gallery is unchanged.
 Camera acquisition, recognition, immutable-snapshot solve scheduling, ball/world
 parameters, net geometry and frozen contact calibration are unchanged.
 
+## Early preparation from solver updates
+
+Before final commitment, every completed solution becomes a preparation candidate
+only after its command/reaction delay. The existing receive selector applies the
+same side, predicted-bounce validity, interception lifetime, evidence matching and
+invalidation rules; preparation does not require camera bounce confirmation.
+It can return an eligible pending plan before the 40 ms commit cutoff without
+committing it. Solver snapshot/finish-then-latest scheduling is unchanged.
+
+A separate preparation-command channel moves the persistent racket toward a rest
+pose behind the beginning of the planned strike. For the nominal 40 ms final
+buffer and 10 ms contact lead, the staging centre is the planned contact centre
+minus 0.025 seconds times the solved surface velocity. This matches the travel
+of a nominal rest-to-strike acceleration segment plus its contact lead. It is a
+geometric staging heuristic, not a collision-free placement guarantee.
+
+Each preposition uses the current full pose/motion state, a C2 transition lasting
+at most 180 ms and ending no later than commitment, then holds at rest if early.
+New effective eligible solution IDs smoothly retarget this motion; duplicate
+notifications do not restart it. Updates leaving 10 ms or less before cutoff do
+not start a new preposition. At commitment the existing selector freezes the
+hit, and the final stroke starts from the current staged or still-moving state.
+
+Invalidating evidence, expiration without commitment or camera-only segment
+closure cancels preparation via a 250 ms C2 return to ready. Camera-triggered
+cancellation includes command/reaction delay. Cancellation tokens identify the
+specific segment and prepared update; delayed old cancellations cannot interrupt
+new preparation or a committed strike. Preparation commands do not spend the
+recording hit budget, start opponent cycles or read world/ball/contact truth.
+
+Accepted and rejected preparation commands are exported under execution;
+racket_motion.preparations records movement diagnostics. Both ball-racket contact
+pairs remain active throughout preposition/wait and cancellation, so incidental
+physical contacts are not hidden. No arm mechanics, motor limits, obstacle
+avoidance or guaranteed speed/acceleration bounds are added. The single-return
+viewer remains outside this change's scope.
+
 ## Evaluation and acceptance
 
 Legal receives, alternating physical hits, first outgoing opponent-table landings,
@@ -166,7 +203,7 @@ three-way direct-frame comparison forwards an unsupported callback keyword,
 and the rail-loop UI test expects an outdated contiguous field sequence. Those
 unrelated tests and implementation files were not changed to manufacture a pass.
 
-## Persistent-motion verification (2026-12-19)
+## Persistent-motion verification before early preparation (2026-12-19)
 
 Final focused regression: **54 passed, 3 skipped** (native opt-ins). This includes
 quintic endpoint/derivative tests, SO(3) angular derivative checks, C2 segment
@@ -213,7 +250,7 @@ The current 40 ms command-to-hit interval remains a major practical limitation:
 only 30 ms remains for preparation after reserving the 10 ms contact lead-in.
 Sampled peaks in this final command were **43.9 m/s**, **4,481 m/s²**, and
 **22.7 rad/s**. Smoothness does not establish realistic speed or actuator feasibility.
-Earlier preparation and bounded late correction remain future work.
+This was the baseline before the early preparation change below. Bounded late correction remains future work.
 
 Local evidence is under reports/persistent-racket/: final-recorded.json,
 tests-final.log, playback-final.log, final-frames/ and wheel-final/. The GIF
@@ -221,3 +258,58 @@ rally.gif tiles no geometry: it directly encodes all 361 recorded native frames
 at 480 x 300 (8,218,044 bytes). It illustrates this single-return recording,
 not a successful sustained rally. The preview service may remain running;
 requesting-viewer reachability is separate from worker-browser verification.
+
+## Early-preparation verification (2026-12-19)
+
+Final focused regression: **71 passed, 2 skipped** (native opt-ins), including
+C2 staging/retarget/cancellation, effective-solution validity and deduplication,
+unchanged final cutoff, delayed camera cancellation, stale cancellation rejection,
+late-update token preservation, independent peers, frame retention and Lab routes.
+The actual page-script clock/stall/replay check passed. The installed wheel passed
+eight exact module/asset comparisons and out-of-checkout early-stage/wait,
+canonical-page, peer-import and two-racket-world checks. Full repository tests
+and Docker execution were not rerun.
+
+The single default native recording **feb57588ab104050bc5394f7c47754d1** (seed
+20261207, case 0, six seconds) took 363.3 seconds to generate. It executed **10
+preposition/retarget commands and 3 cancellations**, all from the same side's
+effective eligible camera solutions. The first movement began at 0.294580 s,
+**517.1 ms before** its final commitment at 0.811668 s. The other side began at
+1.159792 s and committed at 1.450999 s. No preparation command was rejected or
+executed after its segment's final commitment. Both sides kept retargeting up to
+commitment, so this recording contains no sampled waiting interval; rest/wait
+when there is enough uninterrupted time is established by the focused tests.
+
+All 361 samples contain both rackets, finite motion states, unit quaternions and
+pose agreement with native qpos. Actual preposition, cancellation, final approach,
+strike, braking and recovery phases were observed. Final-motion diagnostic peaks
+were **3.79 m/s, 135.6 m/s² and 1.48 rad/s**; early-preposition diagnostics reached
+**9.53 m/s and 182.8 m/s²**. These are sampled trajectory diagnostics, not certified
+bounds or hardware feasibility. Some planned prepositions were interrupted before
+their reported full-segment peak. The earlier 43.9 m/s final-motion result used
+different measured callback timings and solutions, so this is descriptive evidence,
+not a controlled solver/performance comparison.
+
+Physical result: **two legal receives, one opponent-table return**, with **57.5 mm**
+error on that return. The second contact occurred **26.77 ms before** nominal hit,
+during final approach and before its constant-velocity strike window; its return
+hit the net. The first contact was 2.98 ms before nominal, inside its strike window.
+Keeping contact active exposes these early-contact failures. Activation overlaps
+were zero; maximum racket penetration was 0.420/0.388 mm. Sustained rally and
+50 mm actual-return accuracy remain unmet. No world/contact model was tuned and
+the strict physical acceptance criteria were not changed.
+
+Playback-only verification reused this exact recording: **303 distinct displayed
+frames out of 361**, pause/scrub/replay, both hit/outcome neighborhoods, the exact
+6.000-second endpoint and no page errors passed. The server was started before
+the final guard that ignores preparations with 10 ms or less before cutoff. An
+exported audit independently reselected every preparation from recorded camera
+updates and verified all passed that guard, with no preparation rejections; the
+guard does not change this recording's executed motion. Final tests and wheel
+checks include the guard.
+
+Ignored local evidence is under reports/early-preparation/: recorded.json,
+audit.json, tests-final.log, playback.log, wheel/, all 361 native PNGs in frames/
+and rally.gif. The GIF directly encodes those native frames at 480 x 300 with
+centisecond-rounded recorded timing, retaining identical frames. Preview service
+and worker playback verification do not establish requesting-viewer reachability.

@@ -92,13 +92,49 @@ class PersistentRacket:
         q=_quat_from_z([-side,0,0])
         rotation=Rotation.from_quat(np.roll(q,-1)).as_matrix()
         self.ready=rest([side*1.9,-side*.55,.55],rotation)
-        self.segments=[];self.commands=[]
+        self.segments=[];self.commands=[];self.preparations=[]
+        self.hold=self.ready;self.hold_phase='ready';self.preparing=False
 
     def evaluate(self, time):
-        if not self.segments:return self.ready,'ready'
+        if not self.segments:return self.hold,self.hold_phase
         for segment in self.segments:
             if time<=segment.end:return segment.evaluate(time),segment.phase
-        return self.ready,'ready'
+        return self.hold,self.hold_phase
+
+    def prepare(self, now, hit, position, normal, velocity):
+        """Move to a rest pose behind the nominal final strike, then wait.
+
+        The offset matches half the nominal 30 ms acceleration travel plus the
+        10 ms constant-velocity lead, assuming the existing 40 ms commit buffer.
+        This is an engineering staging heuristic, not obstacle avoidance.
+        """
+        from .bounce_receive import STROKE_BUFFER_S
+        from .inverse_contact_dynamics import _quat_from_z
+        cutoff=hit-STROKE_BUFFER_S
+        if cutoff<=now+.01:return None
+        lead=min(.015,.25*STROKE_BUFFER_S)
+        position=np.asarray(position,float)-(.5*(STROKE_BUFFER_S+lead))*np.asarray(velocity,float)
+        R=Rotation.from_quat(np.roll(_quat_from_z(normal),-1)).as_matrix()
+        target=rest(position,R);initial,_=self.evaluate(now)
+        end=min(now+.18,cutoff)
+        segment=PoseSegment(now,end,initial,target,'preposition')
+        self.segments=[segment];self.hold=target;self.hold_phase='waiting';self.preparing=True
+        values=[segment.evaluate(t) for t in np.linspace(now,end,33)]
+        diagnostic=dict(kind='prepare',command_time_s=float(now),arrival_s=float(end),
+            hit_time_s=float(hit),waiting_position=position.tolist(),
+            sampled_peak_speed_m_s=max(float(np.linalg.norm(s.velocity)) for s in values),
+            sampled_peak_acceleration_m_s2=max(float(np.linalg.norm(s.acceleration)) for s in values))
+        self.preparations.append(diagnostic)
+        return diagnostic
+
+    def cancel_preparation(self, now):
+        if not self.preparing:return None
+        initial,_=self.evaluate(now)
+        self.segments=[PoseSegment(now,now+.25,initial,self.ready,'cancel_preparation')]
+        self.hold=self.ready;self.hold_phase='ready';self.preparing=False
+        diagnostic=dict(kind='cancel_preparation',command_time_s=float(now))
+        self.preparations.append(diagnostic)
+        return diagnostic
 
     def install(self, now, hit, position, normal, velocity):
         if hit<=now+1e-9:raise ValueError('hit deadline must be in the future')
@@ -118,6 +154,7 @@ class PersistentRacket:
                   PoseSegment(hit+.215,hit+.665,brake,self.ready,'recover')]
         # Replace only future motion; the live adapter has already recorded the past.
         self.segments=segments
+        self.hold=self.ready;self.hold_phase='ready';self.preparing=False
         values=[s.evaluate(t) for s in segments for t in np.linspace(s.start,s.end,33)]
         diagnostic=dict(command_time_s=float(now),hit_time_s=float(hit),
             preparation_s=float(hit-lead-now),strike_lead_s=float(lead),contact_position=contact.position.tolist(),

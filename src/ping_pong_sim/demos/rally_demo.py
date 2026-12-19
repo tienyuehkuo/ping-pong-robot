@@ -63,6 +63,7 @@ def _make_batch(config):
         continuous_peers=continuous,execution=execution,return_landings=returns,
         racket_motion=dict(type='persistent prescribed C2 pose trajectories',
             commands={str(side):motion.commands for side,motion in world.motion.items()},
+            preparations={str(side):motion.preparations for side,motion in world.motion.items()},
             limits='No arm, motor limits, torque dynamics or collision-free planning. Ball-racket collision remains active in every phase.'),
         contact_diagnostics=dict(max_penetration_m=world.max_penetration,
             activation_overlap=list(world.activation_overlap.values())),

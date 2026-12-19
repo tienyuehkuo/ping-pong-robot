@@ -89,7 +89,7 @@ class Lab:
         if experiment == 'arms':
             deviations.append('Ten distinct prescribed kinematic mechanism concepts; shared illustrative motion, native rendering, no ball/contact dynamics, actuator feasibility or collision safety validation. Camera/target/timing settings retained but not used; only arm_view selects the view.')
         if experiment == 'rally':
-            deviations.append('Persistent collision rackets: prescribed C2 preparation, strike, braking and recovery; no arm, motor limits or collision-free planning. Contact poses and timing remain prediction-commanded. The single-return viewer retains its older strike execution.')
+            deviations.append('Persistent collision rackets: effective eligible solver updates drive C2 preposition/wait before final commitment, with invalidation cancellation and frozen final strike; prescribed braking and recovery; no arm, motor limits or collision-free planning. Contact poses and timing remain prediction-commanded. The single-return viewer retains its older strike execution.')
             deviations.append('Rally: clean RGB, continuous independent camera-only incoming detection, measured callback costs with modeled lane overlap; not process/IPC timing acceptance. No commanded turn handoff or contact-driven control flow. Private camera-derived flight segments; truth used only for post-run evaluation. Shared manual targets are not applied; each peer uses tabletop targets. Experimental modes are off.')
         if experiment not in ('return','rally') and config['timing'].get('receive_after_bounce'):
             deviations.append('Receive-after-bounce retained in shared config but applied only to physical return; timing diagnostic uses fixed 450 ms horizon.')

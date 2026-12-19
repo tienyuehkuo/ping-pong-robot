@@ -85,6 +85,18 @@ class RallyWorld:
         self.strokes[side]=dict(plan=plan,point=update['aware_point'],activation=activation,
                                 retire=plan['deadline_s']+.665)
 
+    def prepare(self, side, update, now, origin):
+        if abs(now-self.time)>1e-7:raise ValueError('preparation must start at current world time')
+        if origin+update['effective_s']>now+1e-7:raise ValueError('preparation command not effective')
+        plan=update['result']['return_plan'];normal=np.asarray(plan['normal'],float)
+        position=np.asarray(update['aware_point'],float)-(RADIUS+.008)*normal
+        return self.motion[side].prepare(now,origin+plan['deadline_s'],position,
+            normal,plan['surface_velocity'])
+
+    def cancel_preparation(self, side, now):
+        if abs(now-self.time)>1e-7:raise ValueError('cancellation must start at current world time')
+        return self.motion[side].cancel_preparation(now)
+
     def inspect(self):
         ball=self.model.geom('ball').id;others={}
         for c in self.data.contact:

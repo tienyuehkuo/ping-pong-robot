@@ -10,7 +10,7 @@ from dataclasses import asdict, replace
 from time import perf_counter
 import math
 
-from .bounce_receive import ReceiveAcquisition
+from .bounce_receive import ReceiveAcquisition, select_receive_commit, STROKE_BUFFER_S
 from .controller_callbacks import controller_callbacks
 from .incoming_flight import IncomingFlightDetector
 from .demos.return_targets import scenario_target
@@ -18,12 +18,15 @@ from .demos.return_targets import scenario_target
 
 class AutonomousReturnPeer:
     def __init__(self, side, cameras, config, post, command_sink, seed=0, case=0,
-                 callback_factory=controller_callbacks, incoming_factory=IncomingFlightDetector):
+                 callback_factory=controller_callbacks, incoming_factory=IncomingFlightDetector,
+                 preparation_sink=None):
         self.side, self.cameras = side, cameras
         self.config = replace(config, receiving_side=side, receive_after_bounce=True,
             scheduler='concurrent', hit_time_s=1.2, anytime=False,
             rail_loops=False, estimator_refresh=False)
         self.post, self.command_sink = post, command_sink
+        self.preparation_sink = preparation_sink
+        self.preparation_commands = []
         self.seed, self.case, self.factory = seed, case, callback_factory
         self.detector = incoming_factory(dict(enumerate(cameras)), side)
         self.detect = callback_factory(cameras, self.config, True,
@@ -76,6 +79,7 @@ class AutonomousReturnPeer:
             if notice is not None:
                 self._start_segment(notice, end)
             elif self.active is not None and direction*self.side < 0:
+                self._cancel_preparation(self.active, end, 'camera_observed_outgoing', delayed=True)
                 self.active['closed_reason'] = 'camera_observed_outgoing'
                 self.active = None
             for leg in self.legs:
@@ -89,6 +93,7 @@ class AutonomousReturnPeer:
         if origin > now:
             raise ValueError('incoming-flight evidence is not causal')
         if self.active is not None:
+            self._cancel_preparation(self.active, now, 'new_camera_incoming_segment', delayed=True)
             self.active['closed_reason'] = 'new_camera_incoming_segment'
         number = len(self.legs)
         target = scenario_target(self.seed, self.case+2*number, self.side)
@@ -98,7 +103,7 @@ class AutonomousReturnPeer:
             acquisition=[], observations=[], estimates=[], updates=[], trace=[],
             commitment=None, failure=None, metrics={}, drain_until_s=now,
             _callbacks=callbacks, _dirty=False, _blocked=-1, _version=0,
-            _ids=set(), _closed=False)
+            _ids=set(), _closed=False, _prepared=None)
         leg['_acquisition'] = ReceiveAcquisition(self.config, leg['updates'], leg['estimates'])
         self.legs.append(leg)
         self.active = leg
@@ -204,11 +209,13 @@ class AutonomousReturnPeer:
         # Subtracting a segment origin can round a scheduled cutoff down.
         commitment = acquisition.check(now-leg['origin_s']+1e-9)
         if commitment is None:
+            self._prepare(leg, now)
             return
         # Existing policy may replay an earlier cutoff. A live world cannot
         # retrospectively execute it: reject rather than time-travel a stroke.
         cutoff = commitment['capture_end_s']
         if abs(leg['origin_s']+cutoff-now)>1e-7:
+            self._cancel_preparation(leg, now, 'late_commitment_rejected')
             leg['closed_reason'] = 'late_commitment_rejected'
             self.active = None
             return
@@ -222,6 +229,38 @@ class AutonomousReturnPeer:
             update=deepcopy(chosen))
         self.commands.append(command)
         self.command_sink(command)
+
+    def _prepare(self, leg, now):
+        if self.preparation_sink is None:
+            return
+        chosen, _, _ = select_receive_commit(leg['updates'], leg['estimates'],
+            self.config, until_s=now-leg['origin_s']+1e-9, allow_preparation=True)
+        if chosen is None:
+            self._cancel_preparation(leg, now, 'no_eligible_plan')
+            return
+        if now>=leg['origin_s']+chosen['result']['return_plan']['deadline_s']-STROKE_BUFFER_S-.01:
+            return
+        if chosen['id'] == leg['_prepared']:
+            return
+        leg['_prepared'] = chosen['id']
+        command = dict(kind='prepare', side=self.side, time_s=now,
+            origin_s=leg['origin_s'], update=deepcopy(chosen), segment=leg['turn'])
+        self.preparation_commands.append(command)
+        self.preparation_sink(command)
+
+    def _cancel_preparation(self, leg, now, reason, delayed=False):
+        if self.preparation_sink is None or leg['commitment'] is not None or leg['_prepared'] is None:
+            return
+        previous = leg['_prepared']
+        leg['_prepared'] = None
+        effective = now+(self.config.command_ms+self.config.reaction_ms)/1000 if delayed else now
+        command = dict(kind='cancel_preparation', side=self.side, time_s=effective,
+            origin_s=leg['origin_s'], segment=leg['turn'], update_id=previous, reason=reason)
+        def send():
+            self.preparation_commands.append(command)
+            self.preparation_sink(command)
+        if delayed:self.post(effective, .5, send)
+        else:send()
 
     def export(self):
         for leg in self.legs:
