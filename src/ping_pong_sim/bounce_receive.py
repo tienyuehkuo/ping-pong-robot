@@ -213,9 +213,11 @@ def confirmed_match(update, evidence):
     return bool((evidence.get("receive") or {}).get("confirmed")) and estimate_match(update, evidence)
 
 
-def select_receive_commit(updates, estimates, config, policy='aware', *, until_s=float('inf')):
+def select_receive_commit(updates, estimates, config, policy='aware', *, until_s=float('inf'), allow_preparation=False):
     """Replay command/evidence availability; a committed hit cannot be revised.
 
+    allow_preparation returns an eligible pending plan before its cutoff, without
+    committing it. The same evidence/invalidation rules apply to preparation.
     Evidence receives the same command/reaction delay as a plan. Later
     commands cannot retrospectively replace a stroke committed earlier.
     """
@@ -259,7 +261,7 @@ def select_receive_commit(updates, estimates, config, policy='aware', *, until_s
                     pending = value
     if pending is not None:
         cutoff = pending['result']['return_plan']['deadline_s']-STROKE_BUFFER_S
-        if cutoff <= until_s and (evidence is None or estimate_match(pending,evidence)):
+        if (allow_preparation or cutoff <= until_s) and (evidence is None or estimate_match(pending,evidence)):
             reason = ('camera_confirmed_matching_plan' if evidence is not None and
                       confirmed_match(pending,evidence) else 'prediction_based_plan')
             return pending,cutoff,reason

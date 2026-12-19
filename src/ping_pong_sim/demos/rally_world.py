@@ -2,7 +2,9 @@
 import xml.etree.ElementTree as ET
 import mujoco as m
 import numpy as np
-from ..timing_return import world_xml, stroke_state
+from ..timing_return import world_xml
+from ..racket_motion import PersistentRacket
+from scipy.spatial.transform import Rotation
 from ..ball_physics import Aerodynamics, RADIUS
 from ..world_profile import WORLD_PROFILE
 from ..inverse_contact_dynamics import _quat_from_z
@@ -44,6 +46,7 @@ class RallyWorld:
         self.ball=self.model.body('ball').id
         self.bq,self.bv=self.address('ball')
         self.rackets={s:self.address(n) for s,n in ((1,'racket'),(-1,'racket_negative'))}
+        self.motion={s:PersistentRacket(s) for s in (1,-1)}
         self.strokes={};self.events=[];self.samples=[];self.previous=set();self.next_sample=0.
         self.max_penetration={};self.activation_overlap={}
         p,v,w=launch(seed,case,receive=True)
@@ -62,21 +65,37 @@ class RallyWorld:
     def sync(self):
         t=self.time
         for side,(q,v) in self.rackets.items():
-            stroke=self.strokes.get(side)
-            if stroke and stroke['activation']<=t<=stroke['retire']:
-                p,u=stroke_state(stroke['plan'],stroke['point'],t,stroke['activation'])
-                self.data.qpos[q:q+3]=p;self.data.qpos[q+3:q+7]=_quat_from_z(stroke['plan']['normal'])
-                self.data.qvel[v:v+3]=u;self.data.qvel[v+3:v+6]=0
-            else:
-                self.data.qpos[q:q+3]=[0,0,-10];self.data.qvel[v:v+6]=0
+            state,_=self.motion[side].evaluate(t)
+            self.data.qpos[q:q+3]=state.position
+            self.data.qpos[q+3:q+7]=np.roll(Rotation.from_matrix(state.rotation).as_quat(),1)
+            self.data.qvel[v:v+3]=state.velocity
+            # MuJoCo free-joint angular qvel is body-local; motion uses world axes.
+            self.data.qvel[v+3:v+6]=state.rotation.T@state.omega
         m.mj_forward(self.model,self.data)
         m.mj_objectVelocity(self.model,self.data,m.mjtObj.mjOBJ_BODY,self.ball,self.velocity,0)
 
     def install(self,side,update,cutoff,origin):
         plan=dict(update['result']['return_plan'])
         plan['deadline_s']+=origin
-        self.strokes[side]=dict(plan=plan,point=update['aware_point'],activation=origin+cutoff,
-                                retire=plan['deadline_s']+.06)
+        activation=origin+cutoff
+        if abs(activation-self.time)>1e-7:raise ValueError('motion commands must start at current world time')
+        normal=np.asarray(plan['normal'],float)
+        position=np.asarray(update['aware_point'],float)-(RADIUS+.008)*normal
+        self.motion[side].install(self.time,plan['deadline_s'],position,normal,plan['surface_velocity'])
+        self.strokes[side]=dict(plan=plan,point=update['aware_point'],activation=activation,
+                                retire=plan['deadline_s']+.665)
+
+    def prepare(self, side, update, now, origin):
+        if abs(now-self.time)>1e-7:raise ValueError('preparation must start at current world time')
+        if origin+update['effective_s']>now+1e-7:raise ValueError('preparation command not effective')
+        plan=update['result']['return_plan'];normal=np.asarray(plan['normal'],float)
+        position=np.asarray(update['aware_point'],float)-(RADIUS+.008)*normal
+        return self.motion[side].prepare(now,origin+plan['deadline_s'],position,
+            normal,plan['surface_velocity'])
+
+    def cancel_preparation(self, side, now):
+        if abs(now-self.time)>1e-7:raise ValueError('cancellation must start at current world time')
+        return self.motion[side].cancel_preparation(now)
 
     def inspect(self):
         ball=self.model.geom('ball').id;others={}
@@ -101,9 +120,7 @@ class RallyWorld:
                 penetration_m=max(0.,others[other])))
         self.previous=set(others)
         if self.time+1e-10>=self.next_sample:
-            self.samples.append(dict(time_s=self.time,qpos=self.data.qpos.tolist(),
-                position=self.data.qpos[self.bq:self.bq+3].tolist(),
-                velocity=self.velocity[3:].tolist()))
+            self.samples.append(self.sample())
             self.next_sample+=1/60
 
     def advance(self,until):
@@ -111,8 +128,8 @@ class RallyWorld:
         while self.time<until-1e-10:
             self.sync();self.inspect()
             boundaries=[until-self.time,WORLD_PROFILE.timestep_s]
-            for stroke in self.strokes.values():
-                boundaries.extend(b-self.time for b in (stroke['activation'],stroke['retire']) if b>self.time+1e-10)
+            for motion in self.motion.values():
+                boundaries.extend(segment.end-self.time for segment in motion.segments if segment.end>self.time+1e-10)
             self.model.opt.timestep=min(boundaries)
             force,torque=self.aero.wrench(self.velocity[3:],self.velocity[:3])
             self.data.xfrc_applied[self.ball,:3]=force;self.data.xfrc_applied[self.ball,3:]=torque
@@ -122,9 +139,18 @@ class RallyWorld:
     def record_final_sample(self):
         """Include the exact endpoint as a frame, even between 60 Hz samples."""
         if self.samples and abs(self.samples[-1]['time_s']-self.time)<1e-10:return
-        self.samples.append(dict(time_s=self.time,qpos=self.data.qpos.tolist(),
-            position=self.data.qpos[self.bq:self.bq+3].tolist(),
-            velocity=self.velocity[3:].tolist()))
+        self.samples.append(self.sample())
+
+    def sample(self):
+        rackets={}
+        for side,motion in self.motion.items():
+            state,phase=motion.evaluate(self.time)
+            rackets[str(side)]=dict(phase=phase,position=state.position.tolist(),
+                velocity=state.velocity.tolist(),acceleration=state.acceleration.tolist(),
+                quaternion=np.roll(Rotation.from_matrix(state.rotation).as_quat(),1).tolist(),
+                angular_velocity=state.omega.tolist(),angular_acceleration=state.alpha.tolist())
+        return dict(time_s=self.time,qpos=self.data.qpos.tolist(),rackets=rackets,
+            position=self.data.qpos[self.bq:self.bq+3].tolist(),velocity=self.velocity[3:].tolist())
 
     def cameras(self,side,width=640,height=480):
         self.sync();result=[]
