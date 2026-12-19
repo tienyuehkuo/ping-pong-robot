@@ -55,16 +55,19 @@ def _make_batch(config):
         previous=hit['time_s']+1e-8
     if returns and not returns[-1]['landed_in']:
         failures.append(dict(time_s=returns[-1]['hit_time_s'],reason='outgoing_return_out'))
+    from ..rally_arm import attach_arms
+    arm_kinematics=attach_arms(world.samples)
     assets=render_playback(world.xml,world.samples,legs)
     continuous={str(side):dict(acquisition=peer.acquisition,observations=peer.observations,
         incoming_events=peer.detection_events,trace=peer.trace) for side,peer in peers.items()}
     return dict(settings=dict(seed=seed,case=case,mode=mode),duration_s=world.time,
         samples=world.samples,events=world.events,legs=legs,playback_end=playback_end,
+        arm_kinematics=arm_kinematics,
         continuous_peers=continuous,execution=execution,return_landings=returns,
         racket_motion=dict(type='persistent prescribed C2 pose trajectories',
             commands={str(side):motion.commands for side,motion in world.motion.items()},
             preparations={str(side):motion.preparations for side,motion in world.motion.items()},
-            limits='No arm, motor limits, torque dynamics or collision-free planning. Ball-racket collision remains active in every phase.'),
+            limits='Offline six-axis arm IK visualization only; no arm feedback, enforced motor limits, torque dynamics or collision-free planning. Ball-racket collision remains active in every phase.'),
         contact_diagnostics=dict(max_penetration_m=world.max_penetration,
             activation_overlap=list(world.activation_overlap.values())),
         summary=dict(legal_receives=legal,opponent_table_returns=sum(r['landed_in'] for r in returns),
@@ -131,10 +134,14 @@ def render_playback(xml,samples,legs):
     camera.distance=4.8;camera.azimuth=120;camera.elevation=-26
     assets={}
     from .timing_render import add_target, add_path
+    from .arm_gallery import add_parts
+    from ..rally_arm import arm_parts
     with m.Renderer(model,height=400,width=640) as renderer:
         for i,sample in enumerate(samples):
             data.qpos[:]=sample['qpos'];m.mj_forward(model,data)
             renderer.update_scene(data,camera=camera)
+            for side,state in sample.get('arms',{}).items():
+                add_parts(renderer.scene,arm_parts(int(side),state,sample['rackets'][side]))
             add_path(renderer.scene,[s['position'] for s in samples[:i+1]], [1,.8,.15,1])
             begun=[leg for leg in legs if leg['origin_s']<=sample['time_s']]
             if begun:add_target(renderer.scene,[begun[-1]['target'][k] for k in ('x','y','z')],[1,.2,.7,1])

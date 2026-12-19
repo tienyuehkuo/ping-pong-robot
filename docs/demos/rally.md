@@ -128,6 +128,14 @@ physical contacts are not hidden. No arm mechanics, motor limits, obstacle
 avoidance or guaranteed speed/acceleration bounds are added. The single-return
 viewer remains outside this change's scope.
 
+## Attached six-axis arms
+
+The selected concept-05 arms now follow both recorded racket poses in native
+playback using nearest-configuration full-pose IK. Per-frame reach, singularity
+and illustrative joint/rate-limit diagnostics are visible without changing ball
+physics or controller images. See [arm integration and replay](rally-arms.md).
+This is offline kinematic attachment, with no collision checks or actuator dynamics.
+
 ## Evaluation and acceptance
 
 Legal receives, alternating physical hits, first outgoing opponent-table landings,
