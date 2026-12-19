@@ -1,0 +1,5 @@
+services:
+  pingpong:
+    build: .
+    ports: ["8000:8000"]
+    volumes: ["./runs:/app/runs"]

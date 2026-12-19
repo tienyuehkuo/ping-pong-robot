@@ -1,0 +1,15 @@
+[build-system]
+requires=["setuptools>=68"]
+build-backend="setuptools.build_meta"
+[project]
+name="pingpong-core-demo"
+version="0.1.0"
+description="Camera-driven table tennis robot simulation demonstration"
+requires-python=">=3.11"
+dependencies=["numpy>=1.26","scipy>=1.11","mujoco>=3.2","fastapi>=0.110","uvicorn[standard]>=0.27","pillow>=10"]
+[project.scripts]
+pingpong-demo="pingpong_core.app:main"
+[tool.setuptools.packages.find]
+include=["pingpong_core*"]
+[tool.setuptools.package-data]
+pingpong_core=["static/*"]
