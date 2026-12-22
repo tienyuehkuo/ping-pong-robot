@@ -231,7 +231,7 @@ def handler(demo, page_asset='rgb_demo.html', generate_query=None):
                 if url.path == '/':
                     self.send(
                         200,
-                        files('ping_pong_sim.data').joinpath(page_asset).read_bytes(),
+                        files('ping_pong_sim.data').joinpath('web', page_asset).read_bytes(),
                         'text/html; charset=utf-8',
                     )
                 elif url.path == '/health':

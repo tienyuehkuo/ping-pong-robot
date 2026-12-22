@@ -154,7 +154,7 @@ def guarded(name,*args,**kwargs):
         raise AssertionError('controller imported world simulator: '+name)
     return original(name,*args,**kwargs)
 builtins.__import__=guarded
-from ping_pong_sim import inverse_shot,inverse_contact,contact_search
+from ping_pong_sim.planning import inverse_shot,inverse_contact,contact_search
 def forbidden(*a,**k):raise AssertionError('intermediate inverse search called')
 inverse_shot.search_shot=forbidden
 inverse_contact.solve_contact=forbidden

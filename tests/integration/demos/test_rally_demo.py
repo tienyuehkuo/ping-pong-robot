@@ -143,7 +143,8 @@ def test_rally_evaluator_rejects_misses_net_and_wrong_bounce():
 
 def test_rally_route_navigation_and_recorded_provenance():
     html = page('rally').decode()
-    assert 'window.labRestore();generate();' in html
+    assert 'window.labRestore?.();generate();' in html
+    assert '<!-- lab-shell -->' not in html
     assert 'requestAnimationFrame(tick)' in html
     assert 'id="pause"' in html and 'id="scrub"' in html and 'id="replay"' in html
     assert '/lab/rally/' in page('return').decode()

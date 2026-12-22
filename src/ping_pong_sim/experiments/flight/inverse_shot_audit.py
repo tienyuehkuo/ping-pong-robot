@@ -68,11 +68,15 @@ def run_audit(
         or any(isinstance(c, bool) or not isinstance(c, int) or c < 1 for c in caps)
     ):
         raise ValueError('positive sample/repeat counts, budgets and integer caps required')
-    source_dir = Path(__file__).parent
-    hashes = {
-        name: hashlib.sha256((source_dir / name).read_bytes()).hexdigest()
-        for name in ('inverse_shot.py', 'forward_flight.py', 'inverse_shot_audit.py')
+    from ping_pong_sim.planning import inverse_shot
+    from ping_pong_sim.physics import forward_flight
+
+    sources = {
+        'inverse_shot.py': Path(inverse_shot.__file__),
+        'forward_flight.py': Path(forward_flight.__file__),
+        'inverse_shot_audit.py': Path(__file__),
     }
+    hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()}
     cases = generate_cases(samples, seed)
     if any(case.geometry for case in cases):
         raise ValueError('This audit supports pure-flight cases only')
@@ -174,7 +178,7 @@ def run_audit(
         if (order + 1) % 100 == 0:
             print(f'audit trials completed: {order + 1}/{len(schedule)}', flush=True)
     ending_hashes = {
-        name: hashlib.sha256((source_dir / name).read_bytes()).hexdigest() for name in hashes
+        name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()
     }
     report = dict(
         physics_scope='pure_flight',
