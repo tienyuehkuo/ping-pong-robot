@@ -5,6 +5,7 @@ No global optimality, arm feasibility or hard-real-time guarantee is implied.
 """
 
 from dataclasses import dataclass, fields
+from functools import partial
 import math
 import time
 import numpy as np
@@ -104,6 +105,94 @@ def _target_met(candidate, target):
     )
 
 
+def _verified_candidate(surface, replay, target, config):
+    """Accept only finite, direction-defined impacts within the configured bounds."""
+    if math.hypot(*surface.point_velocity) > config.max_surface_speed * (1 + 1e-12):
+        return None
+    if replay.normal_velocity_before > -config.min_approach_speed or replay.normal_impulse <= 0:
+        return None
+    if (
+        target.velocity_direction is not None
+        and math.hypot(*replay.velocity) < config.min_direction_speed
+    ):
+        return None
+    if target.spin_direction is not None and math.hypot(*replay.spin) < config.min_direction_spin:
+        return None
+    cost, errors, normalized = score_contact(replay.velocity, replay.spin, target)
+    if not math.isfinite(cost):
+        return None
+    return ContactCandidate(surface, replay, cost, errors, normalized)
+
+
+@dataclass(frozen=True)
+class _ContactCoordinates:
+    """One shot-adapted basis shared by surface orientation and velocity."""
+
+    frame: np.ndarray
+    max_surface_speed: float
+
+    def encode(self, normal, surface_velocity):
+        local = self.frame.T @ normal
+        return np.r_[
+            math.atan2(local[1], local[0]),
+            math.asin(float(np.clip(local[2], -1, 1))),
+            self.frame.T @ (surface_velocity / self.max_surface_speed),
+        ]
+
+    def decode(self, parameters):
+        azimuth, elevation = parameters[:2]
+        normal = self.frame @ np.array(
+            [
+                math.cos(elevation) * math.cos(azimuth),
+                math.cos(elevation) * math.sin(azimuth),
+                math.sin(elevation),
+            ]
+        )
+        return SurfaceContact(
+            normal=normal,
+            velocity=self.max_surface_speed * (self.frame @ np.asarray(parameters[2:])),
+        )
+
+
+def _shot_coordinates(velocity, desired_velocity, max_surface_speed):
+    """Scale before subtraction to avoid overflowing opposite large velocities."""
+    reference = desired_velocity if desired_velocity is not None else np.zeros(3)
+    frame_scale = max(1.0, float(np.max(np.abs(velocity))), float(np.max(np.abs(reference))))
+    delta = reference / frame_scale - velocity / frame_scale
+    frame = impulse_frame(delta, velocity) if math.hypot(*delta) > 1e-12 else np.eye(3)
+    return _ContactCoordinates(frame, max_surface_speed)
+
+
+def _contact_seeds(exact, incoming_velocity, coordinates, starts, rng):
+    """Construct analytical, incident-normal and randomized starts in order."""
+    seeds = []
+    if exact is not None and exact.surface is not None:
+        surface_velocity = exact.surface.point_velocity
+        seeds.append(
+            coordinates.encode(
+                exact.surface.normal,
+                surface_velocity
+                * min(
+                    1.0, coordinates.max_surface_speed / max(1e-300, math.hypot(*surface_velocity))
+                ),
+            )
+        )
+    normal = (
+        -incoming_velocity / math.hypot(*incoming_velocity)
+        if math.hypot(*incoming_velocity) > 1e-10
+        else np.array([0.0, 0.0, 1.0])
+    )
+    seeds.append(coordinates.encode(normal, normal * min(0.1, coordinates.max_surface_speed * 0.1)))
+    for _ in range(starts):
+        local_normal = rng.normal(size=3)
+        local_normal /= math.hypot(*local_normal)
+        normal = coordinates.frame @ local_normal
+        if np.dot(incoming_velocity, normal) > 0:
+            normal = -normal
+        seeds.append(coordinates.encode(normal, np.zeros(3)))
+    return seeds
+
+
 def search_contact(
     velocity, spin, target, law, ball=BallProperties(), *, config=ContactSearchConfig(), seed=7
 ):
@@ -130,36 +219,20 @@ def search_contact(
         raise ValueError('Invalid contact search configuration or law')
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2147483647:
         raise ValueError('seed must be an integer in [0,2147483647]')
-    v, w = _vector(velocity, 'velocity'), _vector(spin, 'spin')
-    if not math.isfinite(math.hypot(*v)) or not math.isfinite(math.hypot(*w)):
+    incoming_velocity, incoming_spin = _vector(velocity, 'velocity'), _vector(spin, 'spin')
+    if not math.isfinite(math.hypot(*incoming_velocity)) or not math.isfinite(
+        math.hypot(*incoming_spin)
+    ):
         raise ValueError('Input magnitude exceeded floating-point range')
     best = None
     initial_cost = None
-    count = 0
+    evaluation_count = 0
     termination = 'finished'
     method = 'numerical'
     rng = np.random.default_rng(seed)
-    max_u = config.max_surface_speed
+    max_surface_speed = config.max_surface_speed
 
-    def candidate(surface, replay):
-        if math.hypot(*surface.point_velocity) > max_u * (1 + 1e-12):
-            return None
-        if replay.normal_velocity_before > -config.min_approach_speed or replay.normal_impulse <= 0:
-            return None
-        if (
-            target.velocity_direction is not None
-            and math.hypot(*replay.velocity) < config.min_direction_speed
-        ):
-            return None
-        if (
-            target.spin_direction is not None
-            and math.hypot(*replay.spin) < config.min_direction_spin
-        ):
-            return None
-        cost, errors, normalized = score_contact(replay.velocity, replay.spin, target)
-        if not math.isfinite(cost):
-            return None
-        return ContactCandidate(surface, replay, cost, errors, normalized)
+    candidate = partial(_verified_candidate, target=target, config=config)
 
     # A complete target supplies the vectors needed for analytical inversion.
     desired = []
@@ -177,10 +250,10 @@ def search_contact(
     exact = None
     if isinstance(law, ContactLaw) and all(x is not None for x in desired):
         try:
-            exact = solve_contact(v, w, *desired, law, ball)
+            exact = solve_contact(incoming_velocity, incoming_spin, *desired, law, ball)
         except ValueError:
             exact = None  # finite but numerically out-of-range candidate
-        count += 1  # conservative analytical-attempt slot
+        evaluation_count += 1  # conservative analytical-attempt slot
         if exact is not None and exact.surface is not None and exact.replay is not None:
             best = candidate(exact.surface, exact.replay)
             if best is not None:
@@ -188,43 +261,23 @@ def search_contact(
                 if exact.status == 'solved' and best.cost <= 1e-12:
                     method = 'analytical'
 
-    # Only the direction is needed: scale before subtraction to avoid overflow
-    # when finite incident and requested velocities have opposite large signs.
-    reference = desired[0] if desired[0] is not None else np.zeros(3)
-    frame_scale = max(1.0, float(np.max(np.abs(v))), float(np.max(np.abs(reference))))
-    delta = reference / frame_scale - v / frame_scale
-    frame = impulse_frame(delta, v) if math.hypot(*delta) > 1e-12 else np.eye(3)
-
-    # Both orientation and velocity use the same shot-adapted basis.
-    # Public surfaces and the forward predictor retain their world-frame API.
-    def encode(n, u):
-        local = frame.T @ n
-        return np.r_[
-            math.atan2(local[1], local[0]),
-            math.asin(float(np.clip(local[2], -1, 1))),
-            frame.T @ (u / max_u),
-        ]
-
-    def decode(x):
-        az, el = x[:2]
-        n = frame @ np.array(
-            [math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)]
-        )
-        return SurfaceContact(normal=n, velocity=max_u * (frame @ np.asarray(x[2:])))
+    coordinates = _shot_coordinates(incoming_velocity, desired[0], max_surface_speed)
 
     def check_budget():
-        if count >= config.max_evaluations - 1:
+        if evaluation_count >= config.max_evaluations - 1:
             raise _Budget('evaluation_budget')
         if time.monotonic() - started >= config.wall_time_s:
             raise _Budget('time_budget')
 
     def objective(x):
-        nonlocal count, best, initial_cost
+        nonlocal evaluation_count, best, initial_cost
         check_budget()
-        surface = decode(x)
-        count += 1
+        surface = coordinates.decode(x)
+        evaluation_count += 1
         try:
-            replay = predict_controller_contact(v, w, surface, law, ball)
+            replay = predict_controller_contact(
+                incoming_velocity, incoming_spin, surface, law, ball
+            )
             cost, _, _ = score_contact(replay.velocity, replay.spin, target)
             possible = candidate(surface, replay)
         except (ValueError, FloatingPointError, OverflowError):
@@ -238,30 +291,16 @@ def search_contact(
                 best = possible
         # Smooth-ish infeasibility penalties guide exploratory points; never
         # mistake them for a physically valid or low-objective returned solution.
-        speed_excess = max(0.0, math.hypot(*surface.point_velocity) / max_u - 1)
+        speed_excess = max(0.0, math.hypot(*surface.point_velocity) / max_surface_speed - 1)
         approach_excess = max(
-            0.0, (replay.normal_velocity_before + config.min_approach_speed) / max_u
+            0.0, (replay.normal_velocity_before + config.min_approach_speed) / max_surface_speed
         )
         penalty = 1e6 * (speed_excess**2 + approach_excess**2)
         if replay.normal_impulse <= 0:
             penalty += 1e4
         return min(1e100, cost + penalty)
 
-    seeds = []
-    if exact is not None and exact.surface is not None:
-        u = exact.surface.point_velocity
-        seeds.append(
-            encode(exact.surface.normal, u * min(1.0, max_u / max(1e-300, math.hypot(*u))))
-        )
-    n = -v / math.hypot(*v) if math.hypot(*v) > 1e-10 else np.array([0.0, 0.0, 1.0])
-    seeds.append(encode(n, n * min(0.1, max_u * 0.1)))
-    for _ in range(config.starts):
-        local_n = rng.normal(size=3)
-        local_n /= math.hypot(*local_n)
-        n = frame @ local_n
-        if np.dot(v, n) > 0:
-            n = -n
-        seeds.append(encode(n, np.zeros(3)))
+    seeds = _contact_seeds(exact, incoming_velocity, coordinates, config.starts, rng)
     # Keep the analytical answer when exact and within bounds. Otherwise run a
     # bounded multistart optimization, including when exact canonical u is too fast.
     if method != 'analytical':
@@ -280,10 +319,13 @@ def search_contact(
             termination = str(exc)
     # Fresh forward replay is authoritative, even when the optimizer reports success.
     if best is not None:
-        count += 1
+        evaluation_count += 1
         try:
             best = candidate(
-                best.surface, predict_controller_contact(v, w, best.surface, law, ball)
+                best.surface,
+                predict_controller_contact(
+                    incoming_velocity, incoming_spin, best.surface, law, ball
+                ),
             )
         except (ValueError, FloatingPointError, OverflowError):
             best = None
@@ -294,5 +336,11 @@ def search_contact(
         else ('target_met' if _target_met(best, target) else 'best_effort')
     )
     return ContactSearchResult(
-        status, best, termination, count, time.monotonic() - started, method, initial_cost
+        status,
+        best,
+        termination,
+        evaluation_count,
+        time.monotonic() - started,
+        method,
+        initial_cost,
     )

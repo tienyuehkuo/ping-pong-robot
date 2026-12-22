@@ -128,6 +128,85 @@ def _seed(origins, rays, elapsed, sigma):
     return np.r_[x, np.zeros(3)]
 
 
+@dataclass(frozen=True)
+class _FitInitialization:
+    """Selected optimizer seed and reasons an earlier source was rejected."""
+
+    state: np.ndarray | None
+    source: str
+    previous_fit_fallback: str | None
+    checkpoint_fallback: str | None
+
+
+def _select_initialization(epoch, aerodynamics, initial_estimate, checkpoint):
+    """Prefer a compatible checkpoint, then an accepted same-segment fit."""
+    initialization = 'linear_seed'
+    warm_start_fallback = None
+    x0 = None
+    if initial_estimate is not None:
+        if not isinstance(initial_estimate, BearingAeroEstimate):
+            raise TypeError('initial_estimate must be a BearingAeroEstimate')
+        if initial_estimate.status not in ('ok', 'weak_spin'):
+            warm_start_fallback = 'unaccepted_fit'
+        elif initial_estimate.epoch != epoch:
+            warm_start_fallback = 'epoch_changed'
+        elif initial_estimate.aerodynamics != aerodynamics:
+            warm_start_fallback = 'model_changed'
+        else:
+            state = np.r_[
+                initial_estimate.position, initial_estimate.velocity, initial_estimate.spin
+            ]
+            if state.shape != (9,) or not np.isfinite(state).all():
+                warm_start_fallback = 'invalid_state'
+            else:
+                x0 = state.copy()
+                initialization = 'previous_estimate'
+    checkpoint_fallback = None
+    if checkpoint is not None:
+        if not isinstance(checkpoint, OptimizationCheckpoint):
+            raise TypeError('checkpoint must be an OptimizationCheckpoint')
+        if checkpoint.epoch != epoch:
+            checkpoint_fallback = 'epoch_changed'
+        elif checkpoint.aerodynamics != aerodynamics:
+            checkpoint_fallback = 'model_changed'
+        else:
+            x0 = checkpoint.state.copy()
+            initialization = 'interrupted_iterate'
+    return _FitInitialization(x0, initialization, warm_start_fallback, checkpoint_fallback)
+
+
+@dataclass(frozen=True)
+class _FitGeometry:
+    rank: int
+    condition: float
+    state_std: np.ndarray | None
+
+
+def _observation_angles(delta, rays):
+    """Reject invalid ray ranges before computing per-observation angular errors."""
+    norms = np.linalg.norm(delta, axis=1)
+    if np.any(norms < 1e-8) or np.any(np.sum(delta * rays, axis=1) <= 0):
+        raise ValueError('fit does not place observations on positive-range rays')
+    unit_directions = delta / norms[:, None]
+    angles = np.arctan2(
+        np.linalg.norm(np.cross(unit_directions, rays), axis=1),
+        np.sum(unit_directions * rays, axis=1),
+    )
+    return angles
+
+
+def _fit_geometry(geometry_jacobian, scales):
+    """Assess geometry-only covariance; a spin prior must not conceal rank loss."""
+    _, singular, right_vectors = np.linalg.svd(geometry_jacobian * scales, full_matrices=False)
+    threshold = singular[0] * 1e-8
+    rank = int(np.sum(singular > threshold))
+    condition = float(singular[0] / singular[-1]) if rank == 9 else float('inf')
+    state_std = (
+        scales * np.sqrt(np.sum((right_vectors.T / singular) ** 2, axis=1)) if rank == 9 else None
+    )
+    return _FitGeometry(rank, condition, state_std)
+
+
 def estimate(
     streams,
     observers,
@@ -186,38 +265,11 @@ def estimate(
     epoch = float(times[0])
     # Relative integration times avoid losing precision with Unix timestamps.
     elapsed = times - epoch
-    initialization = 'linear_seed'
-    warm_start_fallback = None
-    x0 = None
-    if initial_estimate is not None:
-        if not isinstance(initial_estimate, BearingAeroEstimate):
-            raise TypeError('initial_estimate must be a BearingAeroEstimate')
-        if initial_estimate.status not in ('ok', 'weak_spin'):
-            warm_start_fallback = 'unaccepted_fit'
-        elif initial_estimate.epoch != epoch:
-            warm_start_fallback = 'epoch_changed'
-        elif initial_estimate.aerodynamics != aerodynamics:
-            warm_start_fallback = 'model_changed'
-        else:
-            state = np.r_[
-                initial_estimate.position, initial_estimate.velocity, initial_estimate.spin
-            ]
-            if state.shape != (9,) or not np.isfinite(state).all():
-                warm_start_fallback = 'invalid_state'
-            else:
-                x0 = state.copy()
-                initialization = 'previous_estimate'
-    checkpoint_fallback = None
-    if checkpoint is not None:
-        if not isinstance(checkpoint, OptimizationCheckpoint):
-            raise TypeError('checkpoint must be an OptimizationCheckpoint')
-        if checkpoint.epoch != epoch:
-            checkpoint_fallback = 'epoch_changed'
-        elif checkpoint.aerodynamics != aerodynamics:
-            checkpoint_fallback = 'model_changed'
-        else:
-            x0 = checkpoint.state.copy()
-            initialization = 'interrupted_iterate'
+    initial = _select_initialization(epoch, aerodynamics, initial_estimate, checkpoint)
+    x0 = initial.state
+    initialization = initial.source
+    warm_start_fallback = initial.previous_fit_fallback
+    checkpoint_fallback = initial.checkpoint_fallback
     if x0 is None:
         x0 = _seed(origins, rays, elapsed, sigma)
     cache = [None, None, None]
@@ -263,18 +315,9 @@ def estimate(
 
     def validated(state, converged, diagnostics):
         p, _ = joint(state)
-        delta = p - origins
-        norms = np.linalg.norm(delta, axis=1)
-        if np.any(norms < 1e-8) or np.any(np.sum(delta * rays, axis=1) <= 0):
-            raise ValueError('fit does not place observations on positive-range rays')
-        q = delta / norms[:, None]
-        angles = np.arctan2(np.linalg.norm(np.cross(q, rays), axis=1), np.sum(q * rays, axis=1))
-        # Geometry-only local covariance: prior must not conceal non-observability.
-        _, singular, vh = np.linalg.svd(geometry_jac(state) * scales, full_matrices=False)
-        threshold = singular[0] * 1e-8
-        rank = int(np.sum(singular > threshold))
-        condition = float(singular[0] / singular[-1]) if rank == 9 else float('inf')
-        std = scales * np.sqrt(np.sum((vh.T / singular) ** 2, axis=1)) if rank == 9 else None
+        angles = _observation_angles(p - origins, rays)
+        geometry = _fit_geometry(geometry_jac(state), scales)
+        rank, condition, std = geometry.rank, geometry.condition, geometry.state_std
         status = 'not_converged' if not converged else ('ill_conditioned' if rank < 9 else 'ok')
         if status == 'ok' and np.linalg.norm(std[6:]) > max(20.0, np.linalg.norm(state[6:])):
             status = 'weak_spin'

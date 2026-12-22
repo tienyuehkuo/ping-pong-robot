@@ -33,6 +33,12 @@ internal helpers. Avoid replacing explicit arguments with an unstructured
 dictionary or a catch-all context merely to shorten a signature. Internal
 records should group a meaningful concept with a clear lifecycle.
 
+## Project-wide maintenance
+
+Apply these boundaries to runtime modules, demos, experiments, examples, tests and
+browser tooling. See [readability maintenance](readability-maintenance.md) for the
+pinned formatter, additional workflow boundaries and verification commands.
+
 ## Review checklist
 
 - Can the top-level workflow be understood without reading each helper?

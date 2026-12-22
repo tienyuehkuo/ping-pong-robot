@@ -5,10 +5,85 @@ are constructed inside workers, never serialized between processes.
 """
 
 from dataclasses import asdict
+from functools import partial
 from time import perf_counter, thread_time
 import numpy as np
 from .camera_bearing import frame_to_bearing
 from .multiview_bearing import estimate, EstimationInterrupted
+
+
+def _observation_streams(snapshot, camera_count=2):
+    """Build per-camera measurement arrays without mutating scheduler history."""
+    streams = []
+    for camera in range(camera_count):
+        rows = [
+            item['observation']['row']
+            for item in snapshot
+            if int(item['camera']) == camera and item['observation']['row'] is not None
+        ]
+        streams.append(np.array(rows, dtype=float).reshape(-1, 3))
+    return streams
+
+
+def _receive_prediction(fit, table_hit, streams, cameras, config):
+    """Apply the receiving policy to a fit; return its prediction and audit."""
+    from .bounce_receive import rebound_prediction, correct_sparse_rebound, _next_surface_time
+
+    fit, receive = rebound_prediction(fit, table_hit, config.receiving_side, config.hit_time_s)
+    if not receive['confirmed']:
+        fit, correction = correct_sparse_rebound(
+            fit, table_hit, streams, [camera.observer for camera in cameras]
+        )
+        receive['correction'] = correction
+        if correction['observations']:
+            receive['source'] = correction['source']
+            receive['valid_until_s'] = _next_surface_time(fit, config.hit_time_s)
+            receive['state'] = dict(
+                position=fit.position.tolist(),
+                velocity=fit.velocity.tolist(),
+                spin=fit.spin.tolist(),
+                epoch_s=fit.epoch - 1,
+            )
+    return fit, receive
+
+
+def _flight_summary(fit, table_hit, streams, cameras, config, physical):
+    """Freeze the fitted policy curve and export fields for one solver result."""
+    original_fit = fit
+    receive = None
+    if physical and config.receive_after_bounce:
+        fit, receive = _receive_prediction(fit, table_hit, streams, cameras, config)
+    # A precomputed policy curve allows causal dispatch after variable runtime.
+    curve_end = 1 + config.hit_time_s
+    if (
+        receive is None
+        and table_hit is not None
+        and table_hit.get('segment') != 'post'
+        and table_hit.get('window_s')
+    ):
+        curve_end = min(curve_end, table_hit['window_s'][0])
+    grid = np.linspace(fit.epoch, max(fit.epoch, curve_end), 451)
+    points = fit.predict(grid)
+    if not np.isfinite(points).all():
+        raise ValueError('nonfinite fitted curve')
+    result = dict(
+        status=original_fit.status,
+        retained=[len(stream) for stream in streams],
+        estimator=dict(
+            angular_rms_rad=original_fit.angular_rms_rad, evaluations=original_fit.evaluations
+        ),
+        curve_times_s=(grid - 1).tolist(),
+        curve_world=points.tolist(),
+        table_hit=table_hit,
+        blocks_previous_plan=curve_end < 1 + config.hit_time_s,
+    )
+    if physical:
+        result['_fit'] = fit
+        result['return_plan'] = None
+    if receive is not None:
+        result['receive'] = receive
+    result['provisional'] = bool(original_fit.evaluations.get('provisional'))
+    return result
 
 
 def controller_callbacks(cameras, config, physical, target):
@@ -45,74 +120,10 @@ def controller_callbacks(cameras, config, physical, target):
         )
         return value, duration
 
-    def flight_result(fit, table_hit, streams):
-        original_fit = fit
-        receive = None
-        if physical and config.receive_after_bounce:
-            from .bounce_receive import (
-                rebound_prediction,
-                correct_sparse_rebound,
-                _next_surface_time,
-            )
-
-            fit, receive = rebound_prediction(
-                fit, table_hit, config.receiving_side, config.hit_time_s
-            )
-            if not receive['confirmed']:
-                fit, correction = correct_sparse_rebound(
-                    fit, table_hit, streams, [c.observer for c in cameras]
-                )
-                receive['correction'] = correction
-                if correction['observations']:
-                    receive['source'] = correction['source']
-                    receive['valid_until_s'] = _next_surface_time(fit, config.hit_time_s)
-                    receive['state'] = dict(
-                        position=fit.position.tolist(),
-                        velocity=fit.velocity.tolist(),
-                        spin=fit.spin.tolist(),
-                        epoch_s=fit.epoch - 1,
-                    )
-        # A precomputed policy curve allows causal dispatch after variable runtime.
-        curve_end = 1 + config.hit_time_s
-        if (
-            receive is None
-            and table_hit is not None
-            and table_hit.get('segment') != 'post'
-            and table_hit.get('window_s')
-        ):
-            curve_end = min(curve_end, table_hit['window_s'][0])
-        grid = np.linspace(fit.epoch, max(fit.epoch, curve_end), 451)
-        points = fit.predict(grid)
-        if not np.isfinite(points).all():
-            raise ValueError('nonfinite fitted curve')
-        result = dict(
-            status=original_fit.status,
-            retained=[len(s) for s in streams],
-            estimator=dict(
-                angular_rms_rad=original_fit.angular_rms_rad, evaluations=original_fit.evaluations
-            ),
-            curve_times_s=(grid - 1).tolist(),
-            curve_world=points.tolist(),
-            table_hit=table_hit,
-            blocks_previous_plan=curve_end < 1 + config.hit_time_s,
-        )
-        if physical:
-            result['_fit'] = fit
-            result['return_plan'] = None
-        if receive is not None:
-            result['receive'] = receive
-        result['provisional'] = bool(original_fit.evaluations.get('provisional'))
-        return result
+    flight_result = partial(_flight_summary, cameras=cameras, config=config, physical=physical)
 
     def solve(snapshot, emit=None):
-        streams = []
-        for camera in range(2):
-            rows = [
-                o['observation']['row']
-                for o in snapshot
-                if int(o['camera']) == camera and o['observation']['row'] is not None
-            ]
-            streams.append(np.array(rows, dtype=float).reshape(-1, 3))
+        streams = _observation_streams(snapshot)
         if min(map(len, streams)) < 2:
             return None
         wall, cpu = perf_counter(), thread_time()

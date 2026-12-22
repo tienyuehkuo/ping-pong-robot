@@ -62,6 +62,87 @@ def configuration(query, *, physical=False):
     )
 
 
+def _run_deviations(experiment, config):
+    """Describe retained settings and noncanonical execution honestly."""
+    deviations = []
+    if experiment == 'arms':
+        deviations.append(
+            'Ten distinct prescribed kinematic mechanism concepts; shared illustrative motion, native rendering, no ball/contact dynamics, actuator feasibility or collision safety validation. Camera/target/timing settings retained but not used; only arm_view selects the view.'
+        )
+    if experiment == 'rally':
+        deviations.append(
+            'Persistent collision rackets: effective eligible solver updates drive C2 preposition/wait before final commitment, with invalidation cancellation and frozen final strike; prescribed braking and recovery; selected six-axis arms are offline kinematic playback followers, absent from controller RGB and physics; illustrative diagnostic thresholds only, no enforced motor limits, collision checks or collision-free planning. Contact poses and timing remain prediction-commanded. The single-return viewer retains its older strike execution.'
+        )
+        deviations.append(
+            'Rally: clean RGB, continuous independent camera-only incoming detection, measured callback costs with modeled lane overlap; not process/IPC timing acceptance. No commanded turn handoff or contact-driven control flow. Private camera-derived flight segments; truth used only for post-run evaluation. Shared manual targets are not applied; each peer uses tabletop targets. Experimental modes are off.'
+        )
+    if experiment not in ('return', 'rally') and config['timing'].get('receive_after_bounce'):
+        deviations.append(
+            'Receive-after-bounce retained in shared config but applied only to physical return; timing diagnostic uses fixed 450 ms horizon.'
+        )
+    if experiment == 'comparison':
+        deviations += [
+            'Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
+            'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.',
+        ]
+    if experiment != 'return' and config['timing'].get('anytime'):
+        deviations.append(
+            'Anytime mode is retained but applies only to the concurrent physical-return experiment.'
+        )
+    if experiment != 'return' and config['timing'].get('rail_loops'):
+        deviations.append(
+            'Rail loops retained in config but apply only to the concurrent physical-return experiment.'
+        )
+    if experiment != 'return' and config['timing'].get('estimator_refresh'):
+        deviations.append(
+            'Experimental estimator refresh retained in config but applies only to the concurrent physical-return experiment.'
+        )
+    if experiment in ('camera', 'table'):
+        deviations.append(
+            'Timing and return target retained in config but not applied in this component experiment.'
+        )
+    if experiment == 'table':
+        deviations.append(
+            'Aerodynamics disabled to isolate contact; seed/image stress retained but not applied. Case modulo 4 selects the component launch.'
+        )
+    if experiment == 'comparison':
+        deviations.append(
+            'Historical scene table surface z=.76 m (canonical z=0), different net/floor geometry and pair friction; actual world profile hash differs.'
+        )
+    return deviations
+
+
+def _experiment_profile(experiment):
+    """Return the actual profile used by the selected experiment."""
+    actual_profile = profile()
+    if experiment == 'arms':
+        actual_profile['experiment_overrides'] = dict(
+            execution='prescribed kinematic decorative geometry',
+            ball='hidden, not played',
+            dynamics='not stepped; no aero/contact or actuator validation',
+        )
+    if experiment == 'table':
+        actual_profile['experiment_overrides'] = dict(aerodynamics=False)
+    if experiment == 'comparison':
+        from .contact_comparison import STIFFNESS, DAMPING
+
+        actual_profile = dict(
+            id='historical-interception-world-v1',
+            table_surface_z_m=0.76,
+            net_top_z_m=0.9125,
+            floor_z_m=0.0,
+            timestep_s=WORLD_PROFILE.timestep_s,
+            contact=dict(
+                solref=f'{-STIFFNESS} {-DAMPING}',
+                solimp=WORLD_PROFILE.solimp,
+                friction='.3 .3 0 0 0',
+            ),
+            aerodynamics=asdict(Aerodynamics()),
+            validity='Historical scene; NOT the canonical table-world frame/profile',
+        )
+    return actual_profile
+
+
 class Lab:
     def __init__(self, generators=None, max_runs=8):
         if max_runs < 1:
@@ -70,10 +151,8 @@ class Lab:
         self.max_runs = max_runs
         self.generators = generators or {}
 
-    def generate(self, experiment, config):
-        if experiment not in EXPERIMENTS:
-            raise ValueError('unknown experiment')
-        config = deepcopy(config)
+    def _generate_batch(self, experiment, config):
+        """Dispatch generation without adding recording/provenance metadata."""
         if experiment in self.generators:
             batch, assets = self.generators[experiment](config)
         elif experiment == 'arms':
@@ -121,78 +200,23 @@ class Lab:
             from .lab_table import make_batch
 
             batch, assets = make_batch(config)
+        return batch, assets
+
+    def _remember_run(self, run_id, batch, assets, native_case):
+        """Own native resources and evict oldest records at the configured bound."""
+        self.runs[run_id] = dict(batch=batch, assets=assets, case=native_case, clips={})
+        while len(self.runs) > self.max_runs:
+            del self.runs[next(iter(self.runs))]
+
+    def generate(self, experiment, config):
+        if experiment not in EXPERIMENTS:
+            raise ValueError('unknown experiment')
+        config = deepcopy(config)
+        batch, assets = self._generate_batch(experiment, config)
         run_id = uuid4().hex
         native_case = batch.pop('_case', None)
-        deviations = []
-        if experiment == 'arms':
-            deviations.append(
-                'Ten distinct prescribed kinematic mechanism concepts; shared illustrative motion, native rendering, no ball/contact dynamics, actuator feasibility or collision safety validation. Camera/target/timing settings retained but not used; only arm_view selects the view.'
-            )
-        if experiment == 'rally':
-            deviations.append(
-                'Persistent collision rackets: effective eligible solver updates drive C2 preposition/wait before final commitment, with invalidation cancellation and frozen final strike; prescribed braking and recovery; selected six-axis arms are offline kinematic playback followers, absent from controller RGB and physics; illustrative diagnostic thresholds only, no enforced motor limits, collision checks or collision-free planning. Contact poses and timing remain prediction-commanded. The single-return viewer retains its older strike execution.'
-            )
-            deviations.append(
-                'Rally: clean RGB, continuous independent camera-only incoming detection, measured callback costs with modeled lane overlap; not process/IPC timing acceptance. No commanded turn handoff or contact-driven control flow. Private camera-derived flight segments; truth used only for post-run evaluation. Shared manual targets are not applied; each peer uses tabletop targets. Experimental modes are off.'
-            )
-        if experiment not in ('return', 'rally') and config['timing'].get('receive_after_bounce'):
-            deviations.append(
-                'Receive-after-bounce retained in shared config but applied only to physical return; timing diagnostic uses fixed 450 ms horizon.'
-            )
-        if experiment == 'comparison':
-            deviations += [
-                'Historical omniscient incoming state, calibrated contact predictor and original target generator; not camera-driven.',
-                'Seed is seed + case. Image stress, timing delays and common return target are retained but NOT applied.',
-            ]
-        if experiment != 'return' and config['timing'].get('anytime'):
-            deviations.append(
-                'Anytime mode is retained but applies only to the concurrent physical-return experiment.'
-            )
-        if experiment != 'return' and config['timing'].get('rail_loops'):
-            deviations.append(
-                'Rail loops retained in config but apply only to the concurrent physical-return experiment.'
-            )
-        if experiment != 'return' and config['timing'].get('estimator_refresh'):
-            deviations.append(
-                'Experimental estimator refresh retained in config but applies only to the concurrent physical-return experiment.'
-            )
-        if experiment in ('camera', 'table'):
-            deviations.append(
-                'Timing and return target retained in config but not applied in this component experiment.'
-            )
-        if experiment == 'table':
-            deviations.append(
-                'Aerodynamics disabled to isolate contact; seed/image stress retained but not applied. Case modulo 4 selects the component launch.'
-            )
-        actual_profile = profile()
-        if experiment == 'arms':
-            actual_profile['experiment_overrides'] = dict(
-                execution='prescribed kinematic decorative geometry',
-                ball='hidden, not played',
-                dynamics='not stepped; no aero/contact or actuator validation',
-            )
-        if experiment == 'table':
-            actual_profile['experiment_overrides'] = dict(aerodynamics=False)
-        if experiment == 'comparison':
-            from .contact_comparison import STIFFNESS, DAMPING
-
-            actual_profile = dict(
-                id='historical-interception-world-v1',
-                table_surface_z_m=0.76,
-                net_top_z_m=0.9125,
-                floor_z_m=0.0,
-                timestep_s=WORLD_PROFILE.timestep_s,
-                contact=dict(
-                    solref=f'{-STIFFNESS} {-DAMPING}',
-                    solimp=WORLD_PROFILE.solimp,
-                    friction='.3 .3 0 0 0',
-                ),
-                aerodynamics=asdict(Aerodynamics()),
-                validity='Historical scene; NOT the canonical table-world frame/profile',
-            )
-            deviations.append(
-                'Historical scene table surface z=.76 m (canonical z=0), different net/floor geometry and pair friction; actual world profile hash differs.'
-            )
+        deviations = _run_deviations(experiment, config)
+        actual_profile = _experiment_profile(experiment)
         snapshot = dict(
             schema='ping-pong-lab-run-v1',
             run_id=run_id,
@@ -208,9 +232,7 @@ class Lab:
         ).hexdigest()
         batch.update(revision=run_id, provenance=snapshot)
         # No native objects escape into JSON exports.
-        self.runs[run_id] = dict(batch=batch, assets=assets, case=native_case, clips={})
-        while len(self.runs) > self.max_runs:
-            del self.runs[next(iter(self.runs))]
+        self._remember_run(run_id, batch, assets, native_case)
         return batch
 
     def clip(self, run_id, camera, solver):
