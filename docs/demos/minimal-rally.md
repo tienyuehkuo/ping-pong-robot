@@ -7,7 +7,7 @@ docker compose up --build
 ```
 
 Open http://localhost:8776. The white page contains **Generate random demo**,
-one native-rendered viewport, a **Play/Pause** button and a time slider. It starts idle. Click the button to generate a
+a generation progress bar (hidden until generation starts), one native-rendered viewport, a **Play/Pause** button and a time slider. It starts idle. Click the button to generate a
 new random rally; playback starts automatically and stops on the final recorded
 frame. Click Generate again for another random run. Drag the slider to seek
 backward or forward; scrubbing pauses playback. Play resumes from the selected
@@ -17,7 +17,9 @@ generating. The slider supports keyboard adjustment. There are no settings,
 diagnostics, headings or lab navigation.
 
 Generation can take several minutes. The button shows `Generating…` and stays
-disabled until the simulation and all frames are ready. If generation or image
+disabled until the simulation and all frames are ready. The progress bar displays
+live stage labels and completed/total counts streamed from the server (camera
+frames, arms, rendering frames) followed by browser frame loading. If generation or image
 loading fails, the same button shows a retry label; its tooltip gives the error.
 No automatic retries select a more successful outcome.
 
@@ -46,7 +48,9 @@ requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
 
 - `GET /`: button and viewport, without automatic generation.
 - `POST /generate`: one random existing-backend rally; returns its run ID,
-  settings, duration and frame timestamps.
+  settings, duration and frame timestamps. When the client sends
+  `Accept: application/x-ndjson`, the server streams newline-delimited JSON
+  `progress` events followed by `complete` (or `error`).
 - `GET /frame?revision=<run-id>&index=<frame-index>`: immutable recorded PNG.
 - `GET /health`: `ok`, preserving the container health check.
 
@@ -58,15 +62,15 @@ server first to free port 8776.
 ## Verification
 
 ```sh
-python -m pytest -q tests/integration/demos/test_demo_app.py
+python -m pytest -q tests/integration/demos/test_demo_app.py tests/integration/demos/test_generation_progress.py
 npm --prefix tools/validation run test:unit
 DEMO_URL=http://127.0.0.1:8776 node tools/validation/browser/verify_minimal_rally.cjs
 ```
 
 The browser check requires Playwright/Chromium (see
 [browser setup](../architecture/repository-layout.md#optional-browser-validation)).
-It clicks once, checks the minimal interface, waits for native generation, and
-verifies pause, forward/backward and keyboard scrubbing, resume, end-of-recording
+It clicks once, checks the minimal interface, verifies live streamed progress
+during native generation, and checks pause, forward/backward and keyboard scrubbing, resume, end-of-recording
 restart, distinct displayed frames through the exact final frame, image changes,
 no page errors and narrow-screen layout. It saves metadata and screenshots under
 ignored `results/minimal-rally-acceptance/`. It checks playback, not sustained

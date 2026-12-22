@@ -2,7 +2,7 @@
 
 The current project demo is the active application launched by Compose. The old Ping-Pong Lab is deprecated and preserved.
 
-`docker compose up --build` opens the [current project demo](minimal-rally.md) at http://localhost:8776: **Generate random demo**, a viewport, a **Play/Pause** button and a time slider, with automatic native playback.
+`docker compose up --build` opens the [current project demo](minimal-rally.md) at http://localhost:8776: **Generate random demo**, a live generation progress bar, a viewport, a **Play/Pause** button and a time slider, with automatic native playback.
 
 ## Deprecated lab
 
