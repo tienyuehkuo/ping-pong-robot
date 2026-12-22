@@ -116,7 +116,7 @@ def test_retained_pages_display_deprecation_notice(experiment):
     html = page(experiment).decode()
     assert 'id="labDeprecation"' in html
     assert 'Deprecated demo (2026-12-22).' in html
-    assert 'No replacement demo is designated.' in html
+    assert 'The default Compose launch opens a separate blank demo.' in html
 
 
 def test_retained_launcher_reports_deprecation(monkeypatch, capsys):

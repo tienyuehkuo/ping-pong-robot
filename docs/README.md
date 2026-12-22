@@ -2,7 +2,9 @@
 
 ## Start here
 
-- [Deprecated unified experiment application](demos/lab.md): retained for historical and regression/research use; no replacement demo is designated.
+`docker compose up --build` launches an intentionally blank demo at http://localhost:8776.
+
+- [Deprecated unified experiment application](demos/lab.md): retained for historical and regression/research use; available through an explicit launcher rather than the blank default.
 - [Experiment and historical viewer index](demos/README.md)
 - [Repository architecture and canonical paths](architecture/repository-layout.md)
 - [Function design and readability](architecture/function-design.md)

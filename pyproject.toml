@@ -13,6 +13,7 @@ test = ["pytest>=8,<9"]
 dev = ["ruff==0.14.10"]
 
 [project.scripts]
+ping-pong-blank = "ping_pong_sim.demos.blank_app:main"
 ping-pong-lab = "ping_pong_sim.demos.lab_app:main"
 ping-pong-demo = "ping_pong_sim.demos.demo_server:main"
 ping-pong-playground = "ping_pong_sim.demos.playground:main"
