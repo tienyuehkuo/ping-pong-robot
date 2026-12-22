@@ -13,8 +13,9 @@ frame. Click Generate again for another random run. Drag the slider to seek
 backward or forward; scrubbing pauses playback. Play resumes from the selected
 time, or restarts from the beginning after the final frame. Pause holds the
 current frame. Both controls are disabled before a recording is ready and while
-generating. The slider supports keyboard adjustment. There are no settings,
-diagnostics, headings or lab navigation.
+generating. The slider supports keyboard adjustment. There are no settings
+panels or lab navigation. Two controller-processing timelines appear below the
+playback controls once a recording is ready.
 
 Generation can take several minutes. The button shows `Generating…` and stays
 disabled until the simulation and all frames are ready. The progress bar displays
@@ -22,6 +23,23 @@ live stage labels and completed/total counts streamed from the server (camera
 frames, arms, rendering frames) followed by browser frame loading. If generation or image
 loading fails, the same button shows a retry label; its tooltip gives the error.
 No automatic retries select a more successful outcome.
+
+## Controller processing timelines
+
+Controller +X and Controller −X each have three lanes: detection (blue),
+estimation (purple) and planning (orange). Blocks use the existing continuous
+peer trace’s absolute simulation start/end times, preserving overlap across
+lanes and controllers. Empty space indicates no recorded job in that lane;
+no arm-motion or command-execution stage is inferred. Hover over a block for
+its start, end and duration in milliseconds.
+
+One shared playhead follows the playback slider, including pause, forward/backward
+scrubbing, resume and endpoint restart. These are recorded simulation-clock
+intervals using measured callback costs on modeled parallel lanes, not
+OS-thread timings or generation progress. Jobs extending beyond the recording
+are clipped visually and identified in their tooltips; their original timings
+remain in metadata. A new generation hides the previous traces until the new
+recording is ready.
 
 ## Reused simulation
 
@@ -48,7 +66,8 @@ requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
 
 - `GET /`: button and viewport, without automatic generation.
 - `POST /generate`: one random existing-backend rally; returns its run ID,
-  settings, duration and frame timestamps. When the client sends
+  settings, duration, frame timestamps and `controller_timelines` (side, label and
+  recorded stage/start_s/end_s intervals for each controller). When the client sends
   `Accept: application/x-ndjson`, the server streams newline-delimited JSON
   `progress` events followed by `complete` (or `error`).
 - `GET /frame?revision=<run-id>&index=<frame-index>`: immutable recorded PNG.
@@ -72,7 +91,8 @@ The browser check requires Playwright/Chromium (see
 It clicks once, checks the minimal interface, verifies live streamed progress
 during native generation, and checks pause, forward/backward and keyboard scrubbing, resume, end-of-recording
 restart, distinct displayed frames through the exact final frame, image changes,
-no page errors and narrow-screen layout. It saves metadata and screenshots under
+no page errors and narrow-screen layout. It also checks both controllers’
+recorded interval counts, six processing lanes and playhead synchronization. It saves metadata and screenshots under
 ignored `results/minimal-rally-acceptance/`. It checks playback, not sustained
 physical rally success. Existing physical rally gates are unchanged.
 
