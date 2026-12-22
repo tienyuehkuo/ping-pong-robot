@@ -10,7 +10,7 @@ Camera-based table-tennis estimation and return planning, evaluated in an indepe
 docker compose up --build
 ```
 
-Open http://localhost:8776. The page contains only **Generate random demo** and a viewport. Click once to generate a random camera-driven rally and automatically play its native MuJoCo frames. Nothing runs on page load. There are no playback controls, settings, diagnostics or lab navigation. Generation can take several minutes. [Minimal demo guide](docs/demos/minimal-rally.md). The existing rally physics and accuracy limitations remain unchanged.
+Open http://localhost:8776. The page contains **Generate random demo**, a viewport, a **Play/Pause** button and a time slider. Click once to generate a random camera-driven rally and automatically play its native MuJoCo frames. Nothing runs on page load. Use the slider to scrub and pause, then Play to continue from that time. There are no settings, diagnostics or lab navigation. Generation can take several minutes. [Minimal demo guide](docs/demos/minimal-rally.md). The existing rally physics and accuracy limitations remain unchanged.
 
 ## Deprecated demo: unified experiment lab
 

@@ -9,24 +9,71 @@ body { margin: 0; min-height: 100vh; background: #fff; display: flex; flex-direc
 button { margin: 16px; padding: 10px 18px; font: inherit; cursor: pointer; }
 button:disabled { cursor: wait; }
 canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; background: #fff; }
+.playback { display: flex; align-items: center; width: min(960px, calc(100% - 32px)); gap: 12px; margin: 16px 0; }
+.playback button { margin: 0; min-width: 90px; }
+.playback input { flex: 1; min-width: 0; }
 </style>
 </head>
 <body>
 <button id="generate" type="button">Generate random demo</button>
 <canvas id="view" width="640" height="400" aria-label="Rally viewport"></canvas>
+<div class="playback">
+<button id="playback" type="button" disabled>Play</button>
+<input id="timeline" type="range" min="0" max="0" step="0.001" value="0" aria-label="Demo time" disabled>
+</div>
 <script>
 'use strict';
 const button = document.getElementById('generate');
 const viewport = document.getElementById('view');
+const playback = document.getElementById('playback');
+const timeline = document.getElementById('timeline');
 const context = viewport.getContext('2d');
 const demoStats = window.demoStats = {ready: false, playing: false, distinctFrames: 0};
 let recording = null, images = [], index = 0, elapsed = 0, last = null, animation = null;
 const seen = new Set();
 
+function updateControls() {
+  playback.disabled = timeline.disabled = !demoStats.ready;
+  playback.textContent = demoStats.playing ? 'Pause' : 'Play';
+}
+
+function pause() {
+  cancelAnimationFrame(animation);
+  animation = null;
+  last = null;
+  demoStats.playing = false;
+  updateControls();
+}
+
 function draw() {
   context.drawImage(images[index], 0, 0);
   seen.add(index);
-  Object.assign(demoStats, {currentFrame: index, distinctFrames: seen.size});
+  const time = recording.frame_times[index];
+  const cursor = index === images.length - 1 ? time : Math.min(elapsed, recording.duration_s);
+  timeline.value = cursor;
+  timeline.setAttribute('aria-valuetext', cursor.toFixed(3) + ' of ' + recording.duration_s.toFixed(3) + ' seconds');
+  Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size});
+}
+
+function play() {
+  if (!demoStats.ready || demoStats.playing) return;
+  if (index === images.length - 1) {
+    index = 0; elapsed = recording.frame_times[0]; seen.clear(); draw();
+  }
+  last = null;
+  demoStats.playing = true;
+  updateControls();
+  animation = requestAnimationFrame(tick);
+}
+
+function seek() {
+  if (!demoStats.ready) return;
+  const time = Math.min(Math.max(Number(timeline.value), recording.frame_times[0]), recording.duration_s);
+  pause();
+  elapsed = time;
+  index = 0;
+  while (index + 1 < recording.frame_times.length && recording.frame_times[index + 1] <= time + 1e-9) index++;
+  draw();
 }
 
 function tick(now) {
@@ -37,7 +84,7 @@ function tick(now) {
   let next = index;
   while (next + 1 < recording.frame_times.length && recording.frame_times[next + 1] <= elapsed + 1e-9) next++;
   if (next !== index) { index = next; draw(); }
-  if (index === images.length - 1) { demoStats.playing = false; return; }
+  if (index === images.length - 1) { pause(); return; }
   animation = requestAnimationFrame(tick);
 }
 
@@ -46,9 +93,9 @@ async function generate() {
   button.disabled = true;
   button.textContent = 'Generating…';
   button.removeAttribute('title');
-  cancelAnimationFrame(animation);
-  animation = null;
+  pause();
   Object.assign(demoStats, {ready: false, playing: false});
+  updateControls();
   delete demoStats.error;
   try {
     const response = await fetch('/generate', {method: 'POST'});
@@ -64,10 +111,11 @@ async function generate() {
     recording = result;
     images = frames;
     index = 0; elapsed = result.frame_times[0]; last = null; seen.clear();
-    Object.assign(demoStats, {ready: true, playing: true, totalFrames: images.length, revision: result.revision, settings: result.settings});
+    timeline.max = result.duration_s;
+    Object.assign(demoStats, {ready: true, playing: false, totalFrames: images.length, revision: result.revision, settings: result.settings});
     draw();
     button.textContent = 'Generate random demo';
-    animation = requestAnimationFrame(tick);
+    play();
   } catch (error) {
     demoStats.error = error.message;
     button.textContent = 'Generation failed — try again';
@@ -78,6 +126,8 @@ async function generate() {
 }
 
 button.addEventListener('click', generate);
+playback.addEventListener('click', () => { if (demoStats.playing) pause(); else play(); });
+timeline.addEventListener('input', seek);
 document.addEventListener('visibilitychange', () => { last = null; });
 </script>
 </body>

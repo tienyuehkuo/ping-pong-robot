@@ -45,7 +45,7 @@ def generate(demo):
         return json.load(response)
 
 
-def test_default_page_has_only_generate_button_and_viewport(demo):
+def test_default_page_has_generate_viewport_and_time_controls(demo):
     class Document(HTMLParser):
         def __init__(self):
             super().__init__()
@@ -72,13 +72,38 @@ def test_default_page_has_only_generate_button_and_viewport(demo):
         assert response.headers['Cache-Control'] == 'no-store'
         document = Document()
         document.feed(response.read().decode())
-    visible = [(tag, attrs) for tag, attrs in document.tags if tag in ('button', 'canvas')]
-    assert len(visible) == 2
+    visible = [(tag, attrs) for tag, attrs in document.tags if tag in ('button', 'canvas', 'input')]
+    assert len(visible) == 4
     assert visible[0] == ('button', dict(id='generate', type='button'))
     assert visible[1][0] == 'canvas' and visible[1][1]['id'] == 'view'
-    assert document.label == ['Generate random demo']
+    assert visible[2] == ('button', dict(id='playback', type='button', disabled=None))
+    assert visible[3][0] == 'input'
+    assert visible[3][1] == {
+        'id': 'timeline',
+        'type': 'range',
+        'min': '0',
+        'max': '0',
+        'step': '0.001',
+        'value': '0',
+        'aria-label': 'Demo time',
+        'disabled': None,
+    }
+    assert document.label == ['Generate random demo', 'Play']
     assert all(
-        tag in ('html', 'head', 'meta', 'title', 'style', 'body', 'button', 'canvas', 'script')
+        tag
+        in (
+            'html',
+            'head',
+            'meta',
+            'title',
+            'style',
+            'body',
+            'button',
+            'canvas',
+            'div',
+            'input',
+            'script',
+        )
         for tag, _ in document.tags
     )
     assert demo['calls'] == []

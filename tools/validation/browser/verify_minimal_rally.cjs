@@ -30,20 +30,35 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       requestAnimationFrame(observe);
     });
     await page.goto(process.env.DEMO_URL || 'http://127.0.0.1:8776', {waitUntil: 'load'});
-    assert.equal(await page.locator('button').count(), 1);
+    assert.equal(await page.locator('button').count(), 2);
     assert.equal(await page.locator('canvas').count(), 1);
-    assert.equal(await page.locator('input, select, a, nav, details, iframe, h1, p').count(), 0);
-    assert.equal(await page.locator('body').innerText(), 'Generate random demo');
+    assert.equal(await page.locator('input[type=range]').count(), 1);
+    assert.equal(await page.locator('input:not([type=range]), select, a, nav, details, iframe, h1, p').count(), 0);
+    assert.deepEqual(await page.locator('button').allTextContents(), ['Generate random demo', 'Play']);
+    assert(await page.locator('#playback').isDisabled());
+    assert(await page.locator('#timeline').isDisabled());
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)');
     assert.equal(generations, 0, 'Loading the page must not generate a run');
     assert.equal(await page.evaluate(() => demoStats.ready), false);
     if (process.env.RECORDED_RUN) {
-      const saved = fs.readFileSync(process.env.RECORDED_RUN, 'utf8');
-      await page.route('**/generate', route => route.fulfill({status: 200, contentType: 'application/json', body: saved}));
+      const saved = JSON.parse(fs.readFileSync(process.env.RECORDED_RUN, 'utf8'));
+      const metadata = {revision: saved.revision, settings: saved.settings, duration_s: saved.duration_s,
+        frame_times: saved.frame_times || saved.samples.map(sample => sample.time_s)};
+      await page.route('**/generate', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(metadata)}));
+      if (process.env.RECORDED_FRAMES) {
+        await page.route('**/frame?*', route => {
+          const index = Number(new URL(route.request().url()).searchParams.get('index'));
+          const frame = path.join(process.env.RECORDED_FRAMES, String(index).padStart(4, '0') + '.png');
+          return route.fulfill({status: 200, contentType: 'image/png', body: fs.readFileSync(frame)});
+        });
+      }
     }
     const responsePromise = page.waitForResponse(response =>
       new URL(response.url()).pathname === '/generate' && response.request().method() === 'POST');
     await page.getByRole('button', {name: 'Generate random demo', exact: true}).click();
     assert.equal(await page.locator('#generate').isDisabled(), true);
+    assert(await page.locator('#playback').isDisabled());
+    assert(await page.locator('#timeline').isDisabled());
     await page.evaluate(() => document.getElementById('generate').click());
     const response = await responsePromise;
     const recording = await response.json();
@@ -51,6 +66,39 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     fs.writeFileSync(path.join(output, 'recording.json'), JSON.stringify(recording, null, 2));
     await page.waitForFunction(() => demoStats.ready || demoStats.error);
     assert.equal(await page.evaluate(() => demoStats.error), undefined);
+    assert(await page.locator('#timeline').isEnabled());
+    await page.waitForFunction(() => demoStats.currentFrame >= 3);
+    await page.getByRole('button', {name: 'Pause', exact: true}).click();
+    const paused = await page.evaluate(() => demoStats.currentFrame);
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => demoStats.currentFrame), paused, 'Pause must freeze displayed frames');
+    async function seek(time) {
+      await page.locator('#timeline').evaluate((slider, value) => {
+        slider.value = String(value); slider.dispatchEvent(new Event('input', {bubbles: true}));
+      }, time);
+    }
+    await seek(recording.duration_s * 0.6);
+    const forward = await page.evaluate(() => demoStats.currentFrame);
+    assert(forward > paused, 'The slider must seek forward');
+    assert.equal(await page.evaluate(() => demoStats.playing), false);
+    await seek(recording.duration_s * 0.2);
+    const backward = await page.evaluate(() => demoStats.currentFrame);
+    assert(backward < forward, 'The slider must seek backward');
+    const selectedTime = await page.evaluate(() => demoStats.currentTime);
+    const sliderTime = Number(await page.locator('#timeline').inputValue());
+    assert(selectedTime <= sliderTime + 0.001);
+    assert(recording.frame_times[backward + 1] > sliderTime - 0.001);
+    await page.locator('#timeline').focus();
+    for (let step = 0; step < 20; step++) await page.locator('#timeline').press('ArrowRight');
+    assert(await page.evaluate(frame => demoStats.currentFrame > frame, backward), 'Keyboard scrubbing must advance beyond the selected frame');
+    assert.equal(await page.evaluate(() => demoStats.playing), false);
+    await page.getByRole('button', {name: 'Play', exact: true}).click();
+    await page.waitForFunction(frame => demoStats.currentFrame >= frame + 3, backward);
+    assert(await page.evaluate(frame => demoStats.currentFrame < frame + 30, backward), 'Resume must continue from the selected time');
+    await seek(0);
+    assert.equal(await page.evaluate(() => demoStats.currentFrame), 0);
+    await page.evaluate(() => {playbackObserved.length = 0;});
+    await page.getByRole('button', {name: 'Play', exact: true}).click();
     const firstPixels = await page.locator('#view').evaluate(canvas => canvas.toDataURL());
     await page.screenshot({path: path.join(output, 'playing.png')});
     await page.waitForFunction(() => demoStats.ready && !demoStats.playing && playbackObserved.at(-1) === demoStats.currentFrame);
@@ -65,13 +113,17 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(observed.at(-1), stats.currentFrame);
     assert.notEqual(await page.locator('#view').evaluate(canvas => canvas.toDataURL()), firstPixels);
     assert.equal(await page.locator('#generate').isEnabled(), true);
-    assert.equal(await page.locator('body').innerText(), 'Generate random demo');
+    assert.deepEqual(await page.locator('button').allTextContents(), ['Generate random demo', 'Play']);
+    assert.equal(Number(await page.locator('#timeline').inputValue()), recording.duration_s);
     await page.screenshot({path: path.join(output, 'finished.png')});
+    await page.getByRole('button', {name: 'Play', exact: true}).click();
+    await page.waitForFunction(() => demoStats.playing && demoStats.currentFrame < 10);
+    await page.getByRole('button', {name: 'Pause', exact: true}).click();
     await page.setViewportSize({width: 390, height: 700});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({path: path.join(output, 'narrow.png')});
     assert.deepEqual(errors, []);
-    const report = {ok: true, recordingSource: process.env.RECORDED_RUN ? 'retained native recording' : 'new native generation', generations, ...stats, observedFrames: new Set(observed).size};
+    const report = {ok: true, controls: 'pause, forward/backward seek, resume, endpoint restart', recordingSource: process.env.RECORDED_RUN ? 'retained native recording' : 'new native generation', generations, ...stats, observedFrames: new Set(observed).size};
     fs.writeFileSync(path.join(output, 'playback.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report));
   } finally {

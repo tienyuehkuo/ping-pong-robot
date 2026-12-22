@@ -6,11 +6,15 @@ From the repository root:
 docker compose up --build
 ```
 
-Open http://localhost:8776. The page contains only **Generate random demo** and
-one native-rendered viewport. It starts idle. Click the button to generate a
+Open http://localhost:8776. The white page contains **Generate random demo**,
+one native-rendered viewport, a **Play/Pause** button and a time slider. It starts idle. Click the button to generate a
 new random rally; playback starts automatically and stops on the final recorded
-frame. Click again for another random run. There are no settings, playback
-controls, diagnostics, headings or lab navigation.
+frame. Click Generate again for another random run. Drag the slider to seek
+backward or forward; scrubbing pauses playback. Play resumes from the selected
+time, or restarts from the beginning after the final frame. Pause holds the
+current frame. Both controls are disabled before a recording is ready and while
+generating. The slider supports keyboard adjustment. There are no settings,
+diagnostics, headings or lab navigation.
 
 Generation can take several minutes. The button shows `Generating…` and stays
 disabled until the simulation and all frames are ready. If generation or image
@@ -62,7 +66,8 @@ DEMO_URL=http://127.0.0.1:8776 node tools/validation/browser/verify_minimal_rall
 The browser check requires Playwright/Chromium (see
 [browser setup](../architecture/repository-layout.md#optional-browser-validation)).
 It clicks once, checks the minimal interface, waits for native generation, and
-verifies distinct displayed frames through the exact final frame, image changes,
+verifies pause, forward/backward and keyboard scrubbing, resume, end-of-recording
+restart, distinct displayed frames through the exact final frame, image changes,
 no page errors and narrow-screen layout. It saves metadata and screenshots under
 ignored `results/minimal-rally-acceptance/`. It checks playback, not sustained
 physical rally success. Existing physical rally gates are unchanged.
@@ -71,8 +76,11 @@ To recheck UI playback without generating another outcome, keep the same server
 and its retained run alive and set
 `RECORDED_RUN=results/minimal-rally-acceptance/recording.json`; use a different
 `OUTPUT_DIR` to preserve earlier evidence. This intercepts only generation in the
-browser and reuses that run's original native frames. It cannot establish fresh
-generation or a new physical result.
+browser and reuses that run's original native frames. Alternatively, set
+`RECORDED_RUN` to a full exported rally recording and `RECORDED_FRAMES` to its
+saved native PNG directory (`0000.png`, `0001.png`, …); no retained server run is
+needed in that mode. Neither replay mode establishes fresh generation or a new
+physical result.
 
 Verification on 2026-12-22: focused rally tests passed (32 passed, two native
 opt-in skips); minimal/Lab/packaging checks passed (75 passed, one native skip);
