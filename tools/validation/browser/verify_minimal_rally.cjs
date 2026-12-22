@@ -40,6 +40,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await page.locator('canvas').count(), 1);
     assert.equal(await page.locator('progress').count(), 1);
     assert.equal(await page.locator('#generationProgress').isVisible(), false);
+    assert.equal(await page.locator('#controllerTimelines').isVisible(), false);
     assert.equal(await page.locator('input[type=range]').count(), 1);
     assert.equal(await page.locator('input:not([type=range]), select, a, nav, details, iframe, h1, p').count(), 0);
     assert.deepEqual(await page.locator('button').allTextContents(), ['Generate random demo', 'Play']);
@@ -51,7 +52,11 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     if (process.env.RECORDED_RUN) {
       const saved = JSON.parse(fs.readFileSync(process.env.RECORDED_RUN, 'utf8'));
       const metadata = {revision: saved.revision, settings: saved.settings, duration_s: saved.duration_s,
-        frame_times: saved.frame_times || saved.samples.map(sample => sample.time_s)};
+        frame_times: saved.frame_times || saved.samples.map(sample => sample.time_s),
+        controller_timelines: saved.controller_timelines || [1, -1].map(side => ({
+          side, label: 'Controller ' + (side === 1 ? '+X' : '−X'),
+          intervals: saved.continuous_peers?.[String(side)]?.trace || [],
+        }))};
       await page.route('**/generate', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(metadata)}));
       if (process.env.RECORDED_FRAMES) {
         await page.route('**/frame?*', route => {
@@ -100,18 +105,38 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.waitForFunction(() => demoStats.ready || demoStats.error);
     assert.equal(await page.evaluate(() => demoStats.error), undefined);
     assert.equal(await page.evaluate(() => demoStats.generation.stage), 'ready');
+    assert(await page.locator('#controllerTimelines').isVisible());
+    assert.equal(await page.locator('.controller-name').count(), 2);
+    assert.equal(await page.locator('.controller-lane').count(), 6);
+    assert.equal(await page.locator('.controller-playhead').count(), 1);
+    assert.deepEqual(await page.locator('.controller-name').allTextContents(),
+      recording.controller_timelines.map(controller => controller.label));
+    for (const controller of recording.controller_timelines) {
+      for (const stage of ['detection', 'estimation', 'planning']) {
+        const expected = controller.intervals.filter(interval => interval.stage === stage &&
+          interval.end_s >= 0 && interval.start_s <= recording.duration_s);
+        const lane = page.locator('.controller-lane[data-side="' + controller.side + '"][data-stage="' + stage + '"]');
+        assert.equal(await lane.locator('.processing-interval').count(), expected.length);
+        if (expected.length) assert((await lane.locator('.processing-interval').first().getAttribute('title')).includes('ms'));
+      }
+    }
+    assert(await page.locator('.processing-interval').count() > 0, 'Recorded controller processing must be visible');
     const completeProgress = await page.locator('#progress').evaluate(bar => ({value: bar.value, max: bar.max}));
     assert.deepEqual(completeProgress, {value: recording.frame_times.length, max: recording.frame_times.length});
     assert(await page.locator('#timeline').isEnabled());
     await page.waitForFunction(() => demoStats.currentFrame >= 3);
     await page.getByRole('button', {name: 'Pause', exact: true}).click();
     const paused = await page.evaluate(() => demoStats.currentFrame);
+    const pausedPlayhead = await page.locator('.controller-playhead').getAttribute('style');
     await page.waitForTimeout(200);
     assert.equal(await page.evaluate(() => demoStats.currentFrame), paused, 'Pause must freeze displayed frames');
+    assert.equal(await page.locator('.controller-playhead').getAttribute('style'), pausedPlayhead);
     async function seek(time) {
       await page.locator('#timeline').evaluate((slider, value) => {
         slider.value = String(value); slider.dispatchEvent(new Event('input', {bubbles: true}));
       }, time);
+      const position = await page.locator('.controller-playhead').evaluate(node => parseFloat(node.style.left));
+      assert(Math.abs(position - 100 * time / recording.duration_s) < 0.05, 'Controller playhead must follow seeking');
     }
     await seek(recording.duration_s * 0.6);
     const forward = await page.evaluate(() => demoStats.currentFrame);
@@ -136,7 +161,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.evaluate(() => {playbackObserved.length = 0;});
     await page.getByRole('button', {name: 'Play', exact: true}).click();
     const firstPixels = await page.locator('#view').evaluate(canvas => canvas.toDataURL());
-    await page.screenshot({path: path.join(output, 'playing.png')});
+    await page.screenshot({path: path.join(output, 'playing.png'), fullPage: true});
     await page.waitForFunction(() => demoStats.ready && !demoStats.playing && playbackObserved.at(-1) === demoStats.currentFrame);
     const stats = await page.evaluate(() => ({...demoStats}));
     const observed = await page.evaluate(() => playbackObserved);
@@ -151,13 +176,14 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await page.locator('#generate').isEnabled(), true);
     assert.deepEqual(await page.locator('button').allTextContents(), ['Generate random demo', 'Play']);
     assert.equal(Number(await page.locator('#timeline').inputValue()), recording.duration_s);
-    await page.screenshot({path: path.join(output, 'finished.png')});
+    assert.equal(await page.locator('.controller-playhead').evaluate(node => node.style.left), '100%');
+    await page.screenshot({path: path.join(output, 'finished.png'), fullPage: true});
     await page.getByRole('button', {name: 'Play', exact: true}).click();
     await page.waitForFunction(() => demoStats.playing && demoStats.currentFrame < 10);
     await page.getByRole('button', {name: 'Pause', exact: true}).click();
     await page.setViewportSize({width: 390, height: 700});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.screenshot({path: path.join(output, 'narrow.png')});
+    await page.screenshot({path: path.join(output, 'narrow.png'), fullPage: true});
     assert.deepEqual(errors, []);
     const report = {ok: true, streamedProgress: !!streamed, generationStages: await page.evaluate(() => [...new Set(generationObserved.map(state => state.stage))]), controls: 'pause, forward/backward seek, resume, endpoint restart', recordingSource: process.env.RECORDED_RUN ? 'retained native recording' : 'new native generation', generations, ...stats, observedFrames: new Set(observed).size};
     fs.writeFileSync(path.join(output, 'playback.json'), JSON.stringify(report, null, 2));

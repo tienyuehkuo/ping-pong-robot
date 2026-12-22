@@ -14,6 +14,15 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 .playback input { flex: 1; min-width: 0; }
 .generation { width: min(960px, calc(100% - 32px)); margin-bottom: 16px; font-size: 14px; }
 .generation progress { display: block; width: 100%; height: 18px; margin-top: 6px; }
+.controllers { width: min(960px, calc(100% - 32px)); margin: 0 0 24px; font-size: 13px; }
+.controller-note { color: #555; margin: 6px 0 14px; }
+.controller-tracks { position: relative; margin-left: 94px; }
+.controller-name { font-weight: 600; margin: 12px 0 6px -94px; }
+.controller-lane { position: relative; height: 22px; margin: 5px 0; background: #f1f3f5; border-radius: 3px; }
+.lane-label { position: absolute; left: -94px; line-height: 22px; }
+.processing-interval { position: absolute; height: 100%; min-width: 1px; background: var(--stage-color); border-radius: 2px; }
+.controller-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #111; pointer-events: none; }
+.controller-axis { display: flex; justify-content: space-between; margin: 8px 0 0 94px; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -27,6 +36,12 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 <button id="playback" type="button" disabled>Play</button>
 <input id="timeline" type="range" min="0" max="0" step="0.001" value="0" aria-label="Demo time" disabled>
 </div>
+<div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
+<div>Controller processing · <span id="controllerTime">0.000 s</span></div>
+<div class="controller-note">Simulation time · measured callback costs on modeled parallel lanes. Hover over a block for timing.</div>
+<div id="controllerTracks" class="controller-tracks"></div>
+<div class="controller-axis"><span>0 s</span><span id="controllerDuration"></span></div>
+</div>
 <script>
 'use strict';
 const button = document.getElementById('generate');
@@ -36,11 +51,70 @@ const timeline = document.getElementById('timeline');
 const generationProgress = document.getElementById('generationProgress');
 const progressBar = document.getElementById('progress');
 const progressLabel = document.getElementById('progressLabel');
+const controllerTimelines = document.getElementById('controllerTimelines');
+const controllerTracks = document.getElementById('controllerTracks');
+const controllerTime = document.getElementById('controllerTime');
+const controllerDuration = document.getElementById('controllerDuration');
+let controllerPlayhead = null;
 const context = viewport.getContext('2d');
 const demoStats = window.demoStats = {ready: false, playing: false, distinctFrames: 0};
 let recording = null, images = [], index = 0, elapsed = 0, last = null, animation = null;
 let generationId = 0;
 const seen = new Set();
+
+function buildControllerTimelines() {
+  controllerTracks.replaceChildren();
+  const stages = [
+    {id: 'detection', label: 'Detection', color: '#1976d2'},
+    {id: 'estimation', label: 'Estimation', color: '#7b1fa2'},
+    {id: 'planning', label: 'Planning', color: '#c45b00'},
+  ];
+  const controllers = recording.controller_timelines || [];
+  for (const controller of controllers) {
+    const name = document.createElement('div');
+    name.className = 'controller-name';
+    name.textContent = controller.label;
+    controllerTracks.appendChild(name);
+    for (const stage of stages) {
+      const lane = document.createElement('div');
+      lane.className = 'controller-lane';
+      lane.dataset.side = controller.side;
+      lane.dataset.stage = stage.id;
+      lane.style.setProperty('--stage-color', stage.color);
+      const label = document.createElement('span');
+      label.className = 'lane-label';
+      label.textContent = stage.label;
+      lane.appendChild(label);
+      const intervals = controller.intervals.filter(interval => interval.stage === stage.id);
+      lane.setAttribute('aria-label', controller.label + ' ' + stage.label + ': ' + intervals.length + ' recorded jobs');
+      for (const interval of intervals) {
+        const start = Math.max(0, interval.start_s), end = Math.min(recording.duration_s, interval.end_s);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || start > recording.duration_s) continue;
+        const block = document.createElement('span');
+        block.className = 'processing-interval';
+        block.style.left = 100 * start / recording.duration_s + '%';
+        block.style.width = 100 * (end - start) / recording.duration_s + '%';
+        block.title = controller.label + ' · ' + stage.label + '\n' +
+          interval.start_s.toFixed(4) + '–' + interval.end_s.toFixed(4) + ' s (' +
+          ((interval.end_s - interval.start_s) * 1000).toFixed(2) + ' ms)' +
+          (interval.end_s > recording.duration_s ? ' · continues beyond playback' : '');
+        lane.appendChild(block);
+      }
+      controllerTracks.appendChild(lane);
+    }
+  }
+  controllerPlayhead = document.createElement('div');
+  controllerPlayhead.className = 'controller-playhead';
+  controllerTracks.appendChild(controllerPlayhead);
+  controllerDuration.textContent = recording.duration_s.toFixed(3) + ' s';
+  controllerTimelines.hidden = controllers.length === 0;
+}
+
+function updateControllerPlayhead(time) {
+  if (!controllerPlayhead) return;
+  controllerPlayhead.style.left = Math.min(100, Math.max(0, 100 * time / recording.duration_s)) + '%';
+  controllerTime.textContent = time.toFixed(3) + ' s';
+}
 
 function showProgress(state) {
   const labels = {starting: 'Starting generation', initializing: 'Initializing simulation',
@@ -118,6 +192,7 @@ function draw() {
   const time = recording.frame_times[index];
   const cursor = index === images.length - 1 ? time : Math.min(elapsed, recording.duration_s);
   timeline.value = cursor;
+  updateControllerPlayhead(cursor);
   timeline.setAttribute('aria-valuetext', cursor.toFixed(3) + ' of ' + recording.duration_s.toFixed(3) + ' seconds');
   Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size});
 }
@@ -162,6 +237,7 @@ async function generate() {
   button.removeAttribute('title');
   pause();
   Object.assign(demoStats, {ready: false, playing: false});
+  controllerTimelines.hidden = true;
   updateControls();
   delete demoStats.error;
   const generation = ++generationId;
@@ -183,6 +259,7 @@ async function generate() {
     images = frames;
     index = 0; elapsed = result.frame_times[0]; last = null; seen.clear();
     timeline.max = result.duration_s;
+    buildControllerTimelines();
     Object.assign(demoStats, {ready: true, playing: false, totalFrames: images.length, revision: result.revision, settings: result.settings});
     draw();
     button.textContent = 'Generate random demo';

@@ -10,7 +10,10 @@ const script = html.split('<script>')[1].split('</script>')[0];
   let calls = 0, fail = false, imageFailure = false, nextAnimation = 0;
   let streaming = false, streamFailure = false, truncated = false, streamGate = null, progressObserved = null;
   const animations = new Map(), draws = [];
-  const element = properties => ({...properties, events: {}, attributes: {},
+  const element = properties => ({...properties, events: {}, attributes: {}, children: [], dataset: {},
+    style: {setProperty(name, value) {this[name] = value;}},
+    appendChild(child) {this.children.push(child);},
+    replaceChildren() {this.children = [];},
     addEventListener(name, callback) {this.events[name] = callback;},
     removeAttribute(name) {delete this.attributes[name]; if (name === 'value') delete this.value;},
     setAttribute(name, value) {this.attributes[name] = value;},
@@ -21,10 +24,13 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const generationProgress = element({hidden: true});
   const progress = element({max: 1});
   const progressLabel = element({textContent: 'Starting…'});
+  const controllerTimelines = element({hidden: true}), controllerTracks = element({});
+  const controllerTime = element({}), controllerDuration = element({});
   const viewport = {getContext: () => ({drawImage: image => draws.push(image.src)})};
-  const elements = {generate: button, view: viewport, playback, timeline, generationProgress, progress, progressLabel};
+  const elements = {generate: button, view: viewport, playback, timeline, generationProgress, progress, progressLabel,
+    controllerTimelines, controllerTracks, controllerTime, controllerDuration};
   const sandbox = {
-    document: {getElementById: id => elements[id], addEventListener() {}},
+    document: {getElementById: id => elements[id], createElement: () => element({}), addEventListener() {}},
     requestAnimationFrame: callback => {animations.set(++nextAnimation, callback); return nextAnimation;},
     cancelAnimationFrame: id => animations.delete(id),
     URLSearchParams,
@@ -36,6 +42,12 @@ const script = html.split('<script>')[1].split('</script>')[0];
       const recording = {
         revision: 'run-' + calls, settings: {seed: calls, case: calls}, duration_s: 1,
         frame_times: Array.from({length: 61}, (_, index) => index / 60),
+        controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
+          {stage: 'detection', start_s: 0.1, end_s: 0.2},
+          {stage: 'estimation', start_s: 0.15, end_s: 0.4},
+          {stage: 'planning', start_s: 0.8, end_s: 1.2},
+          {stage: 'planning', start_s: 1.3, end_s: 1.5},
+        ]})),
       };
       if (!streaming) return {ok: !fail, headers: {get: () => 'application/json'},
         json: async () => fail ? {error: 'generation failed'} : recording};
@@ -58,6 +70,7 @@ const script = html.split('<script>')[1].split('</script>')[0];
   sandbox.window = sandbox; vm.createContext(sandbox); vm.runInContext(script, sandbox);
   assert.equal(calls, 0); assert.equal(animations.size, 0);
   assert.equal(generationProgress.hidden, true);
+  assert.equal(controllerTimelines.hidden, true);
   assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
   playback.events.click(); timeline.events.input();
   assert.equal(animations.size, 0, 'Idle controls must not start playback');
@@ -69,6 +82,19 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(calls, 1, 'Repeated clicks during loading must not queue another run');
   await pending;
   assert.equal(sandbox.demoStats.ready, true);
+  assert.equal(controllerTimelines.hidden, false);
+  const lanes = () => controllerTracks.children.filter(child => child.className === 'controller-lane');
+  const playhead = () => controllerTracks.children.find(child => child.className === 'controller-playhead');
+  assert.equal(lanes().length, 6);
+  assert.equal(controllerTracks.children.filter(child => child.className === 'controller-name').length, 2);
+  assert.equal(lanes()[0].children[1].style.left, '10%');
+  assert.equal(lanes()[0].children[1].style.width, '10%');
+  assert.equal(lanes()[1].children[1].style.left, '15%', 'Overlapping stages must retain their own intervals');
+  assert.equal(lanes()[2].children.length, 2, 'Jobs outside playback must not be drawn');
+  assert(Math.abs(parseFloat(lanes()[2].children[1].style.width) - 20) < 1e-9);
+  assert(lanes()[2].children[1].title.includes('continues beyond playback'));
+  assert.equal(controllerDuration.textContent, '1.000 s');
+  assert.equal(playhead().style.left, '0%');
   assert.equal(playback.disabled, false); assert.equal(timeline.disabled, false);
   assert.equal(playback.textContent, 'Pause'); assert.equal(timeline.max, 1);
   assert.equal(animations.size, 1);
@@ -80,6 +106,7 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert(sandbox.demoStats.currentFrame <= 6, 'A long browser stall must not skip to the end');
   await vm.runInContext('generate()', sandbox);
   assert.equal(animations.size, 1, 'Regeneration must cancel the previous playback clock');
+  assert.equal(lanes().length, 6, 'Regeneration must replace old lanes');
   frame(121000); assert.equal(sandbox.demoStats.currentFrame, 0);
   for (let i = 1; i <= 70; i++) frame(121000 + i * 1000 / 60);
   assert.equal(sandbox.demoStats.currentFrame, 60);
@@ -87,22 +114,29 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert(sandbox.demoStats.distinctFrames >= 50);
   assert.equal(animations.size, 0);
   assert.equal(timeline.value, 1); assert.equal(playback.textContent, 'Play');
+  assert.equal(playhead().style.left, '100%');
   playback.events.click();
   assert.equal(sandbox.demoStats.currentFrame, 0, 'Play at the end must restart');
+  assert.equal(playhead().style.left, '0%');
   assert.equal(playback.textContent, 'Pause');
   frame(200000); frame(200100);
   const pausedFrame = sandbox.demoStats.currentFrame;
+  const pausedPlayhead = playhead().style.left;
   playback.events.click(); frame(900000);
   assert.equal(sandbox.demoStats.currentFrame, pausedFrame);
+  assert.equal(playhead().style.left, pausedPlayhead);
   assert.equal(playback.textContent, 'Play'); assert.equal(animations.size, 0);
   timeline.value = 0.5; timeline.events.input();
   assert.equal(sandbox.demoStats.currentFrame, 30);
   assert.equal(sandbox.demoStats.currentTime, 0.5);
+  assert.equal(playhead().style.left, '50%');
+  assert.equal(controllerTime.textContent, '0.500 s');
   assert.equal(sandbox.demoStats.playing, false);
   assert.equal(timeline.attributes['aria-valuetext'], '0.500 of 1.000 seconds');
   timeline.value = 0.501; timeline.events.input();
   assert.equal(sandbox.demoStats.currentFrame, 30);
   assert.equal(timeline.value, 0.501, 'Sub-frame slider changes must not snap back');
+  assert.equal(playhead().style.left, '50.1%');
   timeline.value = 0.5; timeline.events.input();
   playback.events.click(); frame(1000000);
   assert.equal(sandbox.demoStats.currentFrame, 30, 'Resume must reset the wall clock');
@@ -114,6 +148,7 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(sandbox.demoStats.currentFrame, 60); assert.equal(playback.textContent, 'Play');
   fail = true; await vm.runInContext('generate()', sandbox);
   assert.equal(sandbox.demoStats.error, 'generation failed');
+  assert.equal(controllerTimelines.hidden, true, 'Failed generation must not leave stale controller traces visible');
   assert.equal(button.disabled, false); assert.equal(sandbox.demoStats.playing, false);
   assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
   fail = false; imageFailure = true; await vm.runInContext('generate()', sandbox);
