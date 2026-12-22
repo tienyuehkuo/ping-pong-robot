@@ -4,6 +4,7 @@ Measured sequential shared-host runs, not hard-real-time or hit-rate proof.
 No physical truth is fed into the controller. Run with python -m in a native
 rendering environment. --summarize also accepts an existing exported batch.
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -16,12 +17,13 @@ def summarize(batch):
     physical = batch['summary']['aware']
     cutoff = physical['commit_cutoff_s']
     updates = batch['updates']
-    eligible = sorted(eligible_return_updates(updates, cutoff),
-                      key=lambda u: u['effective_s'])
+    eligible = sorted(eligible_return_updates(updates, cutoff), key=lambda u: u['effective_s'])
     solutions = [u for u in updates if u['result'].get('return_plan') is not None]
-    flight = [e for e in batch.get('estimates', [])
-              if e['result'].get('curve_times_s') and
-              not e['result'].get('blocks_previous_plan')]
+    flight = [
+        e
+        for e in batch.get('estimates', [])
+        if e['result'].get('curve_times_s') and not e['result'].get('blocks_previous_plan')
+    ]
     committed_id = physical['committed_update']
     committed = next((u for u in updates if u['id'] == committed_id), None)
     plan = None if committed is None else committed['result']['return_plan']
@@ -29,8 +31,8 @@ def summarize(batch):
     lane_times = {}
     lane_counts = {}
     for lane in ('detection', 'estimation', 'solver'):
-        rows = [j for j in jobs if lane+'_start_s' in j and lane+'_end_s' in j]
-        lane_times[lane] = sum(j[lane+'_end_s']-j[lane+'_start_s'] for j in rows)
+        rows = [j for j in jobs if lane + '_start_s' in j and lane + '_end_s' in j]
+        lane_times[lane] = sum(j[lane + '_end_s'] - j[lane + '_start_s'] for j in rows)
         lane_counts[lane] = len(rows)
     return dict(
         commit_cutoff_s=cutoff,
@@ -42,10 +44,15 @@ def summarize(batch):
         solutions_eligible_at_commit=len(eligible),
         last_eligible_id=None if not eligible else eligible[-1]['id'],
         committed_id=committed_id,
-        committed_capture_age_s=None if committed is None else cutoff-committed['latest_capture_s'],
+        committed_capture_age_s=None
+        if committed is None
+        else cutoff - committed['latest_capture_s'],
         committed_estimate_id=None if committed is None else committed.get('estimate_id'),
-        committed_predicted_target_error_m=None if plan is None else plan.get('predicted_target_error_m'),
-        lane_busy_s=lane_times, lane_jobs=lane_counts,
+        committed_predicted_target_error_m=None
+        if plan is None
+        else plan.get('predicted_target_error_m'),
+        lane_busy_s=lane_times,
+        lane_jobs=lane_counts,
         metrics=batch['summary']['scheduler'],
         errors=batch['summary']['solve_errors'],
         physical_contact_count=physical['contact_count'],
@@ -75,22 +82,37 @@ def main():
         runs = []
         for repeat in range(args.repeats):
             for case in args.cases:
-                offset = (repeat+args.cases.index(case)) % len(policies)
-                order = policies[offset:]+policies[:offset]
+                offset = (repeat + args.cases.index(case)) % len(policies)
+                order = policies[offset:] + policies[:offset]
                 for policy in order:
                     config = TimingConfig(anytime=policy == 'anytime', rail_loops=policy == 'loops')
                     batch, _ = make_batch(seed=args.seed, case=case, physical=True, config=config)
-                    entry = dict(repeat=repeat, case=case, policy=policy,
-                                 summary=summarize(batch), batch=batch)
+                    entry = dict(
+                        repeat=repeat,
+                        case=case,
+                        policy=policy,
+                        summary=summarize(batch),
+                        batch=batch,
+                    )
                     runs.append(entry)
-                    print(json.dumps({k: v for k, v in entry.items() if k != 'batch'}, allow_nan=False), flush=True)
+                    print(
+                        json.dumps(
+                            {k: v for k, v in entry.items() if k != 'batch'}, allow_nan=False
+                        ),
+                        flush=True,
+                    )
                     # Preserve completed runs even if a later rendering attempt fails.
                     args.output.parent.mkdir(parents=True, exist_ok=True)
-                    args.output.write_text(json.dumps(dict(seed=args.seed, runs=runs), allow_nan=False)+'\n')
-        result = dict(seed=args.seed, runs=runs,
-                      caveat='Rotating-order sequential shared-host observations, not controlled hit-rate statistics. Lane occupancy includes validation/export work; no separate validation-time attribution is claimed.')
+                    args.output.write_text(
+                        json.dumps(dict(seed=args.seed, runs=runs), allow_nan=False) + '\n'
+                    )
+        result = dict(
+            seed=args.seed,
+            runs=runs,
+            caveat='Rotating-order sequential shared-host observations, not controlled hit-rate statistics. Lane occupancy includes validation/export work; no separate validation-time attribution is claimed.',
+        )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, allow_nan=False)+'\n')
+    args.output.write_text(json.dumps(result, allow_nan=False) + '\n')
     if args.summarize:
         print(json.dumps(result['summary'], allow_nan=False))
 

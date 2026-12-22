@@ -1,4 +1,5 @@
 """Fixed-rate projected gradient descent; no line search or momentum."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -14,17 +15,16 @@ def project_shot_parameters(x):
     result = np.array(x, dtype=float, copy=True)
     for group in (slice(0, 3), slice(3, 6)):
         largest = float(np.max(np.abs(result[group])))
-        if largest > 0. and np.isfinite(largest):
+        if largest > 0.0 and np.isfinite(largest):
             unit = result[group] / largest
             scaled_norm = float(np.linalg.norm(unit))
-            if largest > 1. / scaled_norm:
+            if largest > 1.0 / scaled_norm:
                 result[group] = unit / scaled_norm
-    result[6] = np.clip(result[6], 0., 1.)
+    result[6] = np.clip(result[6], 0.0, 1.0)
     return result
 
 
-def minimize_projected(fun, jac, x0, *, learning_rate, max_iterations,
-                       tolerance, callback=None):
+def minimize_projected(fun, jac, x0, *, learning_rate, max_iterations, tolerance, callback=None):
     """One new coarse evaluation per nonstationary update, plus verification.
 
     Derivatives use the current point's retained forward record. The shared
@@ -49,5 +49,6 @@ def minimize_projected(fun, jac, x0, *, learning_rate, max_iterations,
         updates += 1
         if callback is not None:
             callback(x)
-    return OptimizeResult(x=x, fun=value, nit=updates, success=success,
-                          status=status, message=message)
+    return OptimizeResult(
+        x=x, fun=value, nit=updates, success=success, status=status, message=message
+    )

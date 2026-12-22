@@ -1,4 +1,5 @@
 """Runtime assets and experiment imports must not depend on repository cwd."""
+
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import sys
 
 
 def test_demo_assets_and_harness_import_outside_checkout(tmp_path):
-    source = Path(__file__).resolve().parents[1] / "src"
+    source = Path(__file__).resolve().parents[1] / 'src'
     env = dict(os.environ, PYTHONPATH=str(source))
     code = """
 import json
@@ -20,14 +21,20 @@ assert json.loads(MODEL.read_text())['law']['slip_removal'] > 0
 assert scenario(0)[1]['trial'] == 0
 assert callable(metrics)
 """
-    result = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, '-c', code], cwd=tmp_path, env=env, capture_output=True, text=True
+    )
     assert result.returncode == 0, result.stderr
 
 
 def test_acquisition_fixtures_preserve_under_fifty_shots():
-    fixtures = Path(__file__).parent / "fixtures" / "contact-calibration"
-    calibration = [json.loads(line) for line in (fixtures / "calibration.jsonl").read_text().splitlines()]
-    validation = [json.loads(line) for line in (fixtures / "validation.jsonl").read_text().splitlines()]
+    fixtures = Path(__file__).parent / 'fixtures' / 'contact-calibration'
+    calibration = [
+        json.loads(line) for line in (fixtures / 'calibration.jsonl').read_text().splitlines()
+    ]
+    validation = [
+        json.loads(line) for line in (fixtures / 'validation.jsonl').read_text().splitlines()
+    ]
     assert len(calibration) == 36
     assert len(validation) == 12
     assert len(calibration) + len(validation) < 50

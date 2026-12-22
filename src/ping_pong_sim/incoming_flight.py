@@ -1,4 +1,5 @@
 """Camera-only, bounded-window detector for a ball moving toward one side."""
+
 from __future__ import annotations
 
 from collections import OrderedDict
@@ -29,9 +30,19 @@ class IncomingFlightDetector:
     segment, or None. Full unique input history is retained; only fitting is
     bounded by ``window_size``. No simulator, commands, or event labels are read.
     """
-    def __init__(self, cameras, side, *, window_size=8, min_observations=4,
-                 min_incoming_vx=0.25, angular_tolerance_rad=0.06,
-                 confirmations=2, angular_sigma_rad=None):
+
+    def __init__(
+        self,
+        cameras,
+        side,
+        *,
+        window_size=8,
+        min_observations=4,
+        min_incoming_vx=0.25,
+        angular_tolerance_rad=0.06,
+        confirmations=2,
+        angular_sigma_rad=None,
+    ):
         if side not in (-1, 1):
             raise ValueError('side must be +1 or -1')
         if window_size < min_observations or min_observations < 4:
@@ -52,9 +63,12 @@ class IncomingFlightDetector:
         self.confirmations = int(confirmations)
         # Observer-only synthetic bearings have no pixel quantization. Native
         # calibrated RGB cameras do: approximately one pixel in angular units.
-        precision = max((1/max(c.fx,c.fy) for c in cameras.values()
-                         if hasattr(c, 'fx')), default=0.)
-        self.angular_sigma_rad = precision if angular_sigma_rad is None else float(angular_sigma_rad)
+        precision = max(
+            (1 / max(c.fx, c.fy) for c in cameras.values() if hasattr(c, 'fx')), default=0.0
+        )
+        self.angular_sigma_rad = (
+            precision if angular_sigma_rad is None else float(angular_sigma_rad)
+        )
         if not math.isfinite(self.angular_sigma_rad) or self.angular_sigma_rad < 0:
             raise ValueError('nonnegative finite angular uncertainty required')
         if self.min_incoming_vx <= 0 or self.angular_tolerance_rad <= 0 or self.confirmations < 1:
@@ -109,21 +123,25 @@ class IncomingFlightDetector:
         self.history[key] = (record, ray)
         if ray is None:
             return None
-        rays = sorted((item[1] for item in self.history.values() if item[1] is not None),
-                      key=lambda item: (item.time, item.capture_id))
+        rays = sorted(
+            (item[1] for item in self.history.values() if item[1] is not None),
+            key=lambda item: (item.time, item.capture_id),
+        )
         if len(rays) < self.min_observations:
             return None
-        window = rays[-self.window_size:]
+        window = rays[-self.window_size :]
         if self._drop_reversal_boundary:
             # Only after an observed outgoing fit may a short suffix exclude
             # the previous arc. For an initial incoming run, retain the full
             # available window for downstream bootstrap estimation.
             fits = []
-            for start in range(max(0, len(window)-self.min_observations), -1, -1):
+            for start in range(max(0, len(window) - self.min_observations), -1, -1):
                 candidate = self._fit(window[start:])
-                if (candidate is not None
-                        and self.side * candidate[0][0] > max(self.min_incoming_vx, 3*candidate[4])
-                        and candidate[2] <= self.angular_tolerance_rad):
+                if (
+                    candidate is not None
+                    and self.side * candidate[0][0] > max(self.min_incoming_vx, 3 * candidate[4])
+                    and candidate[2] <= self.angular_tolerance_rad
+                ):
                     fits.append(candidate)
             fit = min(fits, key=lambda value: len(value[1])) if fits else self._fit(window)
         else:
@@ -140,19 +158,21 @@ class IncomingFlightDetector:
         if rms > self.angular_tolerance_rad:
             self._streak = 0
             return None
-        motion_threshold = max(self.min_incoming_vx, 3*vx_sigma)
+        motion_threshold = max(self.min_incoming_vx, 3 * vx_sigma)
         if abs(float(velocity[0])) > motion_threshold:
             self.direction = 1 if velocity[0] > 0 else -1
         else:
             self.direction = 0
             self._streak = 0
             return None
-        incoming = (self.side * velocity[0] > motion_threshold
-                    and rms <= self.angular_tolerance_rad)
+        incoming = self.side * velocity[0] > motion_threshold and rms <= self.angular_tolerance_rad
         if not incoming:
             if self.side * velocity[0] < -motion_threshold:
                 self._drop_reversal_boundary = True
-            if self._last_candidate is not None and self.side * self._last_candidate['velocity'][0] < -self.min_incoming_vx:
+            if (
+                self._last_candidate is not None
+                and self.side * self._last_candidate['velocity'][0] < -self.min_incoming_vx
+            ):
                 self._reversal_capture_id = inlier_rays[0].capture_id
                 self._last_emitted_segment = None
                 self._segment_emitted = False
@@ -160,7 +180,10 @@ class IncomingFlightDetector:
             self._last_candidate = {'velocity': velocity}
             return None
         signature = tuple(r.capture_id for r in inlier_rays)
-        if self._last_candidate is not None and self.side * self._last_candidate['velocity'][0] < -self.min_incoming_vx:
+        if (
+            self._last_candidate is not None
+            and self.side * self._last_candidate['velocity'][0] < -self.min_incoming_vx
+        ):
             self._reversal_capture_id = inlier_rays[0].capture_id
             self._drop_reversal_boundary = True
             self._last_emitted_segment = None
@@ -201,14 +224,15 @@ class IncomingFlightDetector:
         tangent1 = np.cross(directions_world, a)
         tangent1 /= np.linalg.norm(tangent1, axis=1)[:, None]
         tangent = np.stack((tangent1, np.cross(directions_world, tangent1)), axis=1)
-        gravity = np.array([0., 0., -9.81])
+        gravity = np.array([0.0, 0.0, -9.81])
 
         def solve(indices):
             ti = elapsed[indices]
             tv = tangent[indices]
             mat = np.concatenate((tv, tv * ti[:, None, None]), axis=2).reshape(-1, 6)
-            rhs = np.einsum('nij,nj->ni', tv,
-                            origins[indices] - .5*ti[:, None]**2*gravity).ravel()
+            rhs = np.einsum(
+                'nij,nj->ni', tv, origins[indices] - 0.5 * ti[:, None] ** 2 * gravity
+            ).ravel()
             state, _, rank, _ = np.linalg.lstsq(mat, rhs, rcond=None)
             if rank < 6:
                 return None
@@ -219,16 +243,20 @@ class IncomingFlightDetector:
         if state is None:
             return None
         for _ in range(2):
-            positions = state[:3] + elapsed[:, None]*state[3:] + .5*elapsed[:, None]**2*gravity
-            predicted = positions-origins
+            positions = (
+                state[:3] + elapsed[:, None] * state[3:] + 0.5 * elapsed[:, None] ** 2 * gravity
+            )
+            predicted = positions - origins
             norm = np.linalg.norm(predicted, axis=1)
             if np.any(norm < 1e-8):
                 return None
             predicted /= norm[:, None]
-            errors = np.arctan2(np.linalg.norm(np.cross(predicted, directions_world), axis=1),
-                                np.sum(predicted*directions_world, axis=1))
+            errors = np.arctan2(
+                np.linalg.norm(np.cross(predicted, directions_world), axis=1),
+                np.sum(predicted * directions_world, axis=1),
+            )
             median = np.median(errors)
-            threshold = max(self.angular_tolerance_rad, median*3.5)
+            threshold = max(self.angular_tolerance_rad, median * 3.5)
             keep = np.flatnonzero(errors <= threshold)
             if len(keep) < self.min_observations:
                 return None
@@ -240,18 +268,26 @@ class IncomingFlightDetector:
                 return None
         selected = [rays[i] for i in idx]
         # Rebase position to the latest captured measurement for useful diagnostics.
-        position_latest = state[:3] + elapsed[-1]*state[3:] + .5*elapsed[-1]**2*gravity
+        position_latest = state[:3] + elapsed[-1] * state[3:] + 0.5 * elapsed[-1] ** 2 * gravity
         # Calibrated angular precision bounds velocity-sign confidence. A small
         # residual alone cannot establish depth/motion with nearly parallel rays.
-        positions = state[:3] + elapsed[:, None]*state[3:] + .5*elapsed[:, None]**2*gravity
-        depth = np.einsum('ij,ij->i', positions-origins, directions_world)
+        positions = state[:3] + elapsed[:, None] * state[3:] + 0.5 * elapsed[:, None] ** 2 * gravity
+        depth = np.einsum('ij,ij->i', positions - origins, directions_world)
         if np.any(depth[idx] <= 0):
             return None
         tv, ti = tangent[idx], elapsed[idx]
-        design = np.concatenate((tv, tv*ti[:, None, None]), axis=2)
-        weighted = (design/(depth[idx, None, None]*max(self.angular_sigma_rad,1e-15))).reshape(-1,6)
+        design = np.concatenate((tv, tv * ti[:, None, None]), axis=2)
+        weighted = (design / (depth[idx, None, None] * max(self.angular_sigma_rad, 1e-15))).reshape(
+            -1, 6
+        )
         _, singular, vh = np.linalg.svd(weighted, full_matrices=False)
-        if singular[-1] <= singular[0]*1e-12:
+        if singular[-1] <= singular[0] * 1e-12:
             return None
-        vx_sigma = float(np.linalg.norm(vh[:,3]/singular))
-        return state[3:], selected, float(np.sqrt(np.mean(errors[idx]**2))), position_latest, vx_sigma
+        vx_sigma = float(np.linalg.norm(vh[:, 3] / singular))
+        return (
+            state[3:],
+            selected,
+            float(np.sqrt(np.mean(errors[idx] ** 2))),
+            position_latest,
+            vx_sigma,
+        )

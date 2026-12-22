@@ -3,12 +3,19 @@
 World-frame API, impulse-aligned internal basis. No trajectory, arm feasibility,
 material fitting, speed-dependent restitution, or approximate-target search.
 """
+
 from dataclasses import dataclass
 import math
 import numpy as np
 
-from .surface_contact import (BallProperties, ContactLaw, SurfaceContact,
-                              ContactResult, predict_contact, _vector)
+from .surface_contact import (
+    BallProperties,
+    ContactLaw,
+    SurfaceContact,
+    ContactResult,
+    predict_contact,
+    _vector,
+)
 
 
 @dataclass(frozen=True)
@@ -44,7 +51,7 @@ def impulse_frame(impulse, incoming_velocity):
     speed = math.hypot(*v)
     if not math.isfinite(speed):
         raise ValueError('Incoming velocity magnitude exceeded floating-point range')
-    scale = max(1., speed)
+    scale = max(1.0, speed)
     reference = v / scale
     transverse = reference - np.dot(reference, e1) * e1
     if math.hypot(*transverse) < 1e-8:
@@ -55,9 +62,17 @@ def impulse_frame(impulse, incoming_velocity):
     return np.column_stack((e1, e2, e3))
 
 
-def solve_contact(velocity, spin, target_velocity, target_spin, law: ContactLaw,
-                  ball: BallProperties = BallProperties(), *,
-                  velocity_tolerance=1e-8, spin_tolerance=1e-6):
+def solve_contact(
+    velocity,
+    spin,
+    target_velocity,
+    target_spin,
+    law: ContactLaw,
+    ball: BallProperties = BallProperties(),
+    *,
+    velocity_tolerance=1e-8,
+    spin_tolerance=1e-6,
+):
     """Return one canonical exact-target impact, checked by forward replay.
 
     Tolerances are absolute SI output errors, not optimizer weights. A target
@@ -78,21 +93,39 @@ def solve_contact(velocity, spin, target_velocity, target_spin, law: ContactLaw,
             raise ValueError('Output tolerances must be finite and positive')
     with np.errstate(over='raise', invalid='raise', divide='raise'):
         try:
-            return _solve(velocity, spin, target_velocity, target_spin, law, ball,
-                          velocity_tolerance, spin_tolerance)
+            return _solve(
+                velocity,
+                spin,
+                target_velocity,
+                target_spin,
+                law,
+                ball,
+                velocity_tolerance,
+                spin_tolerance,
+            )
         except (FloatingPointError, OverflowError, ZeroDivisionError) as exc:
             raise ValueError('Inverse contact exceeded floating-point range') from exc
 
 
 def _solve(velocity, spin, target_velocity, target_spin, law, ball, vt, wt):
-    v, w, goal_v, goal_w = [_vector(x, name) for x, name in
-        ((velocity, 'velocity'), (spin, 'spin'),
-         (target_velocity, 'target_velocity'), (target_spin, 'target_spin'))]
-    dv, dw = goal_v-v, goal_w-w
+    v, w, goal_v, goal_w = [
+        _vector(x, name)
+        for x, name in (
+            (velocity, 'velocity'),
+            (spin, 'spin'),
+            (target_velocity, 'target_velocity'),
+            (target_spin, 'target_spin'),
+        )
+    ]
+    dv, dw = goal_v - v, goal_w - w
     dv_size, dw_size = math.hypot(*dv), math.hypot(*dw)
     if dv_size <= vt and dw_size <= wt:
-        return InverseContactResult('no_impact', 'Target is unchanged within output tolerances',
-                                    velocity_error=dv_size, spin_error=dw_size)
+        return InverseContactResult(
+            'no_impact',
+            'Target is unchanged within output tolerances',
+            velocity_error=dv_size,
+            spin_error=dw_size,
+        )
     j = ball.mass * dv
     magnitude = math.hypot(*j)
     if magnitude == 0:
@@ -100,36 +133,51 @@ def _solve(velocity, spin, target_velocity, target_spin, law, ball, vt, wt):
     frame = impulse_frame(j, v)
     local_dw = frame.T @ dw
     if abs(local_dw[0]) > wt:
-        return InverseContactResult('incompatible', 'Spin change has an impulse-parallel component', frame=frame)
+        return InverseContactResult(
+            'incompatible', 'Spin change has an impulse-parallel component', frame=frame
+        )
     factor = ball.inertia / (ball.radius * magnitude)
     n2, n3 = factor * local_dw[2], -factor * local_dw[1]
-    transverse_squared = n2*n2 + n3*n3
+    transverse_squared = n2 * n2 + n3 * n3
     # Only clamp floating-point roundoff; do not turn a tangential-only impulse
     # into an artificial finite normal collision using an output tolerance.
-    if transverse_squared > 1 + 64*np.finfo(float).eps:
-        return InverseContactResult('incompatible', 'Required torque exceeds sphere contact lever arm', frame=frame)
-    n1 = math.sqrt(max(0., 1-transverse_squared))
+    if transverse_squared > 1 + 64 * np.finfo(float).eps:
+        return InverseContactResult(
+            'incompatible', 'Required torque exceeds sphere contact lever arm', frame=frame
+        )
+    n1 = math.sqrt(max(0.0, 1 - transverse_squared))
     if n1 == 0:
-        return InverseContactResult('incompatible', 'Nonzero impact requires positive normal impulse', frame=frame)
+        return InverseContactResult(
+            'incompatible', 'Nonzero impact requires positive normal impulse', frame=frame
+        )
     n = frame @ np.array([n1, n2, n3])
     n /= math.hypot(*n)
     jn = float(np.dot(j, n))
-    jt = j - jn*n
+    jt = j - jn * n
     jt_size = math.hypot(*jt)
     available = law.friction * jn
-    if jt_size > available + 64*np.finfo(float).eps*magnitude:
-        return InverseContactResult('incompatible', 'Required tangential impulse exceeds Coulomb limit', frame=frame)
-    inverse_mass = 1/ball.mass + ball.radius**2/ball.inertia
-    r = -ball.radius*n
+    if jt_size > available + 64 * np.finfo(float).eps * magnitude:
+        return InverseContactResult(
+            'incompatible', 'Required tangential impulse exceeds Coulomb limit', frame=frame
+        )
+    inverse_mass = 1 / ball.mass + ball.radius**2 / ball.inertia
+    r = -ball.radius * n
     # Canonical solution: initial slip = -inverse_mass * jt, final slip = 0.
     # The spin cross r term is tangential by construction.
-    u = (v + np.cross(w, r) + inverse_mass*jt
-         + (jn/(ball.mass*(1+law.restitution)))*n)
+    u = v + np.cross(w, r) + inverse_mass * jt + (jn / (ball.mass * (1 + law.restitution))) * n
     surface = SurfaceContact(normal=n, velocity=u)
     replay = predict_contact(v, w, surface, law, ball)
-    ve = math.hypot(*(replay.velocity-goal_v))
-    we = math.hypot(*(replay.spin-goal_w))
+    ve = math.hypot(*(replay.velocity - goal_v))
+    we = math.hypot(*(replay.spin - goal_w))
     ok = ve <= vt and we <= wt and replay.normal_impulse > 0
-    return InverseContactResult('solved' if ok else 'verification_failed',
-        'Canonical stopping solution verified' if ok else 'Forward replay did not meet output tolerances',
-        surface, replay, frame, ve, we)
+    return InverseContactResult(
+        'solved' if ok else 'verification_failed',
+        'Canonical stopping solution verified'
+        if ok
+        else 'Forward replay did not meet output tolerances',
+        surface,
+        replay,
+        frame,
+        ve,
+        we,
+    )
