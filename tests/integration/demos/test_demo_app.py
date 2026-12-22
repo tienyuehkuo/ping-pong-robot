@@ -27,6 +27,10 @@ def demo():
                 settings={key: config[key] for key in ('seed', 'case', 'mode')},
                 duration_s=0.2,
                 samples=[dict(time_s=i / 10) for i in range(3)],
+                continuous_peers={
+                    '1': dict(trace=[dict(stage='detection', start_s=0.01, end_s=0.03, id=7)]),
+                    '-1': dict(trace=[dict(stage='planning', start_s=0.12, end_s=0.24, version=2)]),
+                },
             ),
             {(2, i, False): f'png-frame-{i}'.encode() for i in range(3)},
         )
@@ -125,6 +129,22 @@ def test_random_generation_uses_existing_rally_and_native_frame_routes(demo, mon
     assert recording['settings'] == dict(seed=314159, case=23, mode='clean')
     assert recording['frame_times'] == [0, 0.1, 0.2]
     assert recording['duration_s'] == 0.2
+    assert recording['controller_timelines'] == [
+        dict(
+            side=1,
+            label='Controller +X',
+            intervals=[
+                dict(stage='detection', start_s=0.01, end_s=0.03, id=7),
+            ],
+        ),
+        dict(
+            side=-1,
+            label='Controller −X',
+            intervals=[
+                dict(stage='planning', start_s=0.12, end_s=0.24, version=2),
+            ],
+        ),
+    ]
     assert len(demo['calls']) == 1
     config = demo['calls'][0]
     assert config['rally_duration_s'] == 6 and config['rally_turns'] == 8
@@ -227,6 +247,7 @@ def test_progress_stream_flushes_before_generation_finishes(demo):
     assert result['event'] == 'complete'
     assert result['recording']['frame_times'] == [0, 0.1, 0.2]
     assert result['recording']['revision'] in demo['lab'].runs
+    assert result['recording']['controller_timelines'][1]['intervals'][0]['end_s'] == 0.24
     assert len(demo['calls']) == 1
 
 

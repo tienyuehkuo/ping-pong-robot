@@ -25,6 +25,14 @@ def recording_metadata(batch):
         settings=batch['settings'],
         duration_s=batch['duration_s'],
         frame_times=[sample['time_s'] for sample in batch['samples']],
+        controller_timelines=[
+            dict(
+                side=side,
+                label=f'Controller {"+X" if side == 1 else "−X"}',
+                intervals=batch.get('continuous_peers', {}).get(str(side), {}).get('trace', []),
+            )
+            for side in (1, -1)
+        ],
     )
 
 
