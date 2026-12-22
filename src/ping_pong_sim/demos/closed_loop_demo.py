@@ -32,102 +32,197 @@ def commit_metrics(updates, config, estimates=None):
             u['result'].get('return_plan') is not None for u in updates))
 
 
+def _extend_replay_events(events, hit_time_s, end):
+    """Extend replay in place while retaining the original scheduling fields."""
+    last = events[-1]
+    for time_s in np.linspace(hit_time_s, end, 79)[1:]:
+        age_ms = last['observation_age_ms']
+        if age_ms is not None:
+            age_ms += 1000 * (time_s - hit_time_s)
+        events.append(dict(
+            last, time_s=float(time_s), worker='idle', queued=0,
+            observation_age_ms=age_ms,
+        ))
+
+
+def _annotate_table_hits(events, pipeline):
+    """Expose camera-only decisions at solver completion, never at capture time."""
+    estimates = pipeline.get('estimates') or pipeline['updates']
+    table_hits = [
+        dict(update_id=update['id'], available_s=update['available_s'],
+             evidence=update['result']['table_hit'])
+        for update in estimates if update['result'].get('table_hit') is not None
+    ]
+    for event in events:
+        available = [hit for hit in table_hits if hit['available_s'] <= event['time_s']]
+        event['table_hit_detection'] = available[-1] if available else None
+    return table_hits
+
+
+def _annotate_requested_return(events, pipeline, record, policy, config, target):
+    """Annotate replay events with the plan available under one timing policy."""
+    for event in events:
+        if config.receive_after_bounce:
+            from ..bounce_receive import select_receive_commit
+            active, _, _ = select_receive_commit(
+                pipeline['updates'], pipeline.get('estimates', []), config, policy,
+                until_s=event['time_s'],
+            )
+            if policy == 'aware':
+                prepared = eligible_return_updates(pipeline['updates'], event['time_s'], policy)
+                latest = max(prepared, key=lambda update: update['effective_s']) if prepared else None
+                event['receive_preparation'] = None if latest is None else dict(
+                    update_id=latest['id'],
+                    hit_time_s=latest['result']['return_plan']['deadline_s'],
+                    receive=latest['result'].get('receive'),
+                )
+        else:
+            eligible = eligible_return_updates(
+                pipeline['updates'], min(event['time_s'], record['commit_cutoff_s']), policy,
+            )
+            active = max(eligible, key=lambda update: update['effective_s']) if eligible else None
+        if policy == 'aware':
+            event['active_update'] = None if active is None else active['id']
+            event['solved_path_world'] = [] if active is None else active['result']['curve_world'][::8]
+        path = [] if active is None else active['result']['return_plan']['requested_outgoing_path']
+        if active is not None and policy == 'ignored':
+            path = (
+                np.asarray(path) + np.asarray(active['ignored_point'])
+                - np.asarray(active['aware_point'])
+            ).tolist()
+        event.setdefault('requested_paths', {})[policy] = path
+        event['target_position'] = target.position
+        event.setdefault('interception_points', {})[policy] = (
+            None if active is None else active[policy + '_point']
+        )
+
+
+def _outgoing_worker_at(time_s, pipeline, observer, previous_worker):
+    """Preserve replay precedence: incoming drain, RGB detection, then fitting."""
+    worker = previous_worker
+    running = [
+        job for job in pipeline['jobs'] if any(
+            job.get(stage + '_start_s', float('inf')) <= time_s < job.get(stage + '_end_s', 0.)
+            for stage in ('detection', 'estimation', 'solver')
+        )
+    ]
+    if running:
+        worker = 'draining incoming ' + running[0]['id']
+    if any(
+        detection['detection_start_s'] <= time_s < detection['available_s']
+        for detection in observer['detections']
+    ):
+        worker = 'outgoing RGB detection'
+    if observer['fit_start_s'] is not None and observer['fit_start_s'] <= time_s < observer['fit_available_s']:
+        worker = 'outgoing state estimation'
+    return worker
+
+
+def _annotate_outgoing_observations(events, pipeline, executions, observations):
+    """Mutate replay visibility using delivery and completed-processing times."""
+    for event in events:
+        time_s = event['time_s']
+        event['outgoing_delivered'] = {}
+        event['outgoing_observed'] = {}
+        if time_s > executions['aware']['hit_time_s']:
+            event['worker'] = _outgoing_worker_at(
+                time_s, pipeline, observations['aware'], event.get('worker'),
+            )
+        event['contact'] = {}
+        event['observer_fit'] = {}
+        for policy in ('aware', 'ignored'):
+            observer = observations[policy]
+            record = executions[policy]
+            event['contact'][policy] = (
+                record['contact_time'] is not None and record['contact_time'] <= time_s
+            )
+            delivered = []
+            observed = []
+            for camera in range(2):
+                arrived = [
+                    capture for capture in observer['captures']
+                    if capture['camera'] == camera and capture['arrival_s'] <= time_s
+                ]
+                delivered.append(
+                    max(arrived, key=lambda capture: capture['capture_s']) if arrived else None
+                )
+                completed = [
+                    detection for detection in observer['detections']
+                    if detection['camera'] == camera and detection['available_s'] <= time_s
+                ]
+                observed.append(completed[-1] if completed else None)
+            event['outgoing_delivered'][policy] = delivered
+            event['outgoing_observed'][policy] = observed
+            event['observer_fit'][policy] = (
+                observer['fit'] if observer['fit_available_s'] is not None
+                and observer['fit_available_s'] <= time_s else None
+            )
+
+
+def _summarize_execution(record, observer, updates, target, *, receive_after_bounce):
+    """Read execution results without conflating predicted and physical errors."""
+    chosen = next((update for update in updates if update['id'] == record['committed_update']), None)
+    plan = None if chosen is None else chosen['result']['return_plan']
+    requested = None if chosen is None else plan['requested_outgoing_velocity']
+    actual = record['outgoing']
+    target_time = record['hit_time_s'] + target.duration_s
+    at_target = [
+        float(np.interp(target_time, record['times'], np.asarray(record['positions'])[:, axis]))
+        for axis in range(3)
+    ]
+    actual_error = float(np.linalg.norm(np.asarray(at_target) - target.position))
+    velocity_error = None
+    if actual is not None and requested is not None:
+        velocity_error = float(np.linalg.norm(np.asarray(actual['velocity']) - requested))
+    return dict(
+        contact_count=record['contact_count'], contact_time_s=record['contact_time'],
+        hit_time_s=record['hit_time_s'], receive_after_bounce=receive_after_bounce,
+        receive_commit_reason=record['receive_commit_reason'], legal_receive=record['legal_receive'],
+        receive=None if chosen is None else chosen['result'].get('receive'),
+        incoming_table_contacts=record['incoming_table_contacts'],
+        activation_overlap_m=record.get('activation_overlap_m'),
+        max_racket_penetration_m=record.get('max_racket_penetration_m'),
+        committed_update=record['committed_update'], commit_cutoff_s=record['commit_cutoff_s'],
+        target=asdict(target), target_position=target.position, target_time_s=target_time,
+        solver_status=None if plan is None else plan['solver_status'],
+        contact_model=None if plan is None else plan['contact_model'],
+        incoming_timestep_s=record['incoming_timestep_s'], contact_timestep_s=record['contact_timestep_s'],
+        predicted_target_error_m=None if plan is None else plan['predicted_target_error_m'],
+        actual_position_at_target_time=at_target, actual_target_error_m=actual_error,
+        physical_target_met=actual is not None and actual_error <= target.tolerance_m,
+        requested_outgoing_velocity=requested, actual_outgoing_diagnostic=actual,
+        outgoing_velocity_error_m_s=velocity_error,
+        environment_contacts=record['environment_contacts'],
+        observed_detection_counts=[
+            sum(detection['row'] is not None and detection['camera'] == camera
+                for detection in observer['detections'])
+            for camera in range(2)
+        ],
+        camera_derived_outgoing_fit=observer['fit'], outgoing_fit_available_s=observer['fit_available_s'],
+    )
+
+
 def finish_physical(seed,case,mode,config,pipeline,events,captures,detections,errors,assets,cameras,started,target=None):
     target=target or ReturnTarget()
     end=config.hit_time_s+.65
-    # Keep initial scheduling event fields; extend replay into independently stepped return.
-    last=events[-1]
-    for t in np.linspace(config.hit_time_s,end,79)[1:]:
-        events.append(dict(last,time_s=float(t),worker='idle',queued=0,
-                           observation_age_ms=None if last['observation_age_ms'] is None else last['observation_age_ms']+1000*(t-config.hit_time_s)))
-    # Table-hit decisions are camera-only solver outputs. Replay exposes them
-    # at solver completion, never at image capture or command effect time.
-    table_hits=[dict(update_id=u['id'],available_s=u['available_s'],
-                     evidence=u['result']['table_hit']) for u in (pipeline.get('estimates') or pipeline['updates'])
-                if u['result'].get('table_hit') is not None]
-    for event in events:
-        available=[a for a in table_hits if a['available_s']<=event['time_s']]
-        event['table_hit_detection']=available[-1] if available else None
+    _extend_replay_events(events, config.hit_time_s, end)
+    table_hits = _annotate_table_hits(events, pipeline)
     executions={}; observations={}
     worker_free=max((max(j.get(s+'_end_s',0.) for s in ('detection','estimation','solver')) for j in pipeline['jobs']),default=0.)
     for side,policy in ((2,'aware'),(3,'ignored')):
         record=execute_return(seed,case,pipeline['updates'],config,policy=policy,estimates=pipeline.get('estimates'))
-        for event in events:
-            if config.receive_after_bounce:
-                from ..bounce_receive import select_receive_commit
-                active,_,_=select_receive_commit(pipeline['updates'],pipeline.get('estimates',[]),config,policy,until_s=event['time_s'])
-                if policy=='aware':
-                    prepared=eligible_return_updates(pipeline['updates'],event['time_s'],policy)
-                    latest=max(prepared,key=lambda u:u['effective_s']) if prepared else None
-                    event['receive_preparation']=None if latest is None else dict(
-                        update_id=latest['id'],hit_time_s=latest['result']['return_plan']['deadline_s'],
-                        receive=latest['result'].get('receive'))
-            else:
-                eligible=eligible_return_updates(pipeline['updates'],min(event['time_s'],record['commit_cutoff_s']),policy)
-                active=max(eligible,key=lambda u:u['effective_s']) if eligible else None
-            if policy=='aware':
-                event['active_update']=None if active is None else active['id']
-                event['solved_path_world']=[] if active is None else active['result']['curve_world'][::8]
-            path=[] if active is None else active['result']['return_plan']['requested_outgoing_path']
-            if active is not None and policy=='ignored':
-                path=(np.asarray(path)+np.asarray(active['ignored_point'])-np.asarray(active['aware_point'])).tolist()
-            event.setdefault('requested_paths',{})[policy]=path
-            event['target_position']=target.position
-            event.setdefault('interception_points',{})[policy]=None if active is None else active[policy+'_point']
+        _annotate_requested_return(events, pipeline, record, policy, config, target)
         views,observer=render_execution(record,events,cameras,config,side=side,worker_free_s=worker_free,seed=seed,mode=mode)
         assets.update(views); executions[policy]=record; observations[policy]=observer
-    for event in events:
-        t=event['time_s']; event['outgoing_delivered']={}; event['outgoing_observed']={}
-        if t > executions['aware']['hit_time_s']:
-            running=[j for j in pipeline['jobs'] if any(j.get(s+'_start_s',float('inf'))<=t<j.get(s+'_end_s',0.) for s in ('detection','estimation','solver'))]
-            if running:event['worker']='draining incoming '+running[0]['id']
-            observer=observations['aware']
-            if any(d['detection_start_s']<=t<d['available_s'] for d in observer['detections']):event['worker']='outgoing RGB detection'
-            if observer['fit_start_s'] is not None and observer['fit_start_s']<=t<observer['fit_available_s']:event['worker']='outgoing state estimation'
-        event['contact']={}; event['observer_fit']={}
-        for policy in ('aware','ignored'):
-            observer=observations[policy]; record=executions[policy]
-            event['contact'][policy]=record['contact_time'] is not None and record['contact_time'] <= t
-            delivered=[]; observed=[]
-            for c in range(2):
-                arrived=[d for d in observer['captures'] if d['camera']==c and d['arrival_s']<=t]
-                delivered.append(max(arrived,key=lambda d:d['capture_s']) if arrived else None)
-                done=[d for d in observer['detections'] if d['camera']==c and d['available_s']<=t]
-                observed.append(done[-1] if done else None)
-            event['outgoing_delivered'][policy]=delivered
-            event['outgoing_observed'][policy]=observed
-            event['observer_fit'][policy]=observer['fit'] if observer['fit_available_s'] is not None and observer['fit_available_s']<=t else None
-    summary={}
+    _annotate_outgoing_observations(events, pipeline, executions, observations)
     pipeline['metrics'].update(commit_metrics(pipeline['updates'], config,pipeline.get('estimates')))
-    for policy,record in executions.items():
-        chosen=next((u for u in pipeline['updates'] if u['id']==record['committed_update']),None)
-        requested=None if chosen is None else chosen['result']['return_plan']['requested_outgoing_velocity']
-        actual=record['outgoing']
-        plan=None if chosen is None else chosen['result']['return_plan']
-        target_time=record['hit_time_s']+target.duration_s
-        at_target=[float(np.interp(target_time,record['times'],np.asarray(record['positions'])[:,i])) for i in range(3)]
-        actual_error=float(np.linalg.norm(np.asarray(at_target)-target.position))
-        summary[policy]=dict(contact_count=record['contact_count'],contact_time_s=record['contact_time'],
-                            hit_time_s=record['hit_time_s'],receive_after_bounce=config.receive_after_bounce,
-                            receive_commit_reason=record['receive_commit_reason'],legal_receive=record['legal_receive'],
-                            receive=None if chosen is None else chosen['result'].get('receive'),
-                            incoming_table_contacts=record['incoming_table_contacts'],
-                            activation_overlap_m=record.get('activation_overlap_m'),
-                            max_racket_penetration_m=record.get('max_racket_penetration_m'),
-                            committed_update=record['committed_update'],commit_cutoff_s=record['commit_cutoff_s'],
-                            target=asdict(target),target_position=target.position,target_time_s=target_time,
-                            solver_status=None if plan is None else plan['solver_status'],
-                            contact_model=None if plan is None else plan['contact_model'],
-                            incoming_timestep_s=record['incoming_timestep_s'],contact_timestep_s=record['contact_timestep_s'],
-                            predicted_target_error_m=None if plan is None else plan['predicted_target_error_m'],
-                            actual_position_at_target_time=at_target,actual_target_error_m=actual_error,
-                            physical_target_met=actual is not None and actual_error<=target.tolerance_m,
-                            requested_outgoing_velocity=requested,actual_outgoing_diagnostic=actual,
-                            outgoing_velocity_error_m_s=None if actual is None or requested is None else float(np.linalg.norm(np.asarray(actual['velocity'])-requested)),
-                            environment_contacts=record['environment_contacts'],
-                            observed_detection_counts=[sum(d['row'] is not None and d['camera']==c for d in observations[policy]['detections']) for c in range(2)],
-                            camera_derived_outgoing_fit=observations[policy]['fit'],
-                            outgoing_fit_available_s=observations[policy]['fit_available_s'])
+    summary = {
+        policy: _summarize_execution(
+            record, observations[policy], pipeline["updates"], target,
+            receive_after_bounce=config.receive_after_bounce,
+        )
+        for policy, record in executions.items()
+    }
     summary.update(scheduler=pipeline['metrics'],solve_errors=errors,offline_generation_wall_s=perf_counter()-started,
                    execution='Physical MuJoCo moving-racket contact, no ball-state substitution; outgoing RGB observation. Specified position/time target via accepted direct-contact solver; predictor and physical target errors are separate.')
     jobs=[{k:v for k,v in j.items() if k not in ('payload','solver_result','estimation_result')} for j in pipeline['jobs']]

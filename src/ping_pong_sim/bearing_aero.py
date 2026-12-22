@@ -7,6 +7,7 @@ spin is not guaranteed observable from a short or poorly conditioned arc.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 import math
 from time import perf_counter
 from typing import Sequence
@@ -76,18 +77,122 @@ class BearingAeroEstimate:
         return np.asarray([s.position for s in states])
 
 
-def _linear_gravity_seed(u, t):
+def _linear_gravity_seed(rays, elapsed_times):
     """Linear gravity-only ray seed in this module's +Z-up frame."""
-    axis=np.eye(3)[np.argmin(np.abs(u),axis=1)]
-    a=np.cross(u,axis);a/=np.linalg.norm(a,axis=1)[:,None]
-    tangent=np.stack((a,np.cross(u,a)),axis=1)
-    matrix=np.concatenate((tangent,tangent*t[:,None,None]),axis=2).reshape(-1,6)
-    rhs=-np.einsum("nij,nj->ni",tangent,.5*t[:,None]**2*GRAVITY).ravel()
-    x,_,rank,_=np.linalg.lstsq(matrix,rhs,rcond=None)
-    if rank<6:raise ValueError("unobservable linear gravity seed")
-    p=x[:3]+t[:,None]*x[3:]+.5*t[:,None]**2*GRAVITY
-    if np.any(np.sum(p*u,axis=1)<=0):raise ValueError("negative-range gravity seed")
-    return x[:3],x[3:]
+    axis = np.eye(3)[np.argmin(np.abs(rays), axis=1)]
+    perpendicular = np.cross(rays, axis)
+    perpendicular /= np.linalg.norm(perpendicular, axis=1)[:, None]
+    tangent = np.stack((perpendicular, np.cross(rays, perpendicular)), axis=1)
+    matrix = np.concatenate(
+        (tangent, tangent * elapsed_times[:, None, None]), axis=2,
+    ).reshape(-1, 6)
+    rhs = -np.einsum(
+        "nij,nj->ni", tangent, .5 * elapsed_times[:, None]**2 * GRAVITY,
+    ).ravel()
+    state, _, rank, _ = np.linalg.lstsq(matrix, rhs, rcond=None)
+    if rank < 6:
+        raise ValueError("unobservable linear gravity seed")
+    positions = (
+        state[:3] + elapsed_times[:, None] * state[3:]
+        + .5 * elapsed_times[:, None]**2 * GRAVITY
+    )
+    if np.any(np.sum(positions * rays, axis=1) <= 0):
+        raise ValueError("negative-range gravity seed")
+    return state[:3], state[3:]
+
+
+def _prepare_observations(observations):
+    """Validate the angular/time measurement contract without modifying inputs."""
+    obs = np.asarray(observations, dtype=float)
+    if obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 5 or not np.isfinite(obs).all():
+        raise ValueError("at least five finite (theta, phi, timestamp) observations required")
+    if np.any((obs[:, 0] < 0) | (obs[:, 0] > np.pi)) or np.any(np.diff(obs[:, 2]) <= 0):
+        raise ValueError("theta must be in [0, pi] and timestamps strictly increasing")
+    return obs
+
+
+def _prepare_position_prior(initial_position, initial_position_cov):
+    """Prepare Gaussian whitening; a prior is a soft measurement, not a seed."""
+    if (initial_position is None) != (initial_position_cov is None):
+        raise ValueError("initial_position and initial_position_cov must be supplied together")
+    prior = chol = None
+    if initial_position is not None:
+        prior = np.asarray(initial_position, dtype=float)
+        cov = np.asarray(initial_position_cov, dtype=float)
+        if prior.shape != (3,) or not np.isfinite(prior).all():
+            raise ValueError("initial_position must be a finite 3-vector")
+        if (cov.shape != (3, 3) or not np.isfinite(cov).all()
+                or not np.allclose(cov, cov.T, rtol=1e-10, atol=1e-14)):
+            raise ValueError("initial_position_cov must be finite and symmetric 3x3")
+        try:
+            chol = np.linalg.cholesky(cov)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("initial_position_cov must be positive definite") from exc
+    return prior, chol
+
+
+def _initial_state_vector(obs, *, initial_state, initialization, angular_sigma_rad, prior):
+    """Choose a supplied state or gravity seed in the observer's +Z-up frame."""
+    u = directions(obs[:, 0], obs[:, 1])
+    epoch = float(obs[0, 2])
+    times = obs[:, 2]
+    if initial_state is not None:
+        if abs(initial_state.time-epoch) > 1e-9:
+            raise ValueError("initial_state epoch must match first observation")
+        # A caller-supplied estimate replaces initialization; do not solve a
+        # discarded gravity-only optimization on every sequential update.
+        x0 = initial_state.to_vector().copy()
+    else:
+        # Initialize range/velocity by linearizing ray constraints around a nominal range.
+        # Gravity-only estimator provides a principled seed in the matching angle convention;
+        # its downward-Z coordinates are reflected to this module's +Z-up frame.
+        from ping_pong_sim.bearing_flight import estimate as gravity_estimate
+        try:
+            if initialization == "gravity_linear":
+                p0, v0 = _linear_gravity_seed(u, times-epoch)
+            else:
+                seed = gravity_estimate(obs, gravity=9.81, angular_sigma_rad=angular_sigma_rad)
+                p0, v0 = seed.position.copy(), seed.velocity.copy()
+                p0[2] *= -1
+                v0[2] *= -1
+        except (ValueError, np.linalg.LinAlgError):
+            ranges = np.full(len(obs), 2.0)
+            points = ranges[:, None] * u
+            A = np.column_stack((np.ones(len(obs)), times-epoch))
+            pv, *_ = np.linalg.lstsq(A, points, rcond=None)
+            p0, v0 = pv[0], pv[1]
+        if prior is not None:
+            # A range-informed seed avoids starting on the wrong depth branch.
+            v0 *= np.linalg.norm(prior) / max(np.linalg.norm(p0), 1e-8)
+            p0 = prior.copy()
+        x0 = np.r_[p0, v0, np.zeros(3)]
+    return x0
+
+
+def _geometry_uncertainty(J, scales):
+    """Scale a private geometric Jacobian in place and report local uncertainty."""
+    J *= scales
+    singular = np.linalg.svd(J, compute_uv=False)
+    threshold = singular[0] * 1e-8 if len(singular) and singular[0] else 0.
+    rank = int(np.sum(singular > threshold))
+    condition = float(singular[0]/singular[-1]) if len(singular) and singular[-1] > threshold else float("inf")
+    _, _, vh = np.linalg.svd(J, full_matrices=False)
+    std = None
+    if rank == 9 and condition < 1e8:
+        std = scales * np.sqrt(np.sum((vh.T / np.maximum(singular, 1e-300))**2, axis=1))
+    return rank, condition, std
+
+
+def _robust_bearing_loss(z, *, n_bearing):
+    # Gaussian position information stays quadratic, even during robust
+    # bearing refinement. Do not silently downweight a trusted anchor.
+    rho = np.vstack((2 * (np.sqrt(1 + z) - 1),
+                     1 / np.sqrt(1 + z), -0.5 / (1 + z)**1.5))
+    n_quadratic = len(z) - n_bearing
+    if n_quadratic:
+        rho[:, n_bearing:] = np.vstack((z[n_bearing:], np.ones(n_quadratic),
+                                        np.zeros(n_quadratic)))
+    return rho
 
 
 def estimate(observations, *, angular_sigma_rad: float = 1e-3,
@@ -190,63 +295,20 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         raise ValueError("jacobian must be finite_difference or sensitivity")
     if (jacobian == "sensitivity" or initialization == "staged") and type(aerodynamics) is not Aerodynamics:
         raise TypeError("sensitivity Jacobian requires built-in Aerodynamics")
-    obs = np.asarray(observations, dtype=float)
-    if obs.ndim != 2 or obs.shape[1] != 3 or len(obs) < 5 or not np.isfinite(obs).all():
-        raise ValueError("at least five finite (theta, phi, timestamp) observations required")
-    if np.any((obs[:, 0] < 0) | (obs[:, 0] > np.pi)) or np.any(np.diff(obs[:, 2]) <= 0):
-        raise ValueError("theta must be in [0, pi] and timestamps strictly increasing")
+    obs = _prepare_observations(observations)
     if not math.isfinite(angular_sigma_rad) or angular_sigma_rad <= 0 or not math.isfinite(dt) or dt <= 0:
         raise ValueError("angular_sigma_rad and dt must be positive and finite")
     if isinstance(max_nfev, bool) or not isinstance(max_nfev, (int, np.integer)) or max_nfev < 1:
         raise ValueError("max_nfev must be a positive integer")
     if not isinstance(aerodynamics, Aerodynamics):
         raise TypeError("aerodynamics must be an Aerodynamics instance")
-    if (initial_position is None) != (initial_position_cov is None):
-        raise ValueError("initial_position and initial_position_cov must be supplied together")
-    prior = chol = None
-    if initial_position is not None:
-        prior = np.asarray(initial_position, dtype=float)
-        cov = np.asarray(initial_position_cov, dtype=float)
-        if prior.shape != (3,) or not np.isfinite(prior).all():
-            raise ValueError("initial_position must be a finite 3-vector")
-        if (cov.shape != (3, 3) or not np.isfinite(cov).all()
-                or not np.allclose(cov, cov.T, rtol=1e-10, atol=1e-14)):
-            raise ValueError("initial_position_cov must be finite and symmetric 3x3")
-        try:
-            chol = np.linalg.cholesky(cov)
-        except np.linalg.LinAlgError as exc:
-            raise ValueError("initial_position_cov must be positive definite") from exc
+    prior, chol = _prepare_position_prior(initial_position, initial_position_cov)
 
     u = directions(obs[:, 0], obs[:, 1]); epoch = float(obs[0, 2]); times = obs[:, 2]
-    if initial_state is not None:
-        if abs(initial_state.time-epoch) > 1e-9:
-            raise ValueError("initial_state epoch must match first observation")
-        # A caller-supplied estimate replaces initialization; do not solve a
-        # discarded gravity-only optimization on every sequential update.
-        x0 = initial_state.to_vector().copy()
-    else:
-        # Initialize range/velocity by linearizing ray constraints around a nominal range.
-        # Gravity-only estimator provides a principled seed in the matching angle convention;
-        # its downward-Z coordinates are reflected to this module's +Z-up frame.
-        from ping_pong_sim.bearing_flight import estimate as gravity_estimate
-        try:
-            if initialization == "gravity_linear":
-                p0, v0 = _linear_gravity_seed(u, times-epoch)
-            else:
-                seed = gravity_estimate(obs, gravity=9.81, angular_sigma_rad=angular_sigma_rad)
-                p0, v0 = seed.position.copy(), seed.velocity.copy()
-                p0[2] *= -1; v0[2] *= -1
-        except (ValueError, np.linalg.LinAlgError):
-            ranges = np.full(len(obs), 2.0)
-            points = ranges[:, None] * u
-            A = np.column_stack((np.ones(len(obs)), times-epoch))
-            pv, *_ = np.linalg.lstsq(A, points, rcond=None)
-            p0, v0 = pv[0], pv[1]
-        if prior is not None:
-            # A range-informed seed avoids starting on the wrong depth branch.
-            v0 *= np.linalg.norm(prior) / max(np.linalg.norm(p0), 1e-8)
-            p0 = prior.copy()
-        x0 = np.r_[p0, v0, np.zeros(3)]
+    x0 = _initial_state_vector(
+        obs, initial_state=initial_state, initialization=initialization,
+        angular_sigma_rad=angular_sigma_rad, prior=prior,
+    )
     # Broad physical/numerical bounds prevent pathological ranges and optimizer excursions.
     lower = np.array([-20., -20., -5., -80., -80., -50., -3000., -3000., -3000.])
     upper = np.array([ 20.,  20., 20.,  80.,  80.,  50.,  3000.,  3000.,  3000.])
@@ -363,18 +425,6 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
 
     jac = explicit_jacobian if jacobian == "sensitivity" else "2-point"
 
-    def robust_bearings_only(z):
-        # Gaussian position information stays quadratic, even during robust
-        # bearing refinement. Do not silently downweight a trusted anchor.
-        rho = np.vstack((2 * (np.sqrt(1 + z) - 1),
-                         1 / np.sqrt(1 + z), -0.5 / (1 + z)**1.5))
-        n_bearing = len(obs)*3
-        n_quadratic = len(z) - n_bearing
-        if n_quadratic:
-            rho[:, n_bearing:] = np.vstack((z[n_bearing:], np.ones(n_quadratic),
-                                            np.zeros(n_quadratic)))
-        return rho
-
     # First solve the smooth geometric objective. Starting a robust loss at
     # tiny sensor sigma flattens large initialization errors and stalls depth/spin.
     fit = least_squares(residual, x0, jac=jac, bounds=(lower, upper), loss="linear",
@@ -385,7 +435,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
     if robust_refinement and angular_sigma_rad >= 1e-5:
         stage = "robust"
         refined = least_squares(residual, fit.x, jac=jac, bounds=(lower, upper),
-                                loss="soft_l1" if prior is None and min_range_m is None and spin_sigma_rad_s is None else robust_bearings_only,
+                                loss="soft_l1" if prior is None and min_range_m is None and spin_sigma_rad_s is None else partial(_robust_bearing_loss, n_bearing=len(obs)*3),
                                 x_scale="jac", max_nfev=int(max_nfev), **callbacks)
         record_iterate(refined.x, refined.cost, event="stage_end")
         solver_nfev += refined.nfev
@@ -414,15 +464,7 @@ def estimate(observations, *, angular_sigma_rad: float = 1e-3,
         J = np.column_stack([(geometric_residual(fit.x + np.eye(9)[i]*steps[i]) -
                               geometric_residual(fit.x - np.eye(9)[i]*steps[i])) /
                              (2*steps[i]) for i in range(9)])
-    J *= scales
-    singular = np.linalg.svd(J, compute_uv=False)
-    threshold = singular[0] * 1e-8 if len(singular) and singular[0] else 0.
-    rank = int(np.sum(singular > threshold))
-    condition = float(singular[0]/singular[-1]) if len(singular) and singular[-1] > threshold else float("inf")
-    _, _, vh = np.linalg.svd(J, full_matrices=False)
-    std = None
-    if rank == 9 and condition < 1e8:
-        std = scales * np.sqrt(np.sum((vh.T / np.maximum(singular, 1e-300))**2, axis=1))
+    rank, condition, std = _geometry_uncertainty(J, scales)
     status = "ill_conditioned" if rank < 9 or condition >= 1e8 else ("ok" if fit.success else "not_converged")
     if aerodynamics.lift_slope == 0 or aerodynamics.max_lift_coefficient == 0:
         status = "spin_unobservable"
