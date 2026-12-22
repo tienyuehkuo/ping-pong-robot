@@ -143,7 +143,7 @@ def test_physical_batch_assembly_preserves_exports_without_rendering(
     monkeypatch,
     receive_after_bounce,
 ):
-    from ping_pong_sim.demos import closed_loop_demo as demo
+    from ping_pong_sim.demos import return_batch as demo
 
     target = ReturnTarget()
     hit_time = 1.2 if receive_after_bounce else 0.45
