@@ -11,6 +11,11 @@ const script = html.split('<script>')[1].split('</script>')[0];
   let streaming = false, streamFailure = false, truncated = false, streamGate = null, progressObserved = null;
   const animations = new Map(), draws = [];
   const element = properties => ({...properties, events: {}, attributes: {}, children: [], dataset: {},
+    pointers: new Set(),
+    getBoundingClientRect() {return {left: 100, right: 500, width: 400};},
+    setPointerCapture(id) {this.pointers.add(id);},
+    hasPointerCapture(id) {return this.pointers.has(id);},
+    releasePointerCapture(id) {this.pointers.delete(id);},
     style: {setProperty(name, value) {this[name] = value;}},
     appendChild(child) {this.children.push(child);},
     replaceChildren() {this.children = [];},
@@ -73,6 +78,8 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(controllerTimelines.hidden, true);
   assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
   playback.events.click(); timeline.events.input();
+  controllerTracks.events.pointerdown({button: 0});
+  assert.equal(controllerTracks.pointers.size, 0, 'Idle timelines cannot capture pointers');
   assert.equal(animations.size, 0, 'Idle controls must not start playback');
   const pending = vm.runInContext('generate()', sandbox);
   assert.equal(generationProgress.hidden, false);
@@ -185,6 +192,52 @@ const script = html.split('<script>')[1].split('</script>')[0];
   truncated = false; await vm.runInContext('generate()', sandbox);
   assert.equal(sandbox.demoStats.ready, true);
   assert.equal(sandbox.demoStats.error, undefined);
+  function pointer(name, clientX, extra = {}) {
+    const event = {pointerId: 7, button: 0, isPrimary: true, clientX,
+      target: {closest: () => lanes()[0]}, preventDefault() {}, ...extra};
+    controllerTracks.events[name](event);
+  }
+  pointer('pointerdown', 400, {button: 2});
+  pointer('pointerdown', 400, {isPrimary: false});
+  pointer('pointerdown', 400, {target: {closest: () => null}});
+  pointer('pointerdown', 90);
+  assert.equal(controllerTracks.pointers.size, 0, 'Only primary presses on lane tracks initiate scrubbing');
+  pointer('pointerdown', 400);
+  assert.equal(sandbox.demoStats.playing, false, 'Scrubbing pauses playback');
+  assert.equal(sandbox.demoStats.currentFrame, 45);
+  assert.equal(playhead().style.left, '75%');
+  assert(controllerTracks.hasPointerCapture(7));
+  pointer('pointermove', 200, {pointerId: 8});
+  assert.equal(sandbox.demoStats.currentFrame, 45, 'Other pointers cannot interfere');
+  pointer('pointermove', 200);
+  assert.equal(sandbox.demoStats.currentFrame, 15);
+  assert.equal(Number(timeline.value), 0.25);
+  assert.equal(playhead().style.left, '25%');
+  pointer('pointermove', 0);
+  assert.equal(sandbox.demoStats.currentFrame, 0);
+  pointer('pointerup', 600);
+  assert.equal(sandbox.demoStats.currentFrame, 60);
+  assert.equal(playhead().style.left, '100%');
+  assert.equal(controllerTracks.pointers.size, 0);
+  pointer('pointermove', 200);
+  assert.equal(sandbox.demoStats.currentFrame, 60, 'Released drag must stop seeking');
+  pointer('pointerdown', 300, {target: {closest: () => lanes()[4]}, pointerType: 'touch'});
+  assert.equal(sandbox.demoStats.currentFrame, 30, 'Both controllers and touch pointers support seeking');
+  pointer('pointercancel', 300);
+  pointer('pointermove', 100);
+  assert.equal(sandbox.demoStats.currentFrame, 30);
+  pointer('pointerdown', 200);
+  pointer('lostpointercapture', 200);
+  pointer('pointermove', 400);
+  assert.equal(sandbox.demoStats.currentFrame, 15);
+  controllerTracks.pointers.clear();
+  playback.events.click();
+  assert.equal(sandbox.demoStats.playing, true, 'Play resumes after controller scrubbing');
+  pointer('pointerdown', 200);
+  const regeneration = vm.runInContext('generate()', sandbox);
+  assert.equal(controllerTracks.pointers.size, 0, 'Regeneration releases an active drag');
+  assert.equal(controllerTimelines.hidden, true);
+  await regeneration;
   vm.runInContext("showProgress({stage: 'arms'})", sandbox);
   assert.equal(Object.hasOwn(progress, 'value'), false, 'Unknown totals must remain indeterminate');
   assert.equal(progressLabel.textContent, 'Preparing robot arms');

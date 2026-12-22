@@ -22,6 +22,16 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       if (new URL(request.url()).pathname === '/generate') generations++;
     });
     await page.addInitScript(() => {
+      // Native PNG loading can evict long-running response bodies from Chromium's
+      // inspector cache. Consume a clone in-page while preserving the real stream.
+      const originalFetch = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await originalFetch(...args);
+        if (new URL(response.url).pathname === '/generate') {
+          window.generationResponseBody = response.clone().text();
+        }
+        return response;
+      };
       window.playbackObserved = [];
       window.generationObserved = [];
       let previousProgress = '';
@@ -83,7 +93,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       const visible = await page.locator('#progress').evaluate(bar => ({value: bar.value, max: bar.max}));
       assert(visible.value > 0 && visible.value < visible.max, 'Progress must be visible before generation finishes');
       await page.screenshot({path: path.join(output, 'generating.png')});
-      const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+      const events = (await page.evaluate(() => window.generationResponseBody)).trim().split('\n').map(line => JSON.parse(line));
       assert(!events.some(event => event.event === 'error'), JSON.stringify(events.at(-1)));
       for (const stage of ['camera', 'rendering']) {
         const updates = events.filter(event => event.event === 'progress' && event.stage === stage);
@@ -156,6 +166,34 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.getByRole('button', {name: 'Play', exact: true}).click();
     await page.waitForFunction(frame => demoStats.currentFrame >= frame + 3, backward);
     assert(await page.evaluate(frame => demoStats.currentFrame < frame + 30, backward), 'Resume must continue from the selected time');
+    async function assertControllerSeek(fraction) {
+      const time = Number(await page.locator('#timeline').inputValue());
+      assert(Math.abs(time - fraction * recording.duration_s) < 0.02, 'Lane scrubbing must update the time slider');
+      const position = await page.locator('.controller-playhead').evaluate(node => parseFloat(node.style.left));
+      assert(Math.abs(position - 100 * fraction) < 0.3, 'Lane scrubbing must update the shared playhead');
+      const frame = await page.evaluate(() => demoStats.currentFrame);
+      assert(recording.frame_times[frame] <= time + 0.001);
+      assert(frame === recording.frame_times.length - 1 || recording.frame_times[frame + 1] > time - 0.001);
+      assert.equal(await page.evaluate(() => demoStats.playing), false);
+    }
+    for (const laneIndex of [0, 4]) {
+      const lane = page.locator('.controller-lane').nth(laneIndex);
+      await lane.scrollIntoViewIfNeeded();
+      const bounds = await lane.boundingBox(), y = bounds.y + bounds.height / 2;
+      await page.mouse.click(bounds.x + bounds.width * 0.7, y);
+      await assertControllerSeek(0.7);
+      await page.mouse.move(bounds.x + bounds.width * 0.6, y);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + bounds.width * 0.2, y, {steps: 8});
+      await assertControllerSeek(0.2);
+      await page.mouse.move(bounds.x - 12, y);
+      await assertControllerSeek(0);
+      await page.mouse.move(bounds.x + bounds.width + 12, y);
+      await page.mouse.up();
+      await assertControllerSeek(1);
+      await page.mouse.move(bounds.x + bounds.width * 0.5, y);
+      await assertControllerSeek(1);
+    }
     await seek(0);
     assert.equal(await page.evaluate(() => demoStats.currentFrame), 0);
     await page.evaluate(() => {playbackObserved.length = 0;});
@@ -183,6 +221,18 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.getByRole('button', {name: 'Pause', exact: true}).click();
     await page.setViewportSize({width: 390, height: 700});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const touchLane = page.locator('.controller-lane').nth(3);
+    await touchLane.scrollIntoViewIfNeeded();
+    const touchBounds = await touchLane.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touchPoint = fraction => [{x: touchBounds.x + touchBounds.width * fraction,
+      y: touchBounds.y + touchBounds.height / 2}];
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: touchPoint(0.3)});
+    await assertControllerSeek(0.3);
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: touchPoint(0.55)});
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await assertControllerSeek(0.55);
+    await cdp.detach();
     await page.screenshot({path: path.join(output, 'narrow.png'), fullPage: true});
     assert.deepEqual(errors, []);
     const report = {ok: true, streamedProgress: !!streamed, generationStages: await page.evaluate(() => [...new Set(generationObserved.map(state => state.stage))]), controls: 'pause, forward/backward seek, resume, endpoint restart', recordingSource: process.env.RECORDED_RUN ? 'retained native recording' : 'new native generation', generations, ...stats, observedFrames: new Set(observed).size};
