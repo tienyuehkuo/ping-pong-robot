@@ -551,6 +551,109 @@ def predict_states(
     return tuple(results)
 
 
+def _flight_result(
+    initial: BallState,
+    final: BallState,
+    events: list[FlightEvent],
+    status: str,
+    steps: int,
+    samples: list[BallState] | None,
+    error: str | None = None,
+) -> FlightResult:
+    """Build a result while consistently freezing event/sample collections."""
+    return FlightResult(
+        initial=initial,
+        final=final,
+        events=tuple(events),
+        status=status,
+        steps=steps,
+        error=error,
+        samples=tuple(samples) if samples is not None else None,
+    )
+
+
+def _table_bounce_event(vec, pre_state, bounce_model, *, contact_z=None):
+    """Apply a rebound and retain both sides of the instantaneous impact."""
+    v_post, w_post, info = bounce_model.rebound(vec[3:6], vec[6:9])
+    post_vector = np.concatenate((vec[0:3], v_post, w_post))
+    if contact_z is not None:
+        post_vector[2] = contact_z
+    post_state = BallState.from_vector(post_vector, time=pre_state.time)
+    event = FlightEvent(
+        kind="table_bounce", state=pre_state, on_table=True,
+        post_bounce_state=post_state, info=info,
+    )
+    return post_vector, event
+
+
+@dataclass(frozen=True)
+class _FlightDynamics:
+    """Validated integration settings shared by all event localizations."""
+    aerodynamics: Any | None
+    gravity: np.ndarray
+    mass: float
+    inertia: float
+    aero_factor: float | None
+
+    def bisect(self, vec, step_s, coordinate, value):
+        return _bisect_event(
+            vec, step_s, coordinate, value, self.aerodynamics, self.gravity,
+            self.mass, self.inertia, self.aero_factor,
+        )
+
+
+@dataclass
+class _EventCooldowns:
+    """Suppress a repeated event immediately after landing on its plane."""
+    net: bool
+    target: bool
+    table: bool = False
+
+
+def _localize_step_events(
+    vec: np.ndarray,
+    vec_next: np.ndarray,
+    h_step: float,
+    *,
+    cooldowns: _EventCooldowns,
+    stop_at_x: float | None,
+    table: TableGeometry,
+    dynamics: _FlightDynamics,
+) -> list[tuple[float, str, np.ndarray]]:
+    """Localize eligible events in the existing net/target/table/floor order."""
+    candidates: list[tuple[float, str, np.ndarray]] = []
+    if not cooldowns.net and (
+        (vec[0] < 0.0 <= vec_next[0]) or (vec[0] > 0.0 >= vec_next[0])
+    ):
+        h_ev, v_ev = dynamics.bisect(vec, h_step, 0, 0.0)
+        candidates.append((h_ev, "net", v_ev))
+
+    if (
+        stop_at_x is not None
+        and not cooldowns.target
+        and (
+            (vec[0] < stop_at_x <= vec_next[0])
+            or (vec[0] > stop_at_x >= vec_next[0])
+        )
+    ):
+        h_ev, v_ev = dynamics.bisect(vec, h_step, 0, stop_at_x)
+        candidates.append((h_ev, "target_plane", v_ev))
+
+    if (
+        not cooldowns.table
+        and vec[2] >= table.table_contact_z - 1e-12
+        and vec_next[2] < table.table_contact_z
+    ):
+        h_ev, v_ev = dynamics.bisect(vec, h_step, 2, table.table_contact_z)
+        if v_ev[5] < 0.0 and table.is_on_table(float(v_ev[0]), float(v_ev[1])):
+            candidates.append((h_ev, "table_bounce", v_ev))
+
+    if vec[2] >= table.floor_contact_z - 1e-12 and vec_next[2] < table.floor_contact_z:
+        h_ev, v_ev = dynamics.bisect(vec, h_step, 2, table.floor_contact_z)
+        candidates.append((h_ev, "floor_hit", v_ev))
+    return candidates
+
+
 def simulate_flight(
     initial: BallState,
     *,
@@ -592,6 +695,7 @@ def simulate_flight(
         else None
     )
 
+    dynamics = _FlightDynamics(aerodynamics, g, mass, inertia, aero_factor)
     vec = initial.to_vector()
     t0 = initial.time
     now = t0
@@ -607,19 +711,11 @@ def simulate_flight(
     ):
         state_now = BallState.from_vector(vec, time=now)
         events.append(FlightEvent(kind="floor_hit", state=state_now, on_table=False))
-        return FlightResult(
-            initial=initial,
-            final=state_now,
-            events=tuple(events),
-            status="out_of_bounds",
-            steps=0,
-            samples=tuple(samples) if samples is not None else None,
-        )
+        return _flight_result(initial, state_now, events, "out_of_bounds", 0, samples)
 
     if stop_at_x is not None and abs(vec[0] - stop_at_x) <= 1e-12:
         event = FlightEvent(kind="target_plane", state=initial)
-        return FlightResult(initial, initial, (event,), "ok", 0,
-                            samples=tuple(samples) if samples is not None else None)
+        return _flight_result(initial, initial, [event], "ok", 0, samples)
 
     if (
         abs(vec[2] - table.table_contact_z) <= 1e-12
@@ -629,127 +725,43 @@ def simulate_flight(
         pre_state = BallState.from_vector(vec, time=now)
         if stop_on_bounce or bounce_model is None or max_bounces == 0:
             events.append(FlightEvent(kind="table_bounce", state=pre_state, on_table=True))
-            return FlightResult(
-                initial=initial,
-                final=pre_state,
-                events=tuple(events),
-                status="ok",
-                steps=0,
-                samples=tuple(samples) if samples is not None else None,
-            )
+            return _flight_result(initial, pre_state, events, "ok", 0, samples)
         try:
-            v_post, w_post, b_info = bounce_model.rebound(vec[3:6], vec[6:9])
+            vec, bounce_event = _table_bounce_event(vec, pre_state, bounce_model)
         except UnsupportedRegime as exc:
-            return FlightResult(
-                initial=initial,
-                final=pre_state,
-                events=tuple(events),
-                status="unsupported_regime",
-                steps=0,
-                error=str(exc),
-                samples=tuple(samples) if samples is not None else None,
-            )
-        vec = np.concatenate((vec[0:3], v_post, w_post))
-        post_state = BallState.from_vector(vec, time=now)
-        events.append(
-            FlightEvent(
-                kind="table_bounce",
-                state=pre_state,
-                on_table=True,
-                post_bounce_state=post_state,
-                info=b_info,
-            )
-        )
+            return _flight_result(initial, pre_state, events, "unsupported_regime", 0, samples, str(exc))
+        events.append(bounce_event)
         bounce_count += 1
 
     # Track whether the ball can cross the net plane (avoid double-triggering right at x=0).
-    net_cooldown = abs(vec[0]) <= 1e-12
-    target_cooldown = stop_at_x is not None and abs(vec[0] - stop_at_x) <= 1e-12
-    table_cooldown = False
+    cooldowns = _EventCooldowns(
+        net=abs(vec[0]) <= 1e-12,
+        target=stop_at_x is not None and abs(vec[0] - stop_at_x) <= 1e-12,
+    )
 
     while now < t_end - 1e-12:
         h_step = min(dt, t_end - now)
         try:
             vec_next = _rk4_step(vec, h_step, aerodynamics, g, mass, inertia, aero_factor)
         except UnsupportedRegime as exc:
-            return FlightResult(
-                initial=initial,
-                final=BallState.from_vector(vec, time=now),
-                events=tuple(events),
-                status="unsupported_regime",
-                steps=steps,
-                error=str(exc),
-                samples=tuple(samples) if samples is not None else None,
-            )
+            return _flight_result(initial, BallState.from_vector(vec, time=now), events, "unsupported_regime", steps, samples, str(exc))
         steps += 1
 
         # Collect all candidate events in (0, h_step] and process the earliest one.
-        candidates: list[tuple[float, str, np.ndarray]] = []
-
-        # 1. Net plane crossing (x = 0)
-        if not net_cooldown and (
-            (vec[0] < 0.0 <= vec_next[0]) or (vec[0] > 0.0 >= vec_next[0])
-        ):
-            h_ev, v_ev = _bisect_event(
-                vec, h_step, 0, 0.0, aerodynamics, g, mass, inertia, aero_factor
-            )
-            candidates.append((h_ev, "net", v_ev))
-
-        # 2. Target plane crossing (x = stop_at_x)
-        if (
-            stop_at_x is not None
-            and not target_cooldown
-            and (
-                (vec[0] < stop_at_x <= vec_next[0])
-                or (vec[0] > stop_at_x >= vec_next[0])
-            )
-        ):
-            h_ev, v_ev = _bisect_event(
-                vec, h_step, 0, stop_at_x, aerodynamics, g, mass, inertia, aero_factor
-            )
-            candidates.append((h_ev, "target_plane", v_ev))
-
-        # 3. Table top crossing from above (z = table_contact_z, moving downward)
-        if (
-            not table_cooldown
-            and vec[2] >= table.table_contact_z - 1e-12
-            and vec_next[2] < table.table_contact_z
-        ):
-            h_ev, v_ev = _bisect_event(
-                vec,
-                h_step,
-                2,
-                table.table_contact_z,
-                aerodynamics,
-                g,
-                mass,
-                inertia,
-                aero_factor,
-            )
-            if v_ev[5] < 0.0 and table.is_on_table(float(v_ev[0]), float(v_ev[1])):
-                candidates.append((h_ev, "table_bounce", v_ev))
-
-        # 4. Floor crossing (z = floor_contact_z)
-        if vec[2] >= table.floor_contact_z - 1e-12 and vec_next[2] < table.floor_contact_z:
-            h_ev, v_ev = _bisect_event(
-                vec,
-                h_step,
-                2,
-                table.floor_contact_z,
-                aerodynamics,
-                g,
-                mass,
-                inertia,
-                aero_factor,
-            )
-            candidates.append((h_ev, "floor_hit", v_ev))
+        candidates = _localize_step_events(
+            vec, vec_next, h_step,
+            cooldowns=cooldowns,
+            stop_at_x=stop_at_x,
+            table=table,
+            dynamics=dynamics,
+        )
 
         if not candidates:
             vec = vec_next
             now += h_step
-            net_cooldown = False
-            target_cooldown = False
-            table_cooldown = False
+            cooldowns.net = False
+            cooldowns.target = False
+            cooldowns.table = False
             if samples is not None:
                 samples.append(BallState.from_vector(vec, time=now))
             continue
@@ -773,28 +785,14 @@ def simulate_flight(
                     net_clearance_m=clearance,
                 )
             )
-            net_cooldown = True
+            cooldowns.net = True
             if is_hit and stop_on_net_hit:
-                return FlightResult(
-                    initial=initial,
-                    final=ev_state,
-                    events=tuple(events),
-                    status="net_hit",
-                    steps=steps,
-                    samples=tuple(samples) if samples is not None else None,
-                )
+                return _flight_result(initial, ev_state, events, "net_hit", steps, samples)
             continue
 
         if ev_kind == "target_plane":
             events.append(FlightEvent(kind="target_plane", state=ev_state))
-            return FlightResult(
-                initial=initial,
-                final=ev_state,
-                events=tuple(events),
-                status="ok",
-                steps=steps,
-                samples=tuple(samples) if samples is not None else None,
-            )
+            return _flight_result(initial, ev_state, events, "ok", steps, samples)
 
         if ev_kind == "table_bounce":
             bounce_count += 1
@@ -802,78 +800,34 @@ def simulate_flight(
                 events.append(
                     FlightEvent(kind="table_bounce", state=ev_state, on_table=True)
                 )
-                return FlightResult(
-                    initial=initial,
-                    final=ev_state,
-                    events=tuple(events),
-                    status="ok",
-                    steps=steps,
-                    samples=tuple(samples) if samples is not None else None,
-                )
+                return _flight_result(initial, ev_state, events, "ok", steps, samples)
 
             try:
-                v_post, w_post, b_info = bounce_model.rebound(vec[3:6], vec[6:9])
+                vec, bounce_event = _table_bounce_event(
+                    vec, ev_state, bounce_model, contact_z=table.table_contact_z,
+                )
             except UnsupportedRegime as exc:
-                return FlightResult(
-                    initial=initial,
-                    final=ev_state,
-                    events=tuple(events),
-                    status="unsupported_regime",
-                    steps=steps,
-                    error=str(exc),
-                    samples=tuple(samples) if samples is not None else None,
-                )
+                return _flight_result(initial, ev_state, events, "unsupported_regime", steps, samples, str(exc))
 
-            vec = np.concatenate((vec[0:3], v_post, w_post))
-            vec[2] = table.table_contact_z
-            post_state = BallState.from_vector(vec, time=now)
-            events.append(
-                FlightEvent(
-                    kind="table_bounce",
-                    state=ev_state,
-                    on_table=True,
-                    post_bounce_state=post_state,
-                    info=b_info,
-                )
-            )
+            post_state = bounce_event.post_bounce_state
+            events.append(bounce_event)
             if samples is not None:
                 samples.append(post_state)
-            table_cooldown = True
-            net_cooldown = False
-            target_cooldown = False
+            cooldowns.table = True
+            cooldowns.net = False
+            cooldowns.target = False
             if bounce_count >= max_bounces and stop_on_bounce:
-                return FlightResult(
-                    initial=initial,
-                    final=post_state,
-                    events=tuple(events),
-                    status="ok",
-                    steps=steps,
-                    samples=tuple(samples) if samples is not None else None,
-                )
+                return _flight_result(initial, post_state, events, "ok", steps, samples)
             continue
 
         if ev_kind == "floor_hit":
             events.append(FlightEvent(kind="floor_hit", state=ev_state, on_table=False))
             status = "ok" if bounce_count > 0 else "out_of_bounds"
-            return FlightResult(
-                initial=initial,
-                final=ev_state,
-                events=tuple(events),
-                status=status,
-                steps=steps,
-                samples=tuple(samples) if samples is not None else None,
-            )
+            return _flight_result(initial, ev_state, events, status, steps, samples)
 
     final_state = BallState.from_vector(vec, time=now)
     events.append(FlightEvent(kind="max_time", state=final_state))
-    return FlightResult(
-        initial=initial,
-        final=final_state,
-        events=tuple(events),
-        status="max_time",
-        steps=steps,
-        samples=tuple(samples) if samples is not None else None,
-    )
+    return _flight_result(initial, final_state, events, "max_time", steps, samples)
 
 
 def _batch_derivative(

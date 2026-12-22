@@ -482,6 +482,112 @@ def search_shot(launch_position, target: ShotTarget, *,
     )
 
 
+def _initial_launch_vectors(position, target, config, aerodynamics, *, index, duration):
+    """Build gravity/drag-informed seed directions before bounded refinement."""
+    velocity = np.zeros(3)
+    if target.position is not None:
+        velocity = (target.position.value - position) / duration - .5 * GRAVITY * duration
+    elif target.velocity_direction is not None:
+        speed = target.speed.value if target.speed else .5 * config.max_speed
+        velocity = target.velocity_direction.value * speed - GRAVITY * duration
+    elif target.speed is not None:
+        velocity = np.array([target.speed.value, 0., 0.]) - GRAVITY * duration
+    spin_decay = (
+        aerodynamics.spin_decay_per_second
+        if type(aerodynamics) is Aerodynamics
+        else getattr(aerodynamics, "spin_decay_per_second", 0.0)
+    )
+    decay_comp = math.exp(spin_decay * duration) if spin_decay > 0 else 1.0
+    spin = np.zeros(3)
+    if target.spin_direction is not None:
+        rate = (target.spin_rate.value * decay_comp) if target.spin_rate else .1 * config.max_spin
+        spin = target.spin_direction.value * rate
+    elif target.spin_rate is not None:
+        spin = np.array([0., target.spin_rate.value * decay_comp, 0.])
+    elif index > 0:
+        # Deterministic transverse variation gives Magnus searches nonzero seeds.
+        spin = np.array([0., (-1)**index * .1 * config.max_spin, 0.])
+    return velocity, spin
+
+
+@dataclass(frozen=True)
+class _CandidateVerifier:
+    """Fine-replay acceptance rules for one target and predictor configuration."""
+    target: ShotTarget
+    config: SearchConfig
+    aerodynamics: Any | None
+    table: TableGeometry | None
+
+    def verify(self, launch, duration, coarse_errors):
+        fine = predict_states(
+            launch, [duration], aerodynamics=self.aerodynamics,
+            dt=self.config.verify_dt,
+        )[0]
+        cost, errors, normalized = score_state(fine, duration, self.target)
+        replay_error = max(
+            abs(normalized[name] - coarse_errors[name]) for name in normalized
+        )
+        if not self._directions_valid(fine) or not replay_error <= self.config.replay_error_limit:
+            return None
+        valid, clearance = (True, None)
+        if self.table is not None:
+            valid, clearance = self._verify_geometry(launch, duration, fine)
+        if not valid:
+            return None
+        return ShotCandidate(
+            launch, fine, duration, cost, errors, normalized, clearance, replay_error,
+        )
+
+    def _directions_valid(self, state):
+        return (
+            (self.target.velocity_direction is None
+             or np.linalg.norm(state.velocity) >= self.config.min_direction_speed)
+            and (self.target.spin_direction is None
+                 or np.linalg.norm(state.spin) >= self.config.min_direction_spin)
+        )
+
+    def _verify_geometry(self, launch, duration, fine):
+        """Reject intervening contacts and penetrations in opt-in legacy geometry."""
+        table = self.table
+        position = launch.position
+        clearance = None
+        valid = True
+        # The flight predictor does not handle every embedded starting state.
+        if table.is_on_table(*position[:2]) and position[2] < table.table_contact_z - 1e-9:
+            valid = False
+        if (
+            abs(position[0]) <= table.net_half_thickness + table.ball_radius
+            and abs(position[1]) <= table.net_half_width + table.ball_radius
+            and position[2] < table.net_clear_z + self.config.min_net_clearance
+        ):
+            valid = False
+        flight = simulate_flight(
+            launch, aerodynamics=self.aerodynamics, table=table, bounce_model=None,
+            max_time=duration, dt=self.config.verify_dt, record_trajectory=True,
+        )
+        # Plane crossings alone miss parallel/near-plane paths through the net.
+        points = np.array([state.position for state in flight.samples])
+        if _net_sweep_intersects(points, table, self.config.min_net_clearance):
+            valid = False
+        # Temporal event slack must not admit a penetrated endpoint.
+        if fine.position[2] < table.floor_contact_z - 1e-9:
+            valid = False
+        if table.is_on_table(*fine.position[:2]) and fine.position[2] < table.table_contact_z - 1e-9:
+            valid = False
+        if flight.status == "unsupported_regime":
+            raise UnsupportedRegime(flight.error or "Unsupported geometry replay")
+        valid = valid and flight.status != "net_hit" and flight.final.time >= duration - 1e-7
+        crossings = [
+            event.net_clearance_m for event in flight.events
+            if event.kind in ("net_crossing", "net_hit")
+            and abs(event.state.position[1]) <= table.net_half_width + table.ball_radius
+        ]
+        if crossings:
+            clearance = min(crossings)
+            valid = valid and clearance >= self.config.min_net_clearance
+        return valid, clearance
+
+
 def _search_core(launch_position, target: ShotTarget, *,
                  config: SearchConfig = SearchConfig(),
                  aerodynamics: Any | None = Aerodynamics(),
@@ -596,11 +702,7 @@ def _search_core(launch_position, target: ShotTarget, *,
         # Do not expose the cached array to mutation by an optimizer/caller.
         return entry[1].copy()
 
-    def direction_valid(state):
-        return ((target.velocity_direction is None or
-                 np.linalg.norm(state.velocity) >= cfg.min_direction_speed) and
-                (target.spin_direction is None or
-                 np.linalg.norm(state.spin) >= cfg.min_direction_spin))
+    verifier = _CandidateVerifier(target, cfg, aerodynamics, table)
 
     def objective(x):
         nonlocal evaluations, rejected, unsupported, best, cache_x, cache_value
@@ -635,53 +737,15 @@ def _search_core(launch_position, target: ShotTarget, *,
                 best is None or cost < best.cost * 1.02 + 1e-6
                 or _target_met(target, errors)
             ):
-                fine = predict_states(launch, [duration], aerodynamics=aerodynamics,
-                                      dt=cfg.verify_dt)[0]
-                fine_cost, errors, normalized = score_state(fine, duration, target)
-                replay_error = max(abs(normalized[k] - coarse_errors[k]) for k in normalized)
-                valid = direction_valid(fine) and replay_error <= cfg.replay_error_limit
-                clearance = None
-                if valid and table is not None:
-                    # Reject starting embedded in table/net; forward predictor
-                    # does not handle all immediate-geometry cases itself.
-                    if (table.is_on_table(*position[:2]) and position[2] < table.table_contact_z - 1e-9):
-                        valid = False
-                    if (abs(position[0]) <= table.net_half_thickness + table.ball_radius
-                            and abs(position[1]) <= table.net_half_width + table.ball_radius
-                            and position[2] < table.net_clear_z + cfg.min_net_clearance):
-                        valid = False
-                    flight = simulate_flight(launch, aerodynamics=aerodynamics, table=table,
-                                             bounce_model=None, max_time=duration,
-                                             dt=cfg.verify_dt, record_trajectory=True)
-                    # The plane-event model misses parallel/near-plane net paths.
-                    # Conservatively sweep each replay segment through the net
-                    # box expanded by ball radius (and requested top clearance).
-                    points = np.array([s.position for s in flight.samples])
-                    if _net_sweep_intersects(points, table, cfg.min_net_clearance):
-                        valid = False
-                    # Temporal event slack must not admit a penetrated endpoint.
-                    if fine.position[2] < table.floor_contact_z - 1e-9:
-                        valid = False
-                    if (table.is_on_table(*fine.position[:2]) and
-                            fine.position[2] < table.table_contact_z - 1e-9):
-                        valid = False
-                    if flight.status == "unsupported_regime":
-                        raise UnsupportedRegime(flight.error or "Unsupported geometry replay")
-                    valid = valid and flight.status != "net_hit" and (
-                        flight.final.time >= duration - 1e-7)
-                    crossings = [e.net_clearance_m for e in flight.events
-                                 if e.kind in ("net_crossing", "net_hit")
-                                 and abs(e.state.position[1]) <= table.net_half_width + table.ball_radius]
-                    if crossings:
-                        clearance = min(crossings)
-                        valid = valid and clearance >= cfg.min_net_clearance
-                # A feasible target hit wins even if an earlier candidate has
-                # lower aggregate loss but misses an individual tolerance.
-                if valid and (_target_met(target, errors)
-                              or best is None or fine_cost < best.cost):
-                    best = ShotCandidate(launch, fine, duration, fine_cost, errors,
-                                         normalized, clearance, replay_error)
-                elif not valid:
+                candidate = verifier.verify(launch, duration, coarse_errors)
+                # A target hit wins even when an earlier lower aggregate cost
+                # misses one explicit tolerance.
+                if candidate is not None and (
+                    _target_met(target, candidate.errors)
+                    or best is None or candidate.cost < best.cost
+                ):
+                    best = candidate
+                elif candidate is None:
                     rejected += 1
         except UnsupportedRegime:
             unsupported += 1
@@ -718,29 +782,9 @@ def _search_core(launch_position, target: ShotTarget, *,
                 vector *= limit / norm
 
     def _build_seed(index, duration):
-        velocity = np.zeros(3)
-        if target.position is not None:
-            velocity = (target.position.value - position) / duration - .5 * GRAVITY * duration
-        elif target.velocity_direction is not None:
-            speed = target.speed.value if target.speed else .5 * cfg.max_speed
-            velocity = target.velocity_direction.value * speed - GRAVITY * duration
-        elif target.speed is not None:
-            velocity = np.array([target.speed.value, 0., 0.]) - GRAVITY * duration
-        spin_decay = (
-            aerodynamics.spin_decay_per_second
-            if type(aerodynamics) is Aerodynamics
-            else getattr(aerodynamics, "spin_decay_per_second", 0.0)
+        velocity, spin = _initial_launch_vectors(
+            position, target, cfg, aerodynamics, index=index, duration=duration,
         )
-        decay_comp = math.exp(spin_decay * duration) if spin_decay > 0 else 1.0
-        spin = np.zeros(3)
-        if target.spin_direction is not None:
-            rate = (target.spin_rate.value * decay_comp) if target.spin_rate else .1 * cfg.max_spin
-            spin = target.spin_direction.value * rate
-        elif target.spin_rate is not None:
-            spin = np.array([0., target.spin_rate.value * decay_comp, 0.])
-        elif index > 0:
-            # Deterministic transverse variation gives Magnus searches nonzero seeds.
-            spin = np.array([0., (-1)**index * .1 * cfg.max_spin, 0.])
         _project_bounds(velocity, spin)
         # Compensate aerodynamic drag and Magnus deflection with up to two fast
         # coarse shooting steps so position-targeted seeds do not start far short.
