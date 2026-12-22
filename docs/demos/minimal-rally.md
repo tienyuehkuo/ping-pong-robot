@@ -33,8 +33,14 @@ lanes and controllers. Empty space indicates no recorded job in that lane;
 no arm-motion or command-execution stage is inferred. Hover over a block for
 its start, end and duration in milliseconds.
 
-One shared playhead follows the playback slider, including pause, forward/backward
-scrubbing, resume and endpoint restart. These are recorded simulation-clock
+Click or drag directly on any processing lane to scrub with a mouse or touch.
+Scrubbing pauses playback and updates the video, time slider and shared playhead
+together. Dragging beyond either end clamps to the start or final frame; releasing
+keeps playback paused. Use Play to resume. The existing time slider retains
+keyboard adjustment.
+
+One shared playhead follows both lane scrubbing and the playback slider, including
+pause, forward/backward scrubbing, resume and endpoint restart. These are recorded simulation-clock
 intervals using measured callback costs on modeled parallel lanes, not
 OS-thread timings or generation progress. Jobs extending beyond the recording
 are clipped visually and identified in their tooltips; their original timings
@@ -92,7 +98,8 @@ It clicks once, checks the minimal interface, verifies live streamed progress
 during native generation, and checks pause, forward/backward and keyboard scrubbing, resume, end-of-recording
 restart, distinct displayed frames through the exact final frame, image changes,
 no page errors and narrow-screen layout. It also checks both controllers’
-recorded interval counts, six processing lanes and playhead synchronization. It saves metadata and screenshots under
+recorded interval counts, six processing lanes, direct mouse/touch scrubbing,
+outside-lane drag release and playhead synchronization. It saves metadata and screenshots under
 ignored `results/minimal-rally-acceptance/`. It checks playback, not sustained
 physical rally success. Existing physical rally gates are unchanged.
 
