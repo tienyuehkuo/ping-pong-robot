@@ -8,37 +8,62 @@ const script = html.split('<script>')[1].split('</script>')[0];
 
 (async () => {
   let calls = 0, fail = false, imageFailure = false, nextAnimation = 0;
+  let streaming = false, streamFailure = false, truncated = false, streamGate = null, progressObserved = null;
   const animations = new Map(), draws = [];
   const element = properties => ({...properties, events: {}, attributes: {},
     addEventListener(name, callback) {this.events[name] = callback;},
-    removeAttribute(name) {delete this.attributes[name];},
+    removeAttribute(name) {delete this.attributes[name]; if (name === 'value') delete this.value;},
     setAttribute(name, value) {this.attributes[name] = value;},
   });
   const button = element({disabled: false, textContent: 'Generate random demo'});
   const playback = element({disabled: true, textContent: 'Play'});
   const timeline = element({disabled: true, value: 0, max: 0});
+  const generationProgress = element({hidden: true});
+  const progress = element({max: 1});
+  const progressLabel = element({textContent: 'Starting…'});
   const viewport = {getContext: () => ({drawImage: image => draws.push(image.src)})};
-  const elements = {generate: button, view: viewport, playback, timeline};
+  const elements = {generate: button, view: viewport, playback, timeline, generationProgress, progress, progressLabel};
   const sandbox = {
     document: {getElementById: id => elements[id], addEventListener() {}},
     requestAnimationFrame: callback => {animations.set(++nextAnimation, callback); return nextAnimation;},
     cancelAnimationFrame: id => animations.delete(id),
     URLSearchParams,
+    TextDecoder,
     Image: class {async decode() {if (imageFailure) throw Error('frame decode failed');}},
     fetch: async (url, options) => {
       calls++; assert.equal(url, '/generate'); assert.equal(options.method, 'POST');
-      return {ok: !fail, json: async () => fail ? {error: 'generation failed'} : {
+      assert.equal(options.headers.Accept, 'application/x-ndjson');
+      const recording = {
         revision: 'run-' + calls, settings: {seed: calls, case: calls}, duration_s: 1,
         frame_times: Array.from({length: 61}, (_, index) => index / 60),
-      }};
+      };
+      if (!streaming) return {ok: !fail, headers: {get: () => 'application/json'},
+        json: async () => fail ? {error: 'generation failed'} : recording};
+      const encoder = new TextEncoder();
+      const first = encoder.encode(JSON.stringify({event: 'progress', stage: 'camera', completed: 1, total: 2}) + '\n');
+      const tail = truncated ? '' : JSON.stringify(streamFailure ?
+        {event: 'error', error: 'stream failure…'} : {event: 'complete', recording});
+      const bytes = encoder.encode(tail), chunks = [first];
+      for (let index = 0; index < bytes.length; index += 7) chunks.push(bytes.slice(index, index + 7));
+      let read = 0;
+      return {ok: true, headers: {get: () => 'application/x-ndjson'}, body: {getReader: () => ({
+        async read() {
+          if (read === 1 && streamGate) {progressObserved(); await streamGate; streamGate = null;}
+          return read < chunks.length ? {done: false, value: chunks[read++]} : {done: true};
+        },
+        releaseLock() {},
+      })}};
     },
   };
   sandbox.window = sandbox; vm.createContext(sandbox); vm.runInContext(script, sandbox);
   assert.equal(calls, 0); assert.equal(animations.size, 0);
+  assert.equal(generationProgress.hidden, true);
   assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
   playback.events.click(); timeline.events.input();
   assert.equal(animations.size, 0, 'Idle controls must not start playback');
   const pending = vm.runInContext('generate()', sandbox);
+  assert.equal(generationProgress.hidden, false);
+  assert.equal(sandbox.demoStats.generation.stage, 'starting');
   assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
   await vm.runInContext('generate()', sandbox);
   assert.equal(calls, 1, 'Repeated clicks during loading must not queue another run');
@@ -98,5 +123,35 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(button.textContent, 'Generate random demo');
   assert(draws.length > 50);
   assert.equal(playback.disabled, false); assert.equal(timeline.disabled, false);
+  assert.equal(sandbox.demoStats.generation.stage, 'ready');
+  assert.equal(progress.value, 61); assert.equal(progress.max, 61);
+  streaming = true;
+  let release;
+  streamGate = new Promise(resolve => {release = resolve;});
+  const observed = new Promise(resolve => {progressObserved = resolve;});
+  const pendingStream = vm.runInContext('generate()', sandbox);
+  await observed;
+  assert.equal(sandbox.demoStats.ready, false);
+  assert.equal(sandbox.demoStats.generation.stage, 'camera');
+  assert.equal(progress.value, 1); assert.equal(progress.max, 2);
+  assert(progressLabel.textContent.includes('1 / 2 (50%)'));
+  assert.equal(button.disabled, true);
+  release(); await pendingStream;
+  assert.equal(sandbox.demoStats.ready, true);
+  assert.equal(sandbox.demoStats.generation.stage, 'ready');
+  assert.equal(progress.value, 61); assert.equal(progress.max, 61);
+  streamFailure = true; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.error, 'stream failure…');
+  assert.equal(sandbox.demoStats.generation.stage, 'error');
+  assert.equal(progress.value, 0); assert.equal(button.disabled, false);
+  assert.equal(generationProgress.attributes['aria-busy'], false);
+  streamFailure = false; truncated = true; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.error, 'Generation ended before the recording was ready');
+  truncated = false; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.ready, true);
+  assert.equal(sandbox.demoStats.error, undefined);
+  vm.runInContext("showProgress({stage: 'arms'})", sandbox);
+  assert.equal(Object.hasOwn(progress, 'value'), false, 'Unknown totals must remain indeterminate');
+  assert.equal(progressLabel.textContent, 'Preparing robot arms');
   console.log('Minimal rally idle, loading, clock, pause, scrub, resume, endpoint, regeneration and error recovery checks passed');
 })().catch(error => {console.error(error); process.exitCode = 1;});

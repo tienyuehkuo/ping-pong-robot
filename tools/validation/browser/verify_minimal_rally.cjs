@@ -23,8 +23,14 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     });
     await page.addInitScript(() => {
       window.playbackObserved = [];
+      window.generationObserved = [];
+      let previousProgress = '';
       const observe = () => {
         if (window.demoStats?.ready) playbackObserved.push(demoStats.currentFrame);
+        if (window.demoStats?.generation) {
+          const state = JSON.stringify(demoStats.generation);
+          if (state !== previousProgress) {generationObserved.push({...demoStats.generation}); previousProgress = state;}
+        }
         requestAnimationFrame(observe);
       };
       requestAnimationFrame(observe);
@@ -32,6 +38,8 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.goto(process.env.DEMO_URL || 'http://127.0.0.1:8776', {waitUntil: 'load'});
     assert.equal(await page.locator('button').count(), 2);
     assert.equal(await page.locator('canvas').count(), 1);
+    assert.equal(await page.locator('progress').count(), 1);
+    assert.equal(await page.locator('#generationProgress').isVisible(), false);
     assert.equal(await page.locator('input[type=range]').count(), 1);
     assert.equal(await page.locator('input:not([type=range]), select, a, nav, details, iframe, h1, p').count(), 0);
     assert.deepEqual(await page.locator('button').allTextContents(), ['Generate random demo', 'Play']);
@@ -57,15 +65,43 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       new URL(response.url()).pathname === '/generate' && response.request().method() === 'POST');
     await page.getByRole('button', {name: 'Generate random demo', exact: true}).click();
     assert.equal(await page.locator('#generate').isDisabled(), true);
+    assert(await page.locator('#generationProgress').isVisible());
     assert(await page.locator('#playback').isDisabled());
     assert(await page.locator('#timeline').isDisabled());
     await page.evaluate(() => document.getElementById('generate').click());
     const response = await responsePromise;
-    const recording = await response.json();
+    const streamed = response.headers()['content-type']?.includes('application/x-ndjson');
+    let recording;
+    if (streamed) {
+      await page.waitForFunction(() => !demoStats.ready && demoStats.generation?.stage === 'camera' &&
+        demoStats.generation.completed > 0 && demoStats.generation.completed < demoStats.generation.total);
+      const visible = await page.locator('#progress').evaluate(bar => ({value: bar.value, max: bar.max}));
+      assert(visible.value > 0 && visible.value < visible.max, 'Progress must be visible before generation finishes');
+      await page.screenshot({path: path.join(output, 'generating.png')});
+      const events = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+      assert(!events.some(event => event.event === 'error'), JSON.stringify(events.at(-1)));
+      for (const stage of ['camera', 'rendering']) {
+        const updates = events.filter(event => event.event === 'progress' && event.stage === stage);
+        assert(updates.length > 2, stage + ' must have incremental work counts');
+        assert.equal(updates[0].completed, 0);
+        assert.equal(updates.at(-1).completed, updates.at(-1).total);
+        for (let index = 1; index < updates.length; index++) {
+          assert(updates[index].completed >= updates[index - 1].completed);
+          assert.equal(updates[index].total, updates[0].total);
+        }
+      }
+      recording = events.find(event => event.event === 'complete')?.recording;
+    } else {
+      recording = await response.json();
+    }
+    assert(recording, 'Generation must finish with recording metadata');
     assert(response.ok(), JSON.stringify(recording));
     fs.writeFileSync(path.join(output, 'recording.json'), JSON.stringify(recording, null, 2));
     await page.waitForFunction(() => demoStats.ready || demoStats.error);
     assert.equal(await page.evaluate(() => demoStats.error), undefined);
+    assert.equal(await page.evaluate(() => demoStats.generation.stage), 'ready');
+    const completeProgress = await page.locator('#progress').evaluate(bar => ({value: bar.value, max: bar.max}));
+    assert.deepEqual(completeProgress, {value: recording.frame_times.length, max: recording.frame_times.length});
     assert(await page.locator('#timeline').isEnabled());
     await page.waitForFunction(() => demoStats.currentFrame >= 3);
     await page.getByRole('button', {name: 'Pause', exact: true}).click();
@@ -123,7 +159,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({path: path.join(output, 'narrow.png')});
     assert.deepEqual(errors, []);
-    const report = {ok: true, controls: 'pause, forward/backward seek, resume, endpoint restart', recordingSource: process.env.RECORDED_RUN ? 'retained native recording' : 'new native generation', generations, ...stats, observedFrames: new Set(observed).size};
+    const report = {ok: true, streamedProgress: !!streamed, generationStages: await page.evaluate(() => [...new Set(generationObserved.map(state => state.stage))]), controls: 'pause, forward/backward seek, resume, endpoint restart', recordingSource: process.env.RECORDED_RUN ? 'retained native recording' : 'new native generation', generations, ...stats, observedFrames: new Set(observed).size};
     fs.writeFileSync(path.join(output, 'playback.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report));
   } finally {

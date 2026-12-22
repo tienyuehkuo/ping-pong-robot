@@ -3,7 +3,7 @@
 from html.parser import HTMLParser
 from http.server import HTTPServer
 import json
-from threading import Thread
+from threading import Event, Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -17,8 +17,11 @@ from ping_pong_sim.demos.lab_app import Lab
 def demo():
     calls = []
 
-    def rally(config):
+    def rally(config, *, progress=None):
         calls.append(config)
+        if progress is not None:
+            progress(dict(stage='rendering', completed=0, total=3))
+            progress(dict(stage='rendering', completed=3, total=3))
         return (
             dict(
                 settings={key: config[key] for key in ('seed', 'case', 'mode')},
@@ -102,11 +105,17 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
             'canvas',
             'div',
             'input',
+            'span',
+            'progress',
             'script',
         )
         for tag, _ in document.tags
     )
     assert demo['calls'] == []
+    bars = [attrs for tag, attrs in document.tags if tag == 'progress']
+    assert bars == [dict(id='progress', max='1', **{'aria-labelledby': 'progressLabel'})]
+    regions = [attrs for tag, attrs in document.tags if attrs.get('id') == 'generationProgress']
+    assert len(regions) == 1 and 'hidden' in regions[0]
 
 
 def test_random_generation_uses_existing_rally_and_native_frame_routes(demo, monkeypatch):
@@ -181,6 +190,63 @@ def test_healthcheck_remains_available(demo):
     with urlopen(demo['url'] + '/health') as response:
         assert response.status == 200
         assert response.read() == b'ok'
+
+
+def test_progress_stream_flushes_before_generation_finishes(demo):
+    entered, release = Event(), Event()
+    original = demo['lab'].generators['rally']
+
+    def slow(config, *, progress):
+        progress(dict(stage='camera', completed=1, total=2))
+        entered.set()
+        if not release.wait(5):
+            raise TimeoutError('test did not release generation')
+        return original(config, progress=progress)
+
+    demo['lab'].generators['rally'] = slow
+    request = Request(
+        demo['url'] + '/generate', method='POST', headers={'Accept': 'application/x-ndjson'}
+    )
+    try:
+        with urlopen(request, timeout=2) as response:
+            assert response.headers.get_content_type() == 'application/x-ndjson'
+            assert response.headers['Cache-Control'] == 'no-store'
+            assert json.loads(response.readline()) == dict(event='progress', stage='starting')
+            assert json.loads(response.readline()) == dict(
+                event='progress', stage='camera', completed=1, total=2
+            )
+            assert entered.wait(1) and demo['lab'].runs == {}
+            release.set()
+            remaining = [json.loads(line) for line in response]
+    finally:
+        release.set()
+    assert remaining[:-1] == [
+        dict(event='progress', stage='rendering', completed=count, total=3) for count in (0, 3)
+    ]
+    result = remaining[-1]
+    assert result['event'] == 'complete'
+    assert result['recording']['frame_times'] == [0, 0.1, 0.2]
+    assert result['recording']['revision'] in demo['lab'].runs
+    assert len(demo['calls']) == 1
+
+
+def test_progress_stream_reports_failure_without_automatic_retry(demo):
+    calls = []
+
+    def fail(config, *, progress):
+        calls.append(config)
+        progress(dict(stage='camera', completed=1, total=2))
+        raise RuntimeError('native generation failed')
+
+    demo['lab'].generators['rally'] = fail
+    request = Request(
+        demo['url'] + '/generate', method='POST', headers={'Accept': 'application/x-ndjson'}
+    )
+    with urlopen(request, timeout=2) as response:
+        events = [json.loads(line) for line in response]
+    assert events[-1] == dict(event='error', error='RuntimeError: native generation failed')
+    assert not any(event['event'] == 'complete' for event in events)
+    assert demo['lab'].runs == {} and len(calls) == 1
 
 
 @pytest.mark.parametrize(

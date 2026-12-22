@@ -12,10 +12,16 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 .playback { display: flex; align-items: center; width: min(960px, calc(100% - 32px)); gap: 12px; margin: 16px 0; }
 .playback button { margin: 0; min-width: 90px; }
 .playback input { flex: 1; min-width: 0; }
+.generation { width: min(960px, calc(100% - 32px)); margin-bottom: 16px; font-size: 14px; }
+.generation progress { display: block; width: 100%; height: 18px; margin-top: 6px; }
 </style>
 </head>
 <body>
 <button id="generate" type="button">Generate random demo</button>
+<div id="generationProgress" class="generation" hidden>
+<span id="progressLabel" role="status">Starting…</span>
+<progress id="progress" max="1" aria-labelledby="progressLabel"></progress>
+</div>
 <canvas id="view" width="640" height="400" aria-label="Rally viewport"></canvas>
 <div class="playback">
 <button id="playback" type="button" disabled>Play</button>
@@ -27,10 +33,71 @@ const button = document.getElementById('generate');
 const viewport = document.getElementById('view');
 const playback = document.getElementById('playback');
 const timeline = document.getElementById('timeline');
+const generationProgress = document.getElementById('generationProgress');
+const progressBar = document.getElementById('progress');
+const progressLabel = document.getElementById('progressLabel');
 const context = viewport.getContext('2d');
 const demoStats = window.demoStats = {ready: false, playing: false, distinctFrames: 0};
 let recording = null, images = [], index = 0, elapsed = 0, last = null, animation = null;
+let generationId = 0;
 const seen = new Set();
+
+function showProgress(state) {
+  const labels = {starting: 'Starting generation', initializing: 'Initializing simulation',
+    camera: 'Processing camera frames', finishing: 'Finishing controller jobs',
+    outgoing: 'Recording outgoing flight', arms: 'Preparing robot arms',
+    rendering: 'Rendering frames', loading: 'Loading frames', ready: 'Ready', error: 'Generation failed'};
+  generationProgress.hidden = false;
+  generationProgress.setAttribute('aria-busy', !['ready', 'error'].includes(state.stage));
+  const counted = Number.isFinite(state.completed) && Number.isFinite(state.total) && state.total > 0;
+  progressLabel.textContent = labels[state.stage] || state.stage;
+  if (counted) {
+    progressBar.max = state.total;
+    progressBar.value = state.completed;
+    progressLabel.textContent += ' — ' + state.completed + ' / ' + state.total + ' (' + Math.floor(100 * state.completed / state.total) + '%)';
+  } else if (state.stage === 'error') {
+    progressBar.max = 1; progressBar.value = 0;
+  } else {
+    progressBar.removeAttribute('value');
+  }
+  demoStats.generation = {...state};
+}
+
+async function requestRecording() {
+  const response = await fetch('/generate', {method: 'POST', headers: {Accept: 'application/x-ndjson'}});
+  if (!response.ok) {
+    const failure = await response.json();
+    throw new Error(failure.error || 'Generation failed');
+  }
+  if (!response.headers.get('Content-Type')?.includes('application/x-ndjson')) return response.json();
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let pending = '', result = null;
+  function consume(line) {
+    if (!line.trim()) return;
+    const message = JSON.parse(line);
+    if (message.event === 'progress') showProgress(message);
+    else if (message.event === 'complete') result = message.recording;
+    else if (message.event === 'error') throw new Error(message.error || 'Generation failed');
+  }
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      pending += decoder.decode(chunk.value, {stream: true});
+      let newline;
+      while ((newline = pending.indexOf('\n')) >= 0) {
+        consume(pending.slice(0, newline));
+        pending = pending.slice(newline + 1);
+      }
+    }
+    pending += decoder.decode();
+    consume(pending);
+  } finally {
+    reader.releaseLock();
+  }
+  if (!result) throw new Error('Generation ended before the recording was ready');
+  return result;
+}
 
 function updateControls() {
   playback.disabled = timeline.disabled = !demoStats.ready;
@@ -97,15 +164,19 @@ async function generate() {
   Object.assign(demoStats, {ready: false, playing: false});
   updateControls();
   delete demoStats.error;
+  const generation = ++generationId;
+  showProgress({stage: 'starting'});
   try {
-    const response = await fetch('/generate', {method: 'POST'});
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Generation failed');
+    const result = await requestRecording();
     if (!result.frame_times.length) throw new Error('The recording has no frames');
+    let loaded = 0;
+    showProgress({stage: 'loading', completed: loaded, total: result.frame_times.length});
     const frames = await Promise.all(result.frame_times.map(async (_, frame) => {
       const image = new Image();
       image.src = '/frame?' + new URLSearchParams({revision: result.revision, index: frame});
       await image.decode();
+      loaded++;
+      if (generation === generationId) showProgress({stage: 'loading', completed: loaded, total: result.frame_times.length});
       return image;
     }));
     recording = result;
@@ -115,8 +186,11 @@ async function generate() {
     Object.assign(demoStats, {ready: true, playing: false, totalFrames: images.length, revision: result.revision, settings: result.settings});
     draw();
     button.textContent = 'Generate random demo';
+    showProgress({stage: 'ready', completed: images.length, total: images.length});
     play();
   } catch (error) {
+    generationId++;
+    showProgress({stage: 'error'});
     demoStats.error = error.message;
     button.textContent = 'Generation failed — try again';
     button.title = error.message;

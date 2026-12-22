@@ -19,6 +19,15 @@ def random_rally_configuration():
     )
 
 
+def recording_metadata(batch):
+    return dict(
+        revision=batch['revision'],
+        settings=batch['settings'],
+        duration_s=batch['duration_s'],
+        frame_times=[sample['time_s'] for sample in batch['samples']],
+    )
+
+
 def handler(lab=None):
     lab = lab if lab is not None else Lab(max_runs=1)
 
@@ -57,19 +66,43 @@ def handler(lab=None):
         def do_POST(self):
             if self.path != '/generate':
                 return self.send(404, b'', 'text/plain; charset=utf-8')
+            if 'application/x-ndjson' in self.headers.get('Accept', ''):
+                return self.stream_generation()
             try:
                 batch = lab.generate('rally', random_rally_configuration())
-                return self.send(
-                    200,
-                    dict(
-                        revision=batch['revision'],
-                        settings=batch['settings'],
-                        duration_s=batch['duration_s'],
-                        frame_times=[sample['time_s'] for sample in batch['samples']],
-                    ),
-                )
+                return self.send(200, recording_metadata(batch))
             except Exception as exc:
                 return self.send(500, dict(error=f'{type(exc).__name__}: {exc}'))
+
+        def stream_generation(self):
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.close_connection = True
+            connected = True
+
+            def emit(message):
+                nonlocal connected
+                if not connected:
+                    return
+                try:
+                    self.wfile.write(json.dumps(message, allow_nan=False).encode() + b'\n')
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    connected = False
+
+            emit(dict(event='progress', stage='starting'))
+            try:
+                batch = lab.generate(
+                    'rally',
+                    random_rally_configuration(),
+                    progress=lambda state: emit(dict(event='progress', **state)),
+                )
+                emit(dict(event='complete', recording=recording_metadata(batch)))
+            except Exception as exc:
+                emit(dict(event='error', error=f'{type(exc).__name__}: {exc}'))
 
     return RallyDemoHandler
 
