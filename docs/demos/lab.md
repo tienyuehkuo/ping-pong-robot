@@ -1,14 +1,14 @@
 # Ping-Pong Lab (deprecated)
 
-**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch now opens the minimal random rally demo. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
+**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch opens the current project demo, which is actively being developed. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
 
 ## Running the retained application
 
-The default `docker compose up --build` serves the [minimal random rally page](minimal-rally.md). To run this retained lab, stop that server to free port 8776, then run from repository root:
+The default `docker compose up --build` serves the [current project demo](minimal-rally.md). To run this retained lab, stop that server to free port 8776, then run from repository root:
 
 ```sh
 docker compose build
-docker compose run --rm --service-ports --entrypoint ping-pong-lab ping-pong-lab --host 0.0.0.0 --port 8080
+docker compose run --rm --service-ports --entrypoint ping-pong-lab ping-pong-app --host 0.0.0.0 --port 8080
 ```
 
 Open http://localhost:8776. Local installed alternative: `ping-pong-lab --port 8776` (or `python -m ping_pong_sim.demos.lab_app`). Headless Linux requires OSMesa and `MUJOCO_GL=osmesa`; an Xvfb/GLFW software-rendering display is another supported native path.

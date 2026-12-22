@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from ping_pong_sim.demos import blank_app
+from ping_pong_sim.demos import demo_app
 from ping_pong_sim.demos.lab_app import Lab
 
 
@@ -29,7 +29,7 @@ def demo():
         )
 
     lab = Lab(generators=dict(rally=rally), max_runs=1)
-    server = HTTPServer(('127.0.0.1', 0), blank_app.handler(lab))
+    server = HTTPServer(('127.0.0.1', 0), demo_app.handler(lab))
     worker = Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
@@ -111,7 +111,7 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
 
 def test_random_generation_uses_existing_rally_and_native_frame_routes(demo, monkeypatch):
     choices = iter([314159, 23])
-    monkeypatch.setattr(blank_app, 'randbelow', lambda bound: next(choices))
+    monkeypatch.setattr(demo_app, 'randbelow', lambda bound: next(choices))
     recording = generate(demo)
     assert recording['settings'] == dict(seed=314159, case=23, mode='clean')
     assert recording['frame_times'] == [0, 0.1, 0.2]
@@ -132,7 +132,7 @@ def test_every_click_selects_a_new_random_configuration_and_replaces_retained_ru
     demo, monkeypatch
 ):
     choices = iter([123, 0, 456, 17])
-    monkeypatch.setattr(blank_app, 'randbelow', lambda bound: next(choices))
+    monkeypatch.setattr(demo_app, 'randbelow', lambda bound: next(choices))
     first = generate(demo)
     second = generate(demo)
     assert first['revision'] != second['revision']
@@ -153,8 +153,8 @@ def test_random_choices_cover_the_full_receive_gallery(monkeypatch):
         bounds.append(bound)
         return bound - 1
 
-    monkeypatch.setattr(blank_app, 'randbelow', choose)
-    config = blank_app.random_rally_configuration()
+    monkeypatch.setattr(demo_app, 'randbelow', choose)
+    config = demo_app.random_rally_configuration()
     assert bounds == [2147480001, 2 * len(RECEIVE_FAMILIES)]
     assert config['seed'] == 2147480000
     assert config['case'] == 2 * len(RECEIVE_FAMILIES) - 1

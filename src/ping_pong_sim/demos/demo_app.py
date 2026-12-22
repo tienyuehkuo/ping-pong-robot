@@ -1,4 +1,4 @@
-"""Minimal random rally demo; the deprecated lab remains a separate launcher."""
+"""Active project demo; the deprecated lab remains a separate launcher."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -80,7 +80,7 @@ def main():
     parser.add_argument('--port', type=int, default=8080)
     args = parser.parse_args()
     server = HTTPServer((args.host, args.port), handler())
-    print(f'Random rally demo http://{args.host}:{server.server_port}', flush=True)
+    print(f'Ping-Pong Robot demo http://{args.host}:{server.server_port}', flush=True)
     try:
         server.serve_forever()
     finally:

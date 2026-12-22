@@ -1,14 +1,16 @@
 # Demo catalog
 
-**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch now opens the minimal random rally demo. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
+The current project demo is the active application launched by Compose. The old Ping-Pong Lab is deprecated and preserved.
 
-`docker compose up --build` opens the [minimal random rally demo](minimal-rally.md) at http://localhost:8776: **Generate random demo**, a viewport, a **Play/Pause** button and a time slider, with automatic native playback.
+`docker compose up --build` opens the [current project demo](minimal-rally.md) at http://localhost:8776: **Generate random demo**, a viewport, a **Play/Pause** button and a time slider, with automatic native playback.
+
+## Deprecated lab
 
 Retained [Ping-Pong Lab](lab.md): stop the default demo to free port 8776, then launch the lab explicitly:
 
 ```sh
 docker compose build
-docker compose run --rm --service-ports --entrypoint ping-pong-lab ping-pong-lab --host 0.0.0.0 --port 8080
+docker compose run --rm --service-ports --entrypoint ping-pong-lab ping-pong-app --host 0.0.0.0 --port 8080
 ```
 
 Open http://localhost:8776 and select physical camera return, RGB estimation, timing diagnostic, table contact, or historical simultaneous solver comparison in the common navigation.

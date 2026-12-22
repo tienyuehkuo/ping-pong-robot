@@ -1,4 +1,4 @@
-# Minimal random rally demo
+# Current project demo
 
 From the repository root:
 
@@ -39,9 +39,9 @@ This is a local demo, not a multi-user service.
 
 ## Launchers and routes
 
-The existing `ping-pong-blank --port 8776` console command and
-`python -m ping_pong_sim.demos.blank_app --port 8776` now serve this minimal page;
-their names are retained from the empty-page baseline. Native Linux execution
+The active demo uses `ping-pong-app --port 8776` or
+`python -m ping_pong_sim.demos.demo_app --port 8776`. The Compose service is
+`ping-pong-app`. The old Lab alone is deprecated. Native Linux execution
 requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
 
 - `GET /`: button and viewport, without automatic generation.
@@ -58,7 +58,7 @@ server first to free port 8776.
 ## Verification
 
 ```sh
-python -m pytest -q tests/integration/demos/test_blank_app.py
+python -m pytest -q tests/integration/demos/test_demo_app.py
 npm --prefix tools/validation run test:unit
 DEMO_URL=http://127.0.0.1:8776 node tools/validation/browser/verify_minimal_rally.cjs
 ```
