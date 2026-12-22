@@ -15,7 +15,7 @@ dev = ["ruff==0.14.10"]
 [project.scripts]
 ping-pong-lab = "ping_pong_sim.demos.lab_app:main"
 ping-pong-demo = "ping_pong_sim.demos.demo_server:main"
-ping-pong-playground = "ping_pong_sim.playground:main"
+ping-pong-playground = "ping_pong_sim.demos.playground:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -24,7 +24,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-"ping_pong_sim.data" = ["*.json", "*.html", "*.jsonl.gz"]
+"ping_pong_sim.data" = ["models/*.json", "web/*.html", "replay/*.jsonl.gz", "reference/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

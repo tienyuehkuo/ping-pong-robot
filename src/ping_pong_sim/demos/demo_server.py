@@ -18,9 +18,9 @@ import mujoco
 import numpy as np
 from PIL import Image
 
-from ping_pong_sim.playground import World
+from ping_pong_sim.simulation.playground_world import World
 
-from ping_pong_sim.ball_physics import TIMESTEP
+from ping_pong_sim.physics.ball_physics import TIMESTEP
 
 DEMO_TIMESTEP = TIMESTEP
 CAMERAS = ('overview', 'side_view', 'left_rgb', 'right_rgb')

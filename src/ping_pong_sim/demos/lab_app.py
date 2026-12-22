@@ -11,21 +11,22 @@ import json
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from ..ball_physics import Aerodynamics, MASS, RADIUS
-from ..world_profile import WORLD_PROFILE
-from ..virtual_time import TimingConfig, timing_query_values
-from ..timing_return import ReturnTarget
-from .rgb_demo import validate
-from .return_targets import query_target, TARGET_GALLERY_VERSION
+from ping_pong_sim.physics.ball_physics import Aerodynamics, MASS, RADIUS
+from ping_pong_sim.physics.world_profile import WORLD_PROFILE
+from ping_pong_sim.control.timing_config import TimingConfig, timing_query_values
+from ping_pong_sim.planning.return_planning import ReturnTarget
+from ping_pong_sim.demos.rgb_demo import validate
+from ping_pong_sim.demos.return_targets import query_target
+from ping_pong_sim.scenarios.return_targets import TARGET_GALLERY_VERSION
 
 EXPERIMENTS = {
-    'return': ('Physical camera return', 'closed_loop_demo.html'),
-    'rally': ('Simple two-sided rally', 'rally_demo.html'),
-    'arms': ('Ten ping-pong arm concepts (kinematic)', 'arm_gallery.html'),
-    'camera': ('RGB cameras and estimation', 'rgb_demo.html'),
-    'timing': ('Timing diagnostic (no physical return)', 'timing_demo.html'),
-    'comparison': ('Historical simultaneous solver comparison', 'interception.html'),
-    'table': ('Table contact measurement', 'lab_table.html'),
+    'return': ('Physical camera return', 'web/closed_loop_demo.html'),
+    'rally': ('Simple two-sided rally', 'web/rally_demo.html'),
+    'arms': ('Ten ping-pong arm concepts (kinematic)', 'web/arm_gallery.html'),
+    'camera': ('RGB cameras and estimation', 'web/rgb_demo.html'),
+    'timing': ('Timing diagnostic (no physical return)', 'web/timing_demo.html'),
+    'comparison': ('Historical simultaneous solver comparison', 'web/interception.html'),
+    'table': ('Table contact measurement', 'web/lab_table.html'),
 }
 
 
@@ -124,7 +125,7 @@ def _experiment_profile(experiment):
     if experiment == 'table':
         actual_profile['experiment_overrides'] = dict(aerodynamics=False)
     if experiment == 'comparison':
-        from .contact_comparison import STIFFNESS, DAMPING
+        from ping_pong_sim.simulation.contact_material import STIFFNESS, DAMPING
 
         actual_profile = dict(
             id='historical-interception-world-v1',
@@ -156,15 +157,15 @@ class Lab:
         if experiment in self.generators:
             batch, assets = self.generators[experiment](config)
         elif experiment == 'arms':
-            from .arm_gallery import make_batch
+            from ping_pong_sim.demos.arm_gallery import make_batch
 
             batch, assets = make_batch(config)
         elif experiment == 'rally':
-            from .rally_demo import make_batch
+            from ping_pong_sim.demos.rally_demo import make_batch
 
             batch, assets = make_batch(config)
         elif experiment in ('return', 'camera', 'timing'):
-            from . import rgb_demo, timing_demo
+            from ping_pong_sim.demos import rgb_demo, timing_demo
 
             args = (config['seed'], config['case'], config['mode'])
             if experiment == 'camera':
@@ -191,13 +192,13 @@ class Lab:
                     target=ReturnTarget(**config['target']),
                 )
         elif experiment == 'comparison':
-            from .interception_demo import make_pair
+            from ping_pong_sim.demos.interception_demo import make_pair
 
             case = make_pair(config['seed'] + config['case'])
             batch, assets = dict(report=case['report']), {}
             batch['_case'] = case
         else:
-            from .lab_table import make_batch
+            from ping_pong_sim.demos.lab_table import make_batch
 
             batch, assets = make_batch(config)
         return batch, assets
@@ -244,7 +245,7 @@ class Lab:
         run = self.runs[run_id]
         key = (camera, solver)
         if key not in run['clips']:
-            from .interception_demo import Renderer
+            from ping_pong_sim.demos.interception_demo import Renderer
 
             case = run['case']['_solver_cases'][solver]
             case['camera'] = camera
@@ -259,25 +260,9 @@ class Lab:
 def page(experiment):
     html = files('ping_pong_sim.data').joinpath(EXPERIMENTS[experiment][1]).read_text()
     # Existing native viewers are mounted as pages, not frames or other servers.
-    shell = files('ping_pong_sim.data').joinpath('lab_shell.html').read_text()
-    html = html.replace('<script>', shell + '<script>', 1)
-    # Initialize shared settings before the viewer's initial generation.
-    if experiment in ('return', 'rally', 'camera', 'timing'):
-        html = html.replace(
-            'requestAnimationFrame(tick);receiveControls();generate();',
-            'requestAnimationFrame(tick);window.labRestore();generate();',
-        )
-        html = html.replace(
-            'requestAnimationFrame(tick);generate();',
-            'requestAnimationFrame(tick);window.labRestore();generate();',
-        )
-    elif experiment == 'comparison':
-        html = html.replace('fetch(path,', r"fetch('./'+path.replace(/^\//,''),")
-        html = html.replace(
-            'requestAnimationFrame(animate);loadClip();',
-            'requestAnimationFrame(animate);window.labRestore();loadClip();',
-        )
-    return html.encode()
+    shell = files('ping_pong_sim.data').joinpath('web/lab_shell.html').read_text()
+    # Viewers invoke the optional restoration hook before their initial request.
+    return html.replace('<!-- lab-shell -->', shell, 1).encode()
 
 
 def handler(lab):
@@ -326,7 +311,7 @@ def handler(lab):
                 if url.path.rstrip('/') == '/lab/research':
                     return self.send(
                         200,
-                        files('ping_pong_sim.data').joinpath('lab_research.html').read_bytes(),
+                        files('ping_pong_sim.data').joinpath('web/lab_research.html').read_bytes(),
                         'text/html; charset=utf-8',
                     )
                 bits = url.path.strip('/').split('/')

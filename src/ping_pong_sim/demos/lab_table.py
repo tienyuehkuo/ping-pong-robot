@@ -1,9 +1,9 @@
 """Native rendering adapter for the independent production-scene contact test."""
 
 import mujoco
-from ..world_profile import contact_experiment
-from .rgb_table_scene import scene_xml
-from .rgb_demo import png
+from ping_pong_sim.simulation.table_contact import contact_experiment
+from ping_pong_sim.simulation.table_scene import scene_xml
+from ping_pong_sim.demos.rgb_demo import png
 
 
 def make_batch(config):

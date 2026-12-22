@@ -13,8 +13,13 @@ import math
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from ping_pong_sim.ball_physics import RADIUS
-from ping_pong_sim.surface_contact import ContactLaw, ContactResult, SurfaceContact, predict_contact
+from ping_pong_sim.physics.ball_physics import RADIUS
+from ping_pong_sim.physics.surface_contact import (
+    ContactLaw,
+    ContactResult,
+    SurfaceContact,
+    predict_contact,
+)
 
 GRAVITY = np.array([0.0, 0.0, -9.81])
 IMPACT_CENTER = np.array([0.0, 0.0, RADIUS])

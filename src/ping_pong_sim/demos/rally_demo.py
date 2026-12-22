@@ -3,12 +3,12 @@
 from time import perf_counter
 import mujoco as m
 import numpy as np
-from ..world_profile import WORLD_PROFILE
-from ..ball_physics import RADIUS
-from .rgb_demo import png, validate
-from .return_targets import TARGET_GALLERY_VERSION
-from .rally_world import RallyWorld
-from .rally_runtime import run_autonomous_world
+from ping_pong_sim.physics.world_profile import WORLD_PROFILE
+from ping_pong_sim.physics.ball_physics import RADIUS
+from ping_pong_sim.demos.rgb_demo import png, validate
+from ping_pong_sim.scenarios.return_targets import TARGET_GALLERY_VERSION
+from ping_pong_sim.simulation.rally_world import RallyWorld
+from ping_pong_sim.demos.rally_runtime import run_autonomous_world
 
 
 def rally_failure(events, side, begin, end):
@@ -67,7 +67,7 @@ def _make_batch(config):
         previous = hit['time_s'] + 1e-8
     if returns and not returns[-1]['landed_in']:
         failures.append(dict(time_s=returns[-1]['hit_time_s'], reason='outgoing_return_out'))
-    from ..rally_arm import attach_arms
+    from ping_pong_sim.simulation.rally_arm import attach_arms
 
     arm_kinematics = attach_arms(world.samples)
     assets = render_playback(world.xml, world.samples, legs)
@@ -200,9 +200,9 @@ def render_playback(xml, samples, legs):
     camera.azimuth = 120
     camera.elevation = -26
     assets = {}
-    from .timing_render import add_target, add_path
-    from .arm_gallery import add_parts
-    from ..rally_arm import arm_parts
+    from ping_pong_sim.demos.timing_render import add_target, add_path
+    from ping_pong_sim.demos.arm_gallery import add_parts
+    from ping_pong_sim.simulation.rally_arm import arm_parts
 
     with m.Renderer(model, height=400, width=640) as renderer:
         for i, sample in enumerate(samples):

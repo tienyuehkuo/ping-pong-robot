@@ -184,11 +184,11 @@ integrating a selected arm into the existing camera-return loop.
 
 Run mechanism and routing tests:
 
-    python -m pytest -q tests/test_arm_concepts.py tests/test_lab_app.py
+    python -m pytest -q tests/integration/demos/test_arm_concepts.py tests/integration/demos/test_lab_app.py
 
 Run the native browser verifier (requires Playwright and native rendering):
 
-    DEMO_URL=http://127.0.0.1:8776 node tools/validation/verify_arm_gallery.cjs
+    DEMO_URL=http://127.0.0.1:8776 node tools/validation/browser/verify_arm_gallery.cjs
 
 TEST_NATIVE_RENDER=1 opts into the full native numerical gallery test. Local
 development uses per-process OSMesa libraries under ignored reports when needed;
@@ -200,7 +200,7 @@ canonical package paths; no alternate server or duplicate Docker recipe exists.
 Use the run ID shown in the recording provenance or GET /api/runs. This command
 only tiles existing recorded PNG frames; it never generates substitute geometry.
 
-    python -m ping_pong_sim.experiments.export_arm_gallery \
+    python -m ping_pong_sim.experiments.arms.export_arm_gallery \
       --base-url http://127.0.0.1:8776 --run-id YOUR_RUN_ID \
       --output reports/arm-gallery/ten-arms.gif
 

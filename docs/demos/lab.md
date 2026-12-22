@@ -42,12 +42,12 @@ Open [/lab/arms/](http://localhost:8776/lab/arms/) for [ten distinct ping-pong m
 [Recorded acceptance results and limits](../reports/integrated-lab-20261209.md).
 
 ```sh
-python -m pytest -q tests/test_lab_app.py
-TEST_NATIVE_RENDER=1 MUJOCO_GL=osmesa python -m pytest -q tests/test_lab_app.py
+python -m pytest -q tests/integration/demos/test_lab_app.py
+TEST_NATIVE_RENDER=1 MUJOCO_GL=osmesa python -m pytest -q tests/integration/demos/test_lab_app.py
 cd tools/validation && npm ci --include=dev
 DEMO_URL=http://127.0.0.1:8776 node verify_lab_app.cjs
 ```
 
-The simplified-screen acceptance is `DEMO_URL=http://127.0.0.1:8776 node tools/validation/verify_simple_return.cjs` (from the repository root with Playwright installed or `PLAYWRIGHT_MODULE` set). It checks collapsed defaults, stale experimental-setting reset, physical outcome labels, native playback/pause/scrub, target/timing preservation, exports, diagnostic access, research navigation and a narrow viewport.
+The simplified-screen acceptance is `DEMO_URL=http://127.0.0.1:8776 node tools/validation/browser/verify_simple_return.cjs` (from the repository root with Playwright installed or `PLAYWRIGHT_MODULE` set). It checks collapsed defaults, stale experimental-setting reset, physical outcome labels, native playback/pause/scrub, target/timing preservation, exports, diagnostic access, research navigation and a narrow viewport.
 
 The broader browser check covers five experiment modes, top-level navigation, config and numeric playback-rate preservation, native progression, pause/scrub/replay, JSON download, simultaneous solver views, report focus and camera reload. It saves table/comparison screenshots under ignored `results/lab-acceptance/` for visual inspection. Docker image builds run installed-wheel app and world-profile tests outside the source tree. Container execution must be reported separately from local/native verification.
