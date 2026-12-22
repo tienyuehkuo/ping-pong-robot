@@ -1,23 +1,24 @@
 """Explicit provisional ball model. Coefficients are assumptions, not fitted data."""
+
 from dataclasses import asdict, dataclass
 import math
 import numpy as np
 
-RADIUS = .02
-MASS = .0027
-INERTIA = 2/3 * MASS * RADIUS**2  # Uniform thin shell, not a solid sphere.
+RADIUS = 0.02
+MASS = 0.0027
+INERTIA = 2 / 3 * MASS * RADIUS**2  # Uniform thin shell, not a solid sphere.
 CONTACT_SOLREF = '-100000000 -1000'  # Direct acceleration-format stiffness/damping.
 CONTACT_SOLIMP = '.999 .999 .001 .5 2'
-TIMESTEP = .000015625
+TIMESTEP = 0.000015625
 
 
 @dataclass(frozen=True)
 class Aerodynamics:
     air_density: float = 1.225
-    drag_coefficient: float = .47
-    lift_slope: float = .6
-    max_lift_coefficient: float = .6
-    spin_decay_per_second: float = .1
+    drag_coefficient: float = 0.47
+    lift_slope: float = 0.6
+    max_lift_coefficient: float = 0.6
+    spin_decay_per_second: float = 0.1
 
     def __post_init__(self):
         if not all(math.isfinite(v) and v >= 0 for v in asdict(self).values()):
@@ -30,7 +31,7 @@ class Aerodynamics:
         if v.shape != (3,) or omega.shape != (3,) or not np.isfinite([v, omega]).all():
             raise ValueError('Expected finite 3D velocity and spin')
         speed = np.linalg.norm(v)
-        factor = .5 * self.air_density * np.pi * RADIUS**2
+        factor = 0.5 * self.air_density * np.pi * RADIUS**2
         drag = -factor * self.drag_coefficient * speed * v
         cross = np.cross(omega, v)
         cross_norm = np.linalg.norm(cross)
@@ -38,7 +39,7 @@ class Aerodynamics:
         if speed > 1e-12 and cross_norm > 1e-12:
             # Use transverse spin: axial spin cannot create this model's Magnus lift.
             spin_ratio = RADIUS * cross_norm / speed**2
-            cl = min(self.max_lift_coefficient, self.lift_slope*spin_ratio)
+            cl = min(self.max_lift_coefficient, self.lift_slope * spin_ratio)
             lift = factor * cl * speed**2 * cross / cross_norm
         torque = -INERTIA * self.spin_decay_per_second * omega
-        return drag+lift, torque
+        return drag + lift, torque
