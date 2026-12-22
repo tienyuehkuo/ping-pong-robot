@@ -378,7 +378,7 @@ def main():
     server = HTTPServer((args.host, args.port), handler(Lab()))
     print(
         'DEPRECATED (2026-12-22): Ping-Pong Lab is retained for historical reference '
-        'and regression/research use; the default Compose launch is a separate blank demo.',
+        'and regression/research use; the default Compose launch is a separate minimal random rally demo.',
         flush=True,
     )
     print(f'Ping-Pong Lab http://{args.host}:{server.server_port}', flush=True)

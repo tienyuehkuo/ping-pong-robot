@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rally demo</title>
+<style>
+body { margin: 0; min-height: 100vh; background: #101722; display: flex; flex-direction: column; align-items: center; font: 16px system-ui; }
+button { margin: 16px; padding: 10px 18px; font: inherit; cursor: pointer; }
+button:disabled { cursor: wait; }
+canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; background: #000; }
+</style>
+</head>
+<body>
+<button id="generate" type="button">Generate random demo</button>
+<canvas id="view" width="640" height="400" aria-label="Rally viewport"></canvas>
+<script>
+'use strict';
+const button = document.getElementById('generate');
+const viewport = document.getElementById('view');
+const context = viewport.getContext('2d');
+const demoStats = window.demoStats = {ready: false, playing: false, distinctFrames: 0};
+let recording = null, images = [], index = 0, elapsed = 0, last = null, animation = null;
+const seen = new Set();
+
+function draw() {
+  context.drawImage(images[index], 0, 0);
+  seen.add(index);
+  Object.assign(demoStats, {currentFrame: index, distinctFrames: seen.size});
+}
+
+function tick(now) {
+  if (!demoStats.playing) return;
+  const dt = last === null ? 0 : Math.min(Math.max((now - last) / 1000, 0), 0.1);
+  last = now;
+  elapsed += dt;
+  let next = index;
+  while (next + 1 < recording.frame_times.length && recording.frame_times[next + 1] <= elapsed + 1e-9) next++;
+  if (next !== index) { index = next; draw(); }
+  if (index === images.length - 1) { demoStats.playing = false; return; }
+  animation = requestAnimationFrame(tick);
+}
+
+async function generate() {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Generating…';
+  button.removeAttribute('title');
+  cancelAnimationFrame(animation);
+  animation = null;
+  Object.assign(demoStats, {ready: false, playing: false});
+  delete demoStats.error;
+  try {
+    const response = await fetch('/generate', {method: 'POST'});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Generation failed');
+    if (!result.frame_times.length) throw new Error('The recording has no frames');
+    const frames = await Promise.all(result.frame_times.map(async (_, frame) => {
+      const image = new Image();
+      image.src = '/frame?' + new URLSearchParams({revision: result.revision, index: frame});
+      await image.decode();
+      return image;
+    }));
+    recording = result;
+    images = frames;
+    index = 0; elapsed = result.frame_times[0]; last = null; seen.clear();
+    Object.assign(demoStats, {ready: true, playing: true, totalFrames: images.length, revision: result.revision, settings: result.settings});
+    draw();
+    button.textContent = 'Generate random demo';
+    animation = requestAnimationFrame(tick);
+  } catch (error) {
+    demoStats.error = error.message;
+    button.textContent = 'Generation failed — try again';
+    button.title = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+button.addEventListener('click', generate);
+document.addEventListener('visibilitychange', () => { last = null; });
+</script>
+</body>
+</html>

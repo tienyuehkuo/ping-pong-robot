@@ -1,20 +1,20 @@
 # Ping-Pong Robot
 
-**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch now opens a blank demo. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
+**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch now opens the minimal random rally demo. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
 
 Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The retained deprecated demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. The rally keeps both rackets persistent, smoothly prepositioning from early eligible solver updates and waiting behind the strike before final commitment, then striking, braking and recovering; [two mirrored six-axis arms](docs/demos/rally-arms.md) follow the recorded racket poses with full-pose IK and visible reach/singularity/joint-limit warnings. Arms are offline kinematic playback geometry; actuator dynamics and collision checks are not modeled. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.
 
-## Default demo: blank page
+## Default demo: minimal random rally
 
 ```sh
 docker compose up --build
 ```
 
-Open http://localhost:8776. The page is intentionally empty: no controls, text, navigation or simulation. The previous lab is not mounted by the blank server.
+Open http://localhost:8776. The page contains only **Generate random demo** and a viewport. Click once to generate a random camera-driven rally and automatically play its native MuJoCo frames. Nothing runs on page load. There are no playback controls, settings, diagnostics or lab navigation. Generation can take several minutes. [Minimal demo guide](docs/demos/minimal-rally.md). The existing rally physics and accuracy limitations remain unchanged.
 
 ## Deprecated demo: unified experiment lab
 
-To run the retained lab instead, stop the blank demo first so port 8776 is free, then run:
+To run the retained lab instead, stop the default demo first so port 8776 is free, then run:
 
 ```sh
 docker compose build

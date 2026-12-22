@@ -1,10 +1,10 @@
 # Ping-Pong Lab (deprecated)
 
-**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch now opens a blank demo. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
+**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch now opens the minimal random rally demo. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
 
 ## Running the retained application
 
-The default `docker compose up --build` serves an intentionally blank page. To run this retained lab, stop that server to free port 8776, then run from repository root:
+The default `docker compose up --build` serves the [minimal random rally page](minimal-rally.md). To run this retained lab, stop that server to free port 8776, then run from repository root:
 
 ```sh
 docker compose build

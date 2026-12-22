@@ -2,9 +2,9 @@
 
 ## Start here
 
-`docker compose up --build` launches an intentionally blank demo at http://localhost:8776.
+`docker compose up --build` launches the [minimal random rally demo](demos/minimal-rally.md) at http://localhost:8776: one generate button and one viewport.
 
-- [Deprecated unified experiment application](demos/lab.md): retained for historical and regression/research use; available through an explicit launcher rather than the blank default.
+- [Deprecated unified experiment application](demos/lab.md): retained for historical and regression/research use; available through an explicit launcher rather than the minimal default.
 - [Experiment and historical viewer index](demos/README.md)
 - [Repository architecture and canonical paths](architecture/repository-layout.md)
 - [Function design and readability](architecture/function-design.md)

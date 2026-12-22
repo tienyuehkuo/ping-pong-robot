@@ -1,29 +1,77 @@
-"""Empty default demo; the deprecated lab remains a separate launcher."""
+"""Minimal random rally demo; the deprecated lab remains a separate launcher."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import urlsplit
+from importlib.resources import files
+import json
+from secrets import randbelow
+from urllib.parse import parse_qs, urlsplit
+
+from ping_pong_sim.demos.lab_app import Lab, configuration
 
 
-class BlankDemoHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        path = urlsplit(self.path).path
-        if path == '/':
-            status, body, content_type = (
-                200,
-                b'<!doctype html><html><head><title></title></head><body></body></html>',
-                'text/html; charset=utf-8',
-            )
-        elif path == '/health':
-            status, body, content_type = 200, b'ok', 'text/plain; charset=utf-8'
-        else:
-            status, body, content_type = 404, b'', 'text/plain; charset=utf-8'
-        self.send_response(status)
-        self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(body)
+def random_rally_configuration():
+    from ping_pong_sim.simulation.table_scene import RECEIVE_FAMILIES
+
+    return configuration(
+        dict(seed=[str(randbelow(2147480001))], case=[str(randbelow(2 * len(RECEIVE_FAMILIES)))]),
+        physical=True,
+    )
+
+
+def handler(lab=None):
+    lab = lab if lab is not None else Lab(max_runs=1)
+
+    class RallyDemoHandler(BaseHTTPRequestHandler):
+        def send(self, status, body, content_type='application/json'):
+            if not isinstance(body, bytes):
+                body = json.dumps(body, allow_nan=False).encode()
+            self.send_response(status)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            if url.path == '/':
+                html = files('ping_pong_sim.data').joinpath('web/minimal_rally.html').read_bytes()
+                return self.send(200, html, 'text/html; charset=utf-8')
+            if url.path == '/health':
+                return self.send(200, b'ok', 'text/plain; charset=utf-8')
+            if url.path == '/frame':
+                query = parse_qs(url.query)
+                try:
+                    revision = query['revision'][0]
+                    index = int(query['index'][0])
+                    image = lab.runs[revision]['assets'][(2, index, False)]
+                except (KeyError, ValueError):
+                    return self.send(404, b'', 'text/plain; charset=utf-8')
+                return self.send(200, image, 'image/png')
+            return self.send(404, b'', 'text/plain; charset=utf-8')
+
+        def do_POST(self):
+            if self.path != '/generate':
+                return self.send(404, b'', 'text/plain; charset=utf-8')
+            try:
+                batch = lab.generate('rally', random_rally_configuration())
+                return self.send(
+                    200,
+                    dict(
+                        revision=batch['revision'],
+                        settings=batch['settings'],
+                        duration_s=batch['duration_s'],
+                        frame_times=[sample['time_s'] for sample in batch['samples']],
+                    ),
+                )
+            except Exception as exc:
+                return self.send(500, dict(error=f'{type(exc).__name__}: {exc}'))
+
+    return RallyDemoHandler
 
 
 def main():
@@ -31,8 +79,8 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8080)
     args = parser.parse_args()
-    server = HTTPServer((args.host, args.port), BlankDemoHandler)
-    print(f'Blank demo http://{args.host}:{server.server_port}', flush=True)
+    server = HTTPServer((args.host, args.port), handler())
+    print(f'Random rally demo http://{args.host}:{server.server_port}', flush=True)
     try:
         server.serve_forever()
     finally:
