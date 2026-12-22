@@ -6,6 +6,7 @@
 - [Experiment and historical viewer index](demos/README.md)
 - [Repository architecture and canonical paths](repository-layout.md)
 - [Function design and readability](function-design.md)
+- [Project-wide readability maintenance](readability-maintenance.md)
 - [Cleanup verification and migration notes](cleanup-validation.md)
 - [Requirements](requirements.md) and [engineering plan](engineering-plan.md): goals, not completion claims.
 

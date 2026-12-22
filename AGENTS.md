@@ -1,5 +1,16 @@
 # Project conventions
 
+## Human-readable, maintainable code
+
+Apply `docs/function-design.md` and `docs/readability-maintenance.md` across runtime
+code, demos, experiments, examples, tests and browser tooling. Use meaningful names
+and cohesive operation stages with explicit dependencies and mutation ownership.
+Group parameters only when they form a real concept. Keep coherent numerical
+formulas together; avoid trivial forwarding helpers and generic context bags.
+Run `python -m ruff format --check src tests examples`. Separate mechanical layout
+from structural changes, preserve public contracts and numerical ordering, and
+verify behavior without weakening existing tests or browser acceptance criteria.
+
 ## Controller / world boundary (Joseph, 2026-12-01)
 
 MuJoCo represents the external physical world, not the controller's imagination.

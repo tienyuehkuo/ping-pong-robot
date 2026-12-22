@@ -1,4 +1,5 @@
 """Cooperative refresh signals; only the estimator owns optimization state."""
+
 from threading import Event
 
 
@@ -8,10 +9,16 @@ class EstimationRefresh:
     Requests carry no observations/state. Scheduler publication remains the only
     source of new data. Checks run only at completed optimizer iterations.
     """
+
     def __init__(self, *, min_iterations=2, max_interruptions=2):
-        if (isinstance(min_iterations, bool) or not isinstance(min_iterations, int)
-                or min_iterations < 1 or isinstance(max_interruptions, bool)
-                or not isinstance(max_interruptions, int) or max_interruptions < 0):
+        if (
+            isinstance(min_iterations, bool)
+            or not isinstance(min_iterations, int)
+            or min_iterations < 1
+            or isinstance(max_interruptions, bool)
+            or not isinstance(max_interruptions, int)
+            or max_interruptions < 0
+        ):
             raise ValueError('positive min_iterations and nonnegative max_interruptions required')
         self.min_iterations = min_iterations
         self.max_interruptions = max_interruptions
@@ -27,8 +34,11 @@ class EstimationRefresh:
         self._new_data.set()
 
     def should_interrupt(self, iterations):
-        return (iterations >= self.min_iterations and self._new_data.is_set()
-                and self._chain < self.max_interruptions)
+        return (
+            iterations >= self.min_iterations
+            and self._new_data.is_set()
+            and self._chain < self.max_interruptions
+        )
 
     def interrupted(self, exc):
         self._interrupted = dict(exc.evaluations)
@@ -41,5 +51,8 @@ class EstimationRefresh:
             # A completed non-interrupted attempt breaks restart starvation,
             # whether it succeeds, rejects the fit, or establishes a hold.
             self._chain = 0
-        return dict(interrupted=detail is not None, consecutive_interruptions=self._chain,
-                    interrupted_evaluations=detail)
+        return dict(
+            interrupted=detail is not None,
+            consecutive_interruptions=self._chain,
+            interrupted_evaluations=detail,
+        )

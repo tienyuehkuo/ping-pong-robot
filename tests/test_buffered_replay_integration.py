@@ -1,4 +1,5 @@
 """Actual spawned MuJoCo worker plus HTTP/control loop, opt-in CPU renderer."""
+
 import json
 import os
 import threading
@@ -12,7 +13,9 @@ from ping_pong_sim.buffered_replay import BufferedReplayState
 from ping_pong_sim.demos.demo_server import make_handler
 
 
-@pytest.mark.skipif(os.environ.get('TEST_RENDER') != '1', reason='Opt-in spawned OSMesa worker/HTTP integration')
+@pytest.mark.skipif(
+    os.environ.get('TEST_RENDER') != '1', reason='Opt-in spawned OSMesa worker/HTTP integration'
+)
 def test_spawned_worker_does_not_block_controls_and_replays_all_objectives():
     state = BufferedReplayState(seed=7)
     state.start()
@@ -23,13 +26,15 @@ def test_spawned_worker_does_not_block_controls_and_replays_all_objectives():
     latencies = []
 
     def request(path, data=None):
-        req = urllib.request.Request(base+path,
+        req = urllib.request.Request(
+            base + path,
             data=json.dumps(data).encode() if data else None,
-            headers={'Content-Type': 'application/json'})
+            headers={'Content-Type': 'application/json'},
+        )
         started = time.monotonic()
         with urllib.request.urlopen(req, timeout=5) as response:
             result = response.read()
-        latencies.append(time.monotonic()-started)
+        latencies.append(time.monotonic() - started)
         return result
 
     try:
@@ -39,24 +44,24 @@ def test_spawned_worker_does_not_block_controls_and_replays_all_objectives():
         assert paused['paused'] is True
         assert max(latencies) < 1.0
         assert request('/frame.jpg').startswith(bytes([255, 216]))  # immediate placeholder
-        deadline = time.monotonic()+120
+        deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             loaded = json.loads(request('/status'))
             if loaded['search_state'] != 'loading':
                 break
-            time.sleep(.1)
+            time.sleep(0.1)
         assert loaded['search_state'] == 'ready', loaded
         assert loaded['displayed_preset'] == 'balanced'
         assert len(loaded['metric_rows']) == 6
         assert loaded['replay_source'] == 'buffered actual MuJoCo frames'
         request('/control', dict(action='toggle_pause'))
-        request('/control', dict(action='speed', value=2.))
-        deadline = time.monotonic()+10
+        request('/control', dict(action='speed', value=2.0))
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             actual = json.loads(request('/status'))
             if actual['actual_position_error_m'] is not None:
                 break
-            time.sleep(.1)
+            time.sleep(0.1)
         assert actual['actual_position_error_m'] is not None
         assert all(row['actual'] is not None for row in actual['metric_rows'])
         assert actual['actual_arrival_time_s'] == pytest.approx(actual['arrival_s'], abs=1e-10)

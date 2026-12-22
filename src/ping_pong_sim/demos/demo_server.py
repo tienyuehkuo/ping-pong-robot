@@ -4,6 +4,7 @@ Serves a browser viewer (MJPEG stream + controls) over HTTP using CPU-only OSMes
 rendering so it runs on macOS, Linux, and Windows Docker without X11 forwarding.
 Uses the canonical contact-resolution timestep, including during playback.
 """
+
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -20,8 +21,9 @@ from PIL import Image
 from ping_pong_sim.playground import World
 
 from ping_pong_sim.ball_physics import TIMESTEP
+
 DEMO_TIMESTEP = TIMESTEP
-CAMERAS = ("overview", "side_view", "left_rgb", "right_rgb")
+CAMERAS = ('overview', 'side_view', 'left_rgb', 'right_rgb')
 
 HTML_PAGE = """<!doctype html>
 <html lang="en">
@@ -230,13 +232,13 @@ poll();
 class RandomBallLauncherDemo:
     """Launches randomized balls from one side of the table and tracks bounces."""
 
-    def __init__(self, seed=0, launch_side="left"):
-        if launch_side not in ("left", "right", "alternate"):
-            raise ValueError("launch_side must be left, right, or alternate")
+    def __init__(self, seed=0, launch_side='left'):
+        if launch_side not in ('left', 'right', 'alternate'):
+            raise ValueError('launch_side must be left, right, or alternate')
         self.world = World(seed=seed, aerodynamics=True)
-        self.table_geom = self.world.model.geom("table").id
-        self.net_geom = self.world.model.geom("net").id
-        self.ball_geom = self.world.model.geom("ball_geom").id
+        self.table_geom = self.world.model.geom('table').id
+        self.net_geom = self.world.model.geom('net').id
+        self.ball_geom = self.world.model.geom('ball_geom').id
         self.rng = np.random.default_rng(seed)
         self.launch_side = launch_side
         self.ball_count = 0
@@ -249,9 +251,9 @@ class RandomBallLauncherDemo:
 
     def launch_random_ball(self):
         self.ball_count += 1
-        if self.launch_side == "left":
+        if self.launch_side == 'left':
             side = -1.0
-        elif self.launch_side == "right":
+        elif self.launch_side == 'right':
             side = 1.0
         else:
             side = -1.0 if self.ball_count % 2 == 1 else 1.0
@@ -269,11 +271,13 @@ class RandomBallLauncherDemo:
         vy = (ty - y0) / flight_t * 1.07
         vz = (tz - z0 + 0.5 * 9.81 * flight_t * flight_t) / flight_t + 0.14
 
-        spin = np.array([
-            float(self.rng.uniform(-25.0, 25.0)),
-            float(self.rng.uniform(-90.0, 90.0)),
-            float(self.rng.uniform(-45.0, 45.0)),
-        ])
+        spin = np.array(
+            [
+                float(self.rng.uniform(-25.0, 25.0)),
+                float(self.rng.uniform(-90.0, 90.0)),
+                float(self.rng.uniform(-45.0, 45.0)),
+            ]
+        )
 
         w = self.world
         w.data.qpos[w.ball_q : w.ball_q + 3] = [x0, y0, z0]
@@ -289,12 +293,12 @@ class RandomBallLauncherDemo:
         self.ball_age = 0.0
         self._touching_table = False
         self.last_launch = {
-            "side": "left" if side < 0 else "right",
-            "position": [x0, y0, z0],
-            "velocity": [vx, vy, vz],
-            "spin": spin.tolist(),
-            "speed_m_s": float(np.linalg.norm([vx, vy, vz])),
-            "spin_rad_s": float(np.linalg.norm(spin)),
+            'side': 'left' if side < 0 else 'right',
+            'position': [x0, y0, z0],
+            'velocity': [vx, vy, vz],
+            'spin': spin.tolist(),
+            'speed_m_s': float(np.linalg.norm([vx, vy, vz])),
+            'spin_rad_s': float(np.linalg.norm(spin)),
         }
         return self.last_launch
 
@@ -325,12 +329,7 @@ class RandomBallLauncherDemo:
 
     def should_relaunch(self):
         pos = self.world.data.qpos[self.world.ball_q : self.world.ball_q + 3]
-        return bool(
-            pos[2] < 0.35
-            or abs(pos[0]) > 2.1
-            or abs(pos[1]) > 1.3
-            or self.ball_age >= 2.5
-        )
+        return bool(pos[2] < 0.35 or abs(pos[0]) > 2.1 or abs(pos[1]) > 1.3 or self.ball_age >= 2.5)
 
     def advance(self, sim_seconds):
         steps = max(1, int(round(sim_seconds / float(self.world.model.opt.timestep))))
@@ -346,7 +345,7 @@ class RandomBallLauncherDemo:
 class DemoStreamState:
     """Owns the single OSMesa renderer thread and publishes frames to HTTP clients."""
 
-    def __init__(self, demo, width=640, height=360, fps=15.0, camera="overview"):
+    def __init__(self, demo, width=640, height=360, fps=15.0, camera='overview'):
         self.demo = demo
         self.width = width
         self.height = height
@@ -355,7 +354,7 @@ class DemoStreamState:
         self.paused = False
         self.playback_speed = 1.0
         self.render_fps = 0.0
-        self.latest_jpeg = b""
+        self.latest_jpeg = b''
         self.frame_index = 0
         self.pending_launch = False
         self.stop_event = threading.Event()
@@ -374,37 +373,39 @@ class DemoStreamState:
 
     def handle_control(self, action, value=None):
         with self.lock:
-            if action == "launch":
+            if action == 'launch':
                 self.pending_launch = True
-            elif action == "toggle_pause":
+            elif action == 'toggle_pause':
                 self.paused = not self.paused
-            elif action == "camera" and value in CAMERAS:
+            elif action == 'camera' and value in CAMERAS:
                 self.camera = value
-            elif action == "speed" and isinstance(value, (int, float)) and 0.1 <= value <= 2.0:
+            elif action == 'speed' and isinstance(value, (int, float)) and 0.1 <= value <= 2.0:
                 self.playback_speed = float(value)
 
     def status(self):
         with self.lock:
             result = {
-                "ball_count": self.demo.ball_count,
-                "table_bounces": self.demo.table_bounces,
-                "net_hit": self.demo.net_hit,
-                "launch_side": self.demo.last_launch.get("side", "left"),
-                "launch_speed_m_s": self.demo.last_launch.get("speed_m_s", 0.0),
-                "launch_spin_rad_s": self.demo.last_launch.get("spin_rad_s", 0.0),
-                "camera": self.camera,
-                "paused": self.paused,
-                "playback_speed": self.playback_speed,
-                "render_fps": self.render_fps,
-                "sim_time_s": float(self.demo.world.data.time),
+                'ball_count': self.demo.ball_count,
+                'table_bounces': self.demo.table_bounces,
+                'net_hit': self.demo.net_hit,
+                'launch_side': self.demo.last_launch.get('side', 'left'),
+                'launch_speed_m_s': self.demo.last_launch.get('speed_m_s', 0.0),
+                'launch_spin_rad_s': self.demo.last_launch.get('spin_rad_s', 0.0),
+                'camera': self.camera,
+                'paused': self.paused,
+                'playback_speed': self.playback_speed,
+                'render_fps': self.render_fps,
+                'sim_time_s': float(self.demo.world.data.time),
             }
-            if hasattr(self.demo, "replay_status"):
+            if hasattr(self.demo, 'replay_status'):
                 result.update(self.demo.replay_status())
             return result
 
     def _run(self):
         frame_dt = 1.0 / self.target_fps
-        with mujoco.Renderer(self.demo.world.model, height=self.height, width=self.width) as renderer:
+        with mujoco.Renderer(
+            self.demo.world.model, height=self.height, width=self.width
+        ) as renderer:
             last_time = time.perf_counter()
             while not self.stop_event.is_set():
                 t0 = time.perf_counter()
@@ -423,13 +424,13 @@ class DemoStreamState:
                         self.demo.advance(frame_dt * speed)
 
                 renderer.update_scene(self.demo.world.data, camera=camera)
-                if hasattr(self.demo, "decorate_scene"):
+                if hasattr(self.demo, 'decorate_scene'):
                     self.demo.decorate_scene(renderer.scene)
                 rgb = renderer.render()
-                if hasattr(self.demo, "annotate_frame"):
+                if hasattr(self.demo, 'annotate_frame'):
                     rgb = self.demo.annotate_frame(rgb)
                 buf = io.BytesIO()
-                Image.fromarray(rgb).save(buf, format="JPEG", quality=82)
+                Image.fromarray(rgb).save(buf, format='JPEG', quality=82)
                 jpeg = buf.getvalue()
 
                 now = time.perf_counter()
@@ -439,7 +440,11 @@ class DemoStreamState:
                     self.latest_jpeg = jpeg
                     self.frame_index += 1
                     if elapsed > 0:
-                        self.render_fps = 0.7 * self.render_fps + 0.3 * (1.0 / elapsed) if self.render_fps else (1.0 / elapsed)
+                        self.render_fps = (
+                            0.7 * self.render_fps + 0.3 * (1.0 / elapsed)
+                            if self.render_fps
+                            else (1.0 / elapsed)
+                        )
                     self.frame_ready.notify_all()
 
                 sleep_s = frame_dt - (time.perf_counter() - t0)
@@ -453,34 +458,34 @@ def make_handler(state):
             pass
 
         def do_GET(self):
-            if self.path in ("/", "/index.html"):
-                body = HTML_PAGE.encode("utf-8")
+            if self.path in ('/', '/index.html'):
+                body = HTML_PAGE.encode('utf-8')
                 self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path == "/status":
-                body = json.dumps(state.status()).encode("utf-8")
+            elif self.path == '/status':
+                body = json.dumps(state.status()).encode('utf-8')
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path == "/frame.jpg":
+            elif self.path == '/frame.jpg':
                 with state.frame_ready:
                     if not state.latest_jpeg:
                         state.frame_ready.wait(timeout=5.0)
                     jpeg = state.latest_jpeg
                 self.send_response(200)
-                self.send_header("Content-Type", "image/jpeg")
-                self.send_header("Content-Length", str(len(jpeg)))
+                self.send_header('Content-Type', 'image/jpeg')
+                self.send_header('Content-Length', str(len(jpeg)))
                 self.end_headers()
                 self.wfile.write(jpeg)
-            elif self.path == "/stream.mjpg":
+            elif self.path == '/stream.mjpg':
                 self.send_response(200)
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                self.send_header('Cache-Control', 'no-cache')
+                self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
                 self.end_headers()
                 seen = -1
                 try:
@@ -497,10 +502,10 @@ def make_handler(state):
                         if not jpeg:
                             continue
                         header = (
-                            b"--frame\r\nContent-Type: image/jpeg\r\n"
-                            + f"Content-Length: {len(jpeg)}\r\n\r\n".encode("ascii")
+                            b'--frame\r\nContent-Type: image/jpeg\r\n'
+                            + f'Content-Length: {len(jpeg)}\r\n\r\n'.encode('ascii')
                         )
-                        self.wfile.write(header + jpeg + b"\r\n")
+                        self.wfile.write(header + jpeg + b'\r\n')
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError):
                     pass
@@ -508,28 +513,37 @@ def make_handler(state):
                 self.send_error(404)
 
         def do_POST(self):
-            if self.path != "/control":
+            if self.path != '/control':
                 self.send_error(404)
                 return
-            length = int(self.headers.get("Content-Length", "0"))
+            length = int(self.headers.get('Content-Length', '0'))
             raw = self.rfile.read(min(length, 4096))
             try:
-                payload = json.loads(raw.decode("utf-8"))
+                payload = json.loads(raw.decode('utf-8'))
             except json.JSONDecodeError:
                 self.send_error(400)
                 return
-            state.handle_control(payload.get("action"), payload.get("value"))
-            body = json.dumps(state.status()).encode("utf-8")
+            state.handle_control(payload.get('action'), payload.get('value'))
+            body = json.dumps(state.status()).encode('utf-8')
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
     return Handler
 
 
-def export_gif(output_path, balls=3, seed=0, launch_side="left", camera="overview", width=480, height=300, fps=15):
+def export_gif(
+    output_path,
+    balls=3,
+    seed=0,
+    launch_side='left',
+    camera='overview',
+    width=480,
+    height=300,
+    fps=15,
+):
     demo = RandomBallLauncherDemo(seed=seed, launch_side=launch_side)
     frames = []
     frame_dt = 1.0 / fps
@@ -557,21 +571,23 @@ def export_gif(output_path, balls=3, seed=0, launch_side="left", camera="overvie
         loop=0,
         optimize=True,
     )
-    return {"path": str(out), "frames": len(frames), "balls": balls, "bounced_balls": bounced_balls}
+    return {'path': str(out), 'frames': len(frames), 'balls': balls, 'bounced_balls': bounced_balls}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--launch-side", choices=["left", "right", "alternate"], default="left")
-    parser.add_argument("--camera", choices=list(CAMERAS), default="overview")
-    parser.add_argument("--width", type=int, default=640)
-    parser.add_argument("--height", type=int, default=360)
-    parser.add_argument("--fps", type=float, default=15.0)
-    parser.add_argument("--export-gif", help="Export an animated GIF of random launches instead of serving HTTP")
-    parser.add_argument("--balls", type=int, default=3)
+    parser.add_argument('--host', default='0.0.0.0')
+    parser.add_argument('--port', type=int, default=int(os.environ.get('PORT', '8080')))
+    parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--launch-side', choices=['left', 'right', 'alternate'], default='left')
+    parser.add_argument('--camera', choices=list(CAMERAS), default='overview')
+    parser.add_argument('--width', type=int, default=640)
+    parser.add_argument('--height', type=int, default=360)
+    parser.add_argument('--fps', type=float, default=15.0)
+    parser.add_argument(
+        '--export-gif', help='Export an animated GIF of random launches instead of serving HTTP'
+    )
+    parser.add_argument('--balls', type=int, default=3)
     args = parser.parse_args()
 
     if args.export_gif:
@@ -589,10 +605,15 @@ def main():
         return
 
     demo = RandomBallLauncherDemo(seed=args.seed, launch_side=args.launch_side)
-    state = DemoStreamState(demo, width=args.width, height=args.height, fps=args.fps, camera=args.camera)
+    state = DemoStreamState(
+        demo, width=args.width, height=args.height, fps=args.fps, camera=args.camera
+    )
     state.start()
     server = ThreadingHTTPServer((args.host, args.port), make_handler(state))
-    print(f"Ping-pong demo running at http://localhost:{args.port} (camera={args.camera}, launch_side={args.launch_side})", flush=True)
+    print(
+        f'Ping-pong demo running at http://localhost:{args.port} (camera={args.camera}, launch_side={args.launch_side})',
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -602,5 +623,5 @@ def main():
         state.stop()
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

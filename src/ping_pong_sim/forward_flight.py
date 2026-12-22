@@ -5,6 +5,7 @@ numerically refined event localization (net crossing/hit, table landing/bounce, 
 and floor contact). Has zero MuJoCo or Gazebo dependencies so the same module
 can run inside the controller's inverse search and state estimator.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -38,30 +39,30 @@ class BallState:
         w = np.asarray(self.spin, dtype=float).copy()
         t = float(self.time)
         if p.shape != (3,) or v.shape != (3,) or w.shape != (3,):
-            raise ValueError("position, velocity, and spin must be 3-vectors")
+            raise ValueError('position, velocity, and spin must be 3-vectors')
         if not (
             np.isfinite(p).all()
             and np.isfinite(v).all()
             and np.isfinite(w).all()
             and math.isfinite(t)
         ):
-            raise ValueError("BallState fields must be finite")
+            raise ValueError('BallState fields must be finite')
         p.setflags(write=False)
         v.setflags(write=False)
         w.setflags(write=False)
-        object.__setattr__(self, "position", p)
-        object.__setattr__(self, "velocity", v)
-        object.__setattr__(self, "spin", w)
-        object.__setattr__(self, "time", t)
+        object.__setattr__(self, 'position', p)
+        object.__setattr__(self, 'velocity', v)
+        object.__setattr__(self, 'spin', w)
+        object.__setattr__(self, 'time', t)
 
     def to_vector(self) -> np.ndarray:
         return np.concatenate((self.position, self.velocity, self.spin))
 
     @classmethod
-    def from_vector(cls, vec: Sequence[float], time: float = 0.0) -> "BallState":
+    def from_vector(cls, vec: Sequence[float], time: float = 0.0) -> 'BallState':
         arr = np.asarray(vec, dtype=float)
         if arr.shape != (9,):
-            raise ValueError("Expected 9-element state vector [p(3), v(3), omega(3)]")
+            raise ValueError('Expected 9-element state vector [p(3), v(3), omega(3)]')
         return cls(arr[0:3], arr[3:6], arr[6:9], time=time)
 
 
@@ -90,11 +91,11 @@ class TableGeometry:
             self.ball_radius,
         )
         if not all(math.isfinite(v) for v in vals):
-            raise ValueError("TableGeometry fields must be finite")
+            raise ValueError('TableGeometry fields must be finite')
         if self.half_length <= 0 or self.half_width <= 0 or self.ball_radius <= 0:
-            raise ValueError("Table dimensions and ball radius must be positive")
+            raise ValueError('Table dimensions and ball radius must be positive')
         if self.net_height < 0 or self.net_half_width < 0 or self.net_half_thickness < 0:
-            raise ValueError("Net dimensions must be nonnegative")
+            raise ValueError('Net dimensions must be nonnegative')
 
     @property
     def table_contact_z(self) -> float:
@@ -135,11 +136,11 @@ class TableBounceModel:
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.restitution) or not (0.0 <= self.restitution <= 1.0):
-            raise ValueError("restitution must be in [0, 1]")
+            raise ValueError('restitution must be in [0, 1]')
         if not math.isfinite(self.friction) or self.friction < 0.0:
-            raise ValueError("friction must be finite and nonnegative")
+            raise ValueError('friction must be finite and nonnegative')
         if not all(math.isfinite(x) and x > 0 for x in (self.mass, self.radius, self.inertia)):
-            raise ValueError("mass, radius, and inertia must be positive")
+            raise ValueError('mass, radius, and inertia must be positive')
 
     def rebound(
         self, velocity: Sequence[float], spin: Sequence[float]
@@ -147,12 +148,14 @@ class TableBounceModel:
         """Compute post-bounce (velocity, spin, info) for an incoming ball (v_z < 0)."""
         v = np.asarray(velocity, dtype=float).copy()
         w = np.asarray(spin, dtype=float).copy()
-        if v.shape != (3,) or w.shape != (3,) or not (
-            np.isfinite(v).all() and np.isfinite(w).all()
+        if (
+            v.shape != (3,)
+            or w.shape != (3,)
+            or not (np.isfinite(v).all() and np.isfinite(w).all())
         ):
-            raise ValueError("Expected finite 3-vectors for velocity and spin")
+            raise ValueError('Expected finite 3-vectors for velocity and spin')
         if v[2] >= 0.0:
-            raise ValueError("Table rebound requires downward velocity (v_z < 0)")
+            raise ValueError('Table rebound requires downward velocity (v_z < 0)')
 
         r_contact = np.array([0.0, 0.0, -self.radius], dtype=float)
         # Contact-point horizontal slip velocity: v_xy + (omega x r_contact)_xy
@@ -183,13 +186,13 @@ class TableBounceModel:
         v_out[2] = -self.restitution * v[2]
         w_out = w + np.cross(r_contact, impulse_t) / self.inertia
         info: dict[str, float | bool] = {
-            "restitution": float(self.restitution),
-            "friction": float(self.friction),
-            "normal_speed_m_s": float(-v[2]),
-            "slip_speed_m_s": slip_speed,
-            "sticking": sticking,
-            "normal_impulse_N_s": float(j_n),
-            "tangential_impulse_N_s": float(j_t),
+            'restitution': float(self.restitution),
+            'friction': float(self.friction),
+            'normal_speed_m_s': float(-v[2]),
+            'slip_speed_m_s': slip_speed,
+            'sticking': sticking,
+            'normal_impulse_N_s': float(j_n),
+            'tangential_impulse_N_s': float(j_t),
         }
         return v_out, w_out, info
 
@@ -220,25 +223,25 @@ class FlightResult:
 
     @property
     def bounces(self) -> tuple[FlightEvent, ...]:
-        return tuple(e for e in self.events if e.kind == "table_bounce")
+        return tuple(e for e in self.events if e.kind == 'table_bounce')
 
     @property
     def first_bounce(self) -> FlightEvent | None:
         for e in self.events:
-            if e.kind == "table_bounce":
+            if e.kind == 'table_bounce':
                 return e
         return None
 
     @property
     def net_event(self) -> FlightEvent | None:
         for e in self.events:
-            if e.kind in ("net_crossing", "net_hit"):
+            if e.kind in ('net_crossing', 'net_hit'):
                 return e
         return None
 
     @property
     def hit_net(self) -> bool:
-        return any(e.kind == "net_hit" for e in self.events)
+        return any(e.kind == 'net_hit' for e in self.events)
 
 
 @dataclass(frozen=True)
@@ -420,15 +423,18 @@ def _rk4_step(
             # Retain values ALREADY computed by the scalar fast path. One
             # allocation holds the three stage states and four RHS values.
             # No derivative calls, vectorized RK4, or second integration.
-            working = np.array([
-                [px+h2*vx, py+h2*vy, pz+h2*vz, vx2, vy2, vz2, wx2, wy2, wz2],
-                [px+h2*vx2, py+h2*vy2, pz+h2*vz2, vx3, vy3, vz3, wx3, wy3, wz3],
-                [px+dt*vx3, py+dt*vy3, pz+dt*vz3, vx4, vy4, vz4, wx4, wy4, wz4],
-                [vx, vy, vz, ax1, ay1, az1, dwx1, dwy1, dwz1],
-                [vx2, vy2, vz2, ax2, ay2, az2, dwx2, dwy2, dwz2],
-                [vx3, vy3, vz3, ax3, ay3, az3, dwx3, dwy3, dwz3],
-                [vx4, vy4, vz4, ax4, ay4, az4, dwx4, dwy4, dwz4],
-            ], dtype=float)
+            working = np.array(
+                [
+                    [px + h2 * vx, py + h2 * vy, pz + h2 * vz, vx2, vy2, vz2, wx2, wy2, wz2],
+                    [px + h2 * vx2, py + h2 * vy2, pz + h2 * vz2, vx3, vy3, vz3, wx3, wy3, wz3],
+                    [px + dt * vx3, py + dt * vy3, pz + dt * vz3, vx4, vy4, vz4, wx4, wy4, wz4],
+                    [vx, vy, vz, ax1, ay1, az1, dwx1, dwy1, dwz1],
+                    [vx2, vy2, vz2, ax2, ay2, az2, dwx2, dwy2, dwz2],
+                    [vx3, vy3, vz3, ax3, ay3, az3, dwx3, dwy3, dwz3],
+                    [vx4, vy4, vz4, ax4, ay4, az4, dwx4, dwy4, dwz4],
+                ],
+                dtype=float,
+            )
             record.append((vec, dt, *working))
 
         return np.array(
@@ -447,18 +453,13 @@ def _rk4_step(
         )
 
     k1 = _state_derivative(vec, aerodynamics, gravity, mass, inertia, aero_factor)
-    k2 = _state_derivative(
-        vec + 0.5 * dt * k1, aerodynamics, gravity, mass, inertia, aero_factor
-    )
-    k3 = _state_derivative(
-        vec + 0.5 * dt * k2, aerodynamics, gravity, mass, inertia, aero_factor
-    )
-    k4 = _state_derivative(
-        vec + dt * k3, aerodynamics, gravity, mass, inertia, aero_factor
-    )
+    k2 = _state_derivative(vec + 0.5 * dt * k1, aerodynamics, gravity, mass, inertia, aero_factor)
+    k3 = _state_derivative(vec + 0.5 * dt * k2, aerodynamics, gravity, mass, inertia, aero_factor)
+    k4 = _state_derivative(vec + dt * k3, aerodynamics, gravity, mass, inertia, aero_factor)
     if record is not None:
-        record.append((vec, dt, vec + .5*dt*k1, vec + .5*dt*k2,
-                       vec + dt*k3, k1, k2, k3, k4))
+        record.append(
+            (vec, dt, vec + 0.5 * dt * k1, vec + 0.5 * dt * k2, vec + dt * k3, k1, k2, k3, k4)
+        )
     return vec + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
 
 
@@ -481,9 +482,7 @@ def _bisect_event(
     vec_mid = vec_start
     for _ in range(iterations):
         mid = 0.5 * (lo + hi)
-        vec_mid = _rk4_step(
-            vec_start, mid, aerodynamics, gravity, mass, inertia, aero_factor
-        )
+        vec_mid = _rk4_step(vec_start, mid, aerodynamics, gravity, mass, inertia, aero_factor)
         f_mid = float(vec_mid[coord_idx] - target_val)
         if f_mid == 0.0:
             return mid, vec_mid
@@ -493,18 +492,16 @@ def _bisect_event(
         else:
             hi = mid
     h_star = 0.5 * (lo + hi)
-    vec_star = _rk4_step(
-        vec_start, h_star, aerodynamics, gravity, mass, inertia, aero_factor
-    )
+    vec_star = _rk4_step(vec_start, h_star, aerodynamics, gravity, mass, inertia, aero_factor)
     return h_star, vec_star
 
 
 def _validate_dynamics(gravity, mass, inertia=INERTIA):
     g = np.asarray(gravity, dtype=float)
     if g.shape != (3,) or not np.isfinite(g).all():
-        raise ValueError("gravity must be a finite 3-vector")
+        raise ValueError('gravity must be a finite 3-vector')
     if not all(math.isfinite(x) and x > 0 for x in (mass, inertia)):
-        raise ValueError("mass and inertia must be positive and finite")
+        raise ValueError('mass and inertia must be positive and finite')
     return g
 
 
@@ -526,7 +523,7 @@ def predict_states(
     retains intermediate values. The default allocates no backward working.
     """
     if dt <= 0.0 or not math.isfinite(dt):
-        raise ValueError("dt must be positive and finite")
+        raise ValueError('dt must be positive and finite')
     g = _validate_dynamics(gravity, mass, inertia)
 
     aero_factor = (
@@ -540,9 +537,9 @@ def predict_states(
     for target in times:
         t_target = float(target)
         if not math.isfinite(t_target):
-            raise ValueError("Prediction times must be finite")
+            raise ValueError('Prediction times must be finite')
         if t_target < now - 1e-12:
-            raise ValueError("Prediction times must be nondecreasing and >= initial.time")
+            raise ValueError('Prediction times must be nondecreasing and >= initial.time')
         while t_target - now > 1e-12:
             h = min(dt, t_target - now)
             vec = _rk4_step(vec, h, aerodynamics, g, mass, inertia, aero_factor, record=record)
@@ -580,8 +577,11 @@ def _table_bounce_event(vec, pre_state, bounce_model, *, contact_z=None):
         post_vector[2] = contact_z
     post_state = BallState.from_vector(post_vector, time=pre_state.time)
     event = FlightEvent(
-        kind="table_bounce", state=pre_state, on_table=True,
-        post_bounce_state=post_state, info=info,
+        kind='table_bounce',
+        state=pre_state,
+        on_table=True,
+        post_bounce_state=post_state,
+        info=info,
     )
     return post_vector, event
 
@@ -589,6 +589,7 @@ def _table_bounce_event(vec, pre_state, bounce_model, *, contact_z=None):
 @dataclass(frozen=True)
 class _FlightDynamics:
     """Validated integration settings shared by all event localizations."""
+
     aerodynamics: Any | None
     gravity: np.ndarray
     mass: float
@@ -597,14 +598,22 @@ class _FlightDynamics:
 
     def bisect(self, vec, step_s, coordinate, value):
         return _bisect_event(
-            vec, step_s, coordinate, value, self.aerodynamics, self.gravity,
-            self.mass, self.inertia, self.aero_factor,
+            vec,
+            step_s,
+            coordinate,
+            value,
+            self.aerodynamics,
+            self.gravity,
+            self.mass,
+            self.inertia,
+            self.aero_factor,
         )
 
 
 @dataclass
 class _EventCooldowns:
     """Suppress a repeated event immediately after landing on its plane."""
+
     net: bool
     target: bool
     table: bool = False
@@ -622,22 +631,17 @@ def _localize_step_events(
 ) -> list[tuple[float, str, np.ndarray]]:
     """Localize eligible events in the existing net/target/table/floor order."""
     candidates: list[tuple[float, str, np.ndarray]] = []
-    if not cooldowns.net and (
-        (vec[0] < 0.0 <= vec_next[0]) or (vec[0] > 0.0 >= vec_next[0])
-    ):
+    if not cooldowns.net and ((vec[0] < 0.0 <= vec_next[0]) or (vec[0] > 0.0 >= vec_next[0])):
         h_ev, v_ev = dynamics.bisect(vec, h_step, 0, 0.0)
-        candidates.append((h_ev, "net", v_ev))
+        candidates.append((h_ev, 'net', v_ev))
 
     if (
         stop_at_x is not None
         and not cooldowns.target
-        and (
-            (vec[0] < stop_at_x <= vec_next[0])
-            or (vec[0] > stop_at_x >= vec_next[0])
-        )
+        and ((vec[0] < stop_at_x <= vec_next[0]) or (vec[0] > stop_at_x >= vec_next[0]))
     ):
         h_ev, v_ev = dynamics.bisect(vec, h_step, 0, stop_at_x)
-        candidates.append((h_ev, "target_plane", v_ev))
+        candidates.append((h_ev, 'target_plane', v_ev))
 
     if (
         not cooldowns.table
@@ -646,11 +650,11 @@ def _localize_step_events(
     ):
         h_ev, v_ev = dynamics.bisect(vec, h_step, 2, table.table_contact_z)
         if v_ev[5] < 0.0 and table.is_on_table(float(v_ev[0]), float(v_ev[1])):
-            candidates.append((h_ev, "table_bounce", v_ev))
+            candidates.append((h_ev, 'table_bounce', v_ev))
 
     if vec[2] >= table.floor_contact_z - 1e-12 and vec_next[2] < table.floor_contact_z:
         h_ev, v_ev = dynamics.bisect(vec, h_step, 2, table.floor_contact_z)
-        candidates.append((h_ev, "floor_hit", v_ev))
+        candidates.append((h_ev, 'floor_hit', v_ev))
     return candidates
 
 
@@ -679,13 +683,17 @@ def simulate_flight(
     to chain `free flight -> table bounce -> post-bounce flight`.
     """
     if dt <= 0.0 or not math.isfinite(dt):
-        raise ValueError("dt must be positive and finite")
+        raise ValueError('dt must be positive and finite')
     if max_time <= 0.0 or not math.isfinite(max_time):
-        raise ValueError("max_time must be positive and finite")
-    if isinstance(max_bounces, bool) or not isinstance(max_bounces, (int, np.integer)) or max_bounces < 0:
-        raise ValueError("max_bounces must be a nonnegative integer")
+        raise ValueError('max_time must be positive and finite')
+    if (
+        isinstance(max_bounces, bool)
+        or not isinstance(max_bounces, (int, np.integer))
+        or max_bounces < 0
+    ):
+        raise ValueError('max_bounces must be a nonnegative integer')
     if stop_at_x is not None and not math.isfinite(stop_at_x):
-        raise ValueError("stop_at_x must be finite when provided")
+        raise ValueError('stop_at_x must be finite when provided')
 
     g = _validate_dynamics(gravity, mass, inertia)
 
@@ -710,12 +718,12 @@ def simulate_flight(
         vec[2] <= table.floor_contact_z + 1e-12 and vec[5] <= 0
     ):
         state_now = BallState.from_vector(vec, time=now)
-        events.append(FlightEvent(kind="floor_hit", state=state_now, on_table=False))
-        return _flight_result(initial, state_now, events, "out_of_bounds", 0, samples)
+        events.append(FlightEvent(kind='floor_hit', state=state_now, on_table=False))
+        return _flight_result(initial, state_now, events, 'out_of_bounds', 0, samples)
 
     if stop_at_x is not None and abs(vec[0] - stop_at_x) <= 1e-12:
-        event = FlightEvent(kind="target_plane", state=initial)
-        return _flight_result(initial, initial, [event], "ok", 0, samples)
+        event = FlightEvent(kind='target_plane', state=initial)
+        return _flight_result(initial, initial, [event], 'ok', 0, samples)
 
     if (
         abs(vec[2] - table.table_contact_z) <= 1e-12
@@ -724,12 +732,14 @@ def simulate_flight(
     ):
         pre_state = BallState.from_vector(vec, time=now)
         if stop_on_bounce or bounce_model is None or max_bounces == 0:
-            events.append(FlightEvent(kind="table_bounce", state=pre_state, on_table=True))
-            return _flight_result(initial, pre_state, events, "ok", 0, samples)
+            events.append(FlightEvent(kind='table_bounce', state=pre_state, on_table=True))
+            return _flight_result(initial, pre_state, events, 'ok', 0, samples)
         try:
             vec, bounce_event = _table_bounce_event(vec, pre_state, bounce_model)
         except UnsupportedRegime as exc:
-            return _flight_result(initial, pre_state, events, "unsupported_regime", 0, samples, str(exc))
+            return _flight_result(
+                initial, pre_state, events, 'unsupported_regime', 0, samples, str(exc)
+            )
         events.append(bounce_event)
         bounce_count += 1
 
@@ -744,12 +754,22 @@ def simulate_flight(
         try:
             vec_next = _rk4_step(vec, h_step, aerodynamics, g, mass, inertia, aero_factor)
         except UnsupportedRegime as exc:
-            return _flight_result(initial, BallState.from_vector(vec, time=now), events, "unsupported_regime", steps, samples, str(exc))
+            return _flight_result(
+                initial,
+                BallState.from_vector(vec, time=now),
+                events,
+                'unsupported_regime',
+                steps,
+                samples,
+                str(exc),
+            )
         steps += 1
 
         # Collect all candidate events in (0, h_step] and process the earliest one.
         candidates = _localize_step_events(
-            vec, vec_next, h_step,
+            vec,
+            vec_next,
+            h_step,
             cooldowns=cooldowns,
             stop_at_x=stop_at_x,
             table=table,
@@ -775,9 +795,9 @@ def simulate_flight(
         if samples is not None:
             samples.append(ev_state)
 
-        if ev_kind == "net":
+        if ev_kind == 'net':
             is_hit, clearance = table.net_clearance(float(vec[1]), float(vec[2]))
-            kind = "net_hit" if is_hit else "net_crossing"
+            kind = 'net_hit' if is_hit else 'net_crossing'
             events.append(
                 FlightEvent(
                     kind=kind,
@@ -787,27 +807,30 @@ def simulate_flight(
             )
             cooldowns.net = True
             if is_hit and stop_on_net_hit:
-                return _flight_result(initial, ev_state, events, "net_hit", steps, samples)
+                return _flight_result(initial, ev_state, events, 'net_hit', steps, samples)
             continue
 
-        if ev_kind == "target_plane":
-            events.append(FlightEvent(kind="target_plane", state=ev_state))
-            return _flight_result(initial, ev_state, events, "ok", steps, samples)
+        if ev_kind == 'target_plane':
+            events.append(FlightEvent(kind='target_plane', state=ev_state))
+            return _flight_result(initial, ev_state, events, 'ok', steps, samples)
 
-        if ev_kind == "table_bounce":
+        if ev_kind == 'table_bounce':
             bounce_count += 1
             if stop_on_bounce or bounce_model is None or bounce_count > max_bounces:
-                events.append(
-                    FlightEvent(kind="table_bounce", state=ev_state, on_table=True)
-                )
-                return _flight_result(initial, ev_state, events, "ok", steps, samples)
+                events.append(FlightEvent(kind='table_bounce', state=ev_state, on_table=True))
+                return _flight_result(initial, ev_state, events, 'ok', steps, samples)
 
             try:
                 vec, bounce_event = _table_bounce_event(
-                    vec, ev_state, bounce_model, contact_z=table.table_contact_z,
+                    vec,
+                    ev_state,
+                    bounce_model,
+                    contact_z=table.table_contact_z,
                 )
             except UnsupportedRegime as exc:
-                return _flight_result(initial, ev_state, events, "unsupported_regime", steps, samples, str(exc))
+                return _flight_result(
+                    initial, ev_state, events, 'unsupported_regime', steps, samples, str(exc)
+                )
 
             post_state = bounce_event.post_bounce_state
             events.append(bounce_event)
@@ -817,17 +840,17 @@ def simulate_flight(
             cooldowns.net = False
             cooldowns.target = False
             if bounce_count >= max_bounces and stop_on_bounce:
-                return _flight_result(initial, post_state, events, "ok", steps, samples)
+                return _flight_result(initial, post_state, events, 'ok', steps, samples)
             continue
 
-        if ev_kind == "floor_hit":
-            events.append(FlightEvent(kind="floor_hit", state=ev_state, on_table=False))
-            status = "ok" if bounce_count > 0 else "out_of_bounds"
+        if ev_kind == 'floor_hit':
+            events.append(FlightEvent(kind='floor_hit', state=ev_state, on_table=False))
+            status = 'ok' if bounce_count > 0 else 'out_of_bounds'
             return _flight_result(initial, ev_state, events, status, steps, samples)
 
     final_state = BallState.from_vector(vec, time=now)
-    events.append(FlightEvent(kind="max_time", state=final_state))
-    return _flight_result(initial, final_state, events, "max_time", steps, samples)
+    events.append(FlightEvent(kind='max_time', state=final_state))
+    return _flight_result(initial, final_state, events, 'max_time', steps, samples)
 
 
 def _batch_derivative(
@@ -920,19 +943,19 @@ def simulate_flight_batch(
     the x=0 net plane and the z=table_contact_z landing plane.
     """
     if aerodynamics is not None and type(aerodynamics) is not Aerodynamics:
-        raise TypeError("simulate_flight_batch supports Aerodynamics or None")
+        raise TypeError('simulate_flight_batch supports Aerodynamics or None')
     if dt <= 0.0 or not math.isfinite(dt):
-        raise ValueError("dt must be positive and finite")
+        raise ValueError('dt must be positive and finite')
     if max_time <= 0.0 or not math.isfinite(max_time):
-        raise ValueError("max_time must be positive and finite")
+        raise ValueError('max_time must be positive and finite')
 
     p = np.asarray(positions, dtype=float).copy()
     v = np.asarray(velocities, dtype=float).copy()
     w = np.asarray(spins, dtype=float).copy()
     if p.ndim != 2 or p.shape[1] != 3 or v.shape != p.shape or w.shape != p.shape:
-        raise ValueError("positions, velocities, and spins must have shape (N, 3)")
+        raise ValueError('positions, velocities, and spins must have shape (N, 3)')
     if not (np.isfinite(p).all() and np.isfinite(v).all() and np.isfinite(w).all()):
-        raise ValueError("Batch initial states must be finite")
+        raise ValueError('Batch initial states must be finite')
 
     g = _validate_dynamics(gravity, mass)
     n = p.shape[0]
@@ -972,8 +995,7 @@ def simulate_flight_batch(
 
         # Record net-plane crossing step for deferred vectorized bisection.
         net_cross_mask = (~crossed_net[idx]) & (
-            ((p_a[:, 0] < 0.0) & (p_n[:, 0] >= 0.0))
-            | ((p_a[:, 0] > 0.0) & (p_n[:, 0] <= 0.0))
+            ((p_a[:, 0] < 0.0) & (p_n[:, 0] >= 0.0)) | ((p_a[:, 0] > 0.0) & (p_n[:, 0] <= 0.0))
         )
         if net_cross_mask.any():
             nc = np.flatnonzero(net_cross_mask)
@@ -1047,9 +1069,7 @@ def simulate_flight_batch(
             lo = np.where(above, mid, lo)
             hi = np.where(above, hi, mid)
         h_land = 0.5 * (lo + hi)
-        p_land, v_land, w_land = _batch_rk4_step(
-            p_sub, v_sub, w_sub, h_land, aerodynamics, g, mass
-        )
+        p_land, v_land, w_land = _batch_rk4_step(p_sub, v_sub, w_sub, h_land, aerodynamics, g, mass)
         p[land_idx] = p_land
         v[land_idx] = v_land
         w[land_idx] = w_land
