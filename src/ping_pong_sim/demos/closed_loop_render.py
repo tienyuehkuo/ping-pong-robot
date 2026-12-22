@@ -9,11 +9,11 @@ from time import perf_counter
 import random
 import mujoco
 import numpy as np
-from .rgb_demo import png
-from ..camera_bearing import frame_to_bearing
-from ..multiview_bearing import estimate
-from .timing_render import add_path, add_target
-from ..experiments.rgb_bearing_audit import degrade
+from ping_pong_sim.demos.rgb_demo import png
+from ping_pong_sim.perception.camera_bearing import frame_to_bearing
+from ping_pong_sim.estimation.multiview_bearing import estimate
+from ping_pong_sim.demos.timing_render import add_path, add_target
+from ping_pong_sim.perception.image_effects import degrade
 
 
 def render_execution(

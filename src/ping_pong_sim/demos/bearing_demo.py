@@ -1,5 +1,7 @@
 """Native MuJoCo free-flight versus bearing-only reconstruction, browser replay."""
 
+from ping_pong_sim.simulation.bearing_scene import XML
+
 import argparse
 import io
 import json
@@ -12,15 +14,8 @@ from time import perf_counter
 import mujoco
 import numpy as np
 from PIL import Image
-from ..bearing_aero import estimate
-from ..ball_physics import Aerodynamics, MASS, INERTIA, RADIUS
-
-XML = f"""<mujoco><option timestep="0.0001" gravity="0 0 -9.81" integrator="implicitfast"/>
-<visual><global offwidth="960" offheight="640"/><headlight ambient=".5 .5 .5" diffuse=".7 .7 .7"/></visual>
-<asset><texture name="grid" type="2d" builtin="checker" width="128" height="128" rgb1=".12 .16 .20" rgb2=".18 .22 .26"/><material name="grid" texture="grid" texrepeat="10 10"/></asset>
-<worldbody><light pos="0 0 6"/><geom type="plane" pos="0 0 -2" size="10 10 .01" material="grid" contype="0" conaffinity="0"/>
-<body name="ball" pos="4 1 3"><freejoint/><inertial pos="0 0 0" mass="{MASS}" diaginertia="{INERTIA} {INERTIA} {INERTIA}"/><geom name="ball" type="sphere" size="{RADIUS}" rgba="1 .4 .05 1"/></body>
-</worldbody></mujoco>"""
+from ping_pong_sim.estimation.bearing_aero import estimate
+from ping_pong_sim.physics.ball_physics import Aerodynamics, MASS, INERTIA, RADIUS
 
 
 def make_case(noise=0.0, count=16, seed=7, random_flight=False):
@@ -287,7 +282,9 @@ def handler(cases, batch):
                         raise ValueError('invalid case')
                     if path == '/':
                         content = (
-                            files('ping_pong_sim.data').joinpath('bearing_demo.html').read_bytes()
+                            files('ping_pong_sim.data')
+                            .joinpath('web/bearing_demo.html')
+                            .read_bytes()
                         )
                         mime = 'text/html'
                     elif path == '/batch':

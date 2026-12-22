@@ -4,10 +4,10 @@ import argparse
 import json
 from pathlib import Path
 import numpy as np
-from ping_pong_sim.direct_contact import search_direct_contact, DirectContactConfig
-from ping_pong_sim.forward_flight import BallState, predict_states
-from ping_pong_sim.surface_contact import ContactLaw, SurfaceContact, predict_contact
-from ping_pong_sim.inverse_shot import ShotTarget, PositionGoal, ScalarGoal, DirectionGoal
+from ping_pong_sim.planning.direct_contact import search_direct_contact, DirectContactConfig
+from ping_pong_sim.physics.forward_flight import BallState, predict_states
+from ping_pong_sim.physics.surface_contact import ContactLaw, SurfaceContact, predict_contact
+from ping_pong_sim.planning.inverse_shot import ShotTarget, PositionGoal, ScalarGoal, DirectionGoal
 
 
 def make_target(state, t):
@@ -89,7 +89,7 @@ def main():
             )
             # Import world machinery ONLY after planning has finished. Execute the
             # chosen action once, save errors, never call the solver again for this shot.
-            from ping_pong_sim.interception_dynamics import execute
+            from ping_pong_sim.simulation.interception_dynamics import execute
 
             clip = execute(initial, incoming.position, c.surface, lead, 1.5)
             pos = np.array(

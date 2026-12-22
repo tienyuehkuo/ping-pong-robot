@@ -6,11 +6,12 @@ from http.server import ThreadingHTTPServer
 from threading import RLock
 from time import perf_counter
 import numpy as np
-from ..experiments.rgb_bearing_audit import degrade
-from .rgb_demo import png, handler, validate
-from .rgb_table_scene import render_case, flight_info, receive_gallery
-from ..virtual_time import TimingConfig, run_pipeline, timing_query_values
-from .timing_render import render
+from ping_pong_sim.perception.image_effects import degrade
+from ping_pong_sim.demos.rgb_demo import png, handler, validate
+from ping_pong_sim.simulation.table_scene import render_case, flight_info, receive_gallery
+from ping_pong_sim.control.timing_config import TimingConfig, timing_query_values
+from ping_pong_sim.control.virtual_time import run_pipeline
+from ping_pong_sim.demos.timing_render import render
 
 
 def sample_curve(result, t):
@@ -46,7 +47,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
     validate(seed, case, mode)
     started = perf_counter()
     if config.receive_after_bounce:
-        from ..bounce_receive import CAPTURE_END_S
+        from ping_pong_sim.control.bounce_receive import CAPTURE_END_S
 
         times, cameras, images, _, _ = render_case(
             seed,
@@ -66,8 +67,8 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
             captures.append(dict(id=cid, camera=camera, capture_s=float(t), payload=image))
             metadata.append(dict(id=cid, camera=camera, frame=frame, capture_s=float(t)))
             assets[(camera, frame, False)] = png(image)
-    from ..controller_callbacks import controller_callbacks
-    from ..process_lanes import ProcessCallback
+    from ping_pong_sim.control.controller_callbacks import controller_callbacks
+    from ping_pong_sim.control.process_lanes import ProcessCallback
 
     callbacks = controller_callbacks(cameras, config, physical, target)
     detect, solve, plan = (callbacks[name] for name in ('detect', 'solve', 'plan'))
@@ -199,7 +200,7 @@ def make_batch(seed=20261207, case=0, mode='clean', config=None, *, physical=Fal
         )
         events.append(event)
     if physical:
-        from .closed_loop_demo import finish_physical
+        from ping_pong_sim.demos.return_batch import finish_physical
 
         return finish_physical(
             seed,

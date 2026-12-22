@@ -82,7 +82,7 @@ across this entire range. The full world path remains diagnostic only.
 Reproduce all sixteen clean family/direction cases with:
 
 ```sh
-MUJOCO_GL=osmesa python -m ping_pong_sim.experiments.rgb_flight_gallery
+MUJOCO_GL=osmesa python -m ping_pong_sim.experiments.bearing.rgb_flight_gallery
 ```
 
 It writes per-case outcomes and a contact sheet under reports/rgb-flight-gallery/.
@@ -119,8 +119,8 @@ no page errors. This is functional coverage, not a tracking-accuracy guarantee.
 
 Native rendering, API/invalid-input checks, per-arrival prefix processing, timing
 fields, no-ball/ambiguous modes and unchanged solver regressions have automated
-coverage in tests/test_rgb_demo.py and the existing perception/solver tests.
-Browser acceptance is in tools/validation/verify_rgb_demo.cjs (Playwright/Chromium).
+coverage in tests/integration/demos/test_rgb_demo.py and the existing perception/solver tests.
+Browser acceptance is in tools/validation/browser/verify_rgb_demo.cjs (Playwright/Chromium).
 
 Verified locally: 48 tests passed from source and the same 48 passed against an
 installed wheel outside the checkout, with native rendering enabled. Chromium
@@ -140,6 +140,6 @@ For a native installed-Python launch with OSMesa available:
 MUJOCO_GL=osmesa LIBGL_ALWAYS_SOFTWARE=1 python -m ping_pong_sim.demos.rgb_demo --port 8774
 ```
 
-See docs/rgb-bearing-pipeline.md for detector/calibration conventions, and
+See docs/reference/rgb-bearing-pipeline.md for detector/calibration conventions, and
 [multiview guide](multiview.md) for the earlier ideal-bearing old/new solver viewer (separate
 service on port 8773, not the RGB demo).

@@ -11,13 +11,19 @@ import math
 import os
 from urllib.parse import urlsplit, parse_qs
 import numpy as np
-from ..forward_flight import BallState, predict_states
-from ..surface_contact import ContactLaw, SurfaceContact, predict_contact
-from ..inverse_shot import SearchConfig, search_shot, score_state, PositionGoal, ScalarGoal
-from ..contact_search import ContactSearchConfig, search_contact
-from ..direct_contact import DirectContactConfig, search_direct_contact
-from .interception_demo import state_target, serial, Renderer as SingleRenderer
-from ..interception_dynamics import execute
+from ping_pong_sim.physics.forward_flight import BallState, predict_states
+from ping_pong_sim.physics.surface_contact import ContactLaw, SurfaceContact, predict_contact
+from ping_pong_sim.planning.inverse_shot import (
+    SearchConfig,
+    search_shot,
+    score_state,
+    PositionGoal,
+    ScalarGoal,
+)
+from ping_pong_sim.planning.contact_search import ContactSearchConfig, search_contact
+from ping_pong_sim.planning.direct_contact import DirectContactConfig, search_direct_contact
+from ping_pong_sim.demos.interception_demo import state_target, serial, Renderer as SingleRenderer
+from ping_pong_sim.simulation.interception_dynamics import execute
 
 DEFAULT_SCALES = (0.03, 0.6, 0.25, 45.0, 0.4, 0.015)
 

@@ -2,8 +2,8 @@
 
 import mujoco
 import numpy as np
-from .rgb_table_scene import scene_xml, simulate
-from .rgb_demo import png
+from ping_pong_sim.simulation.table_scene import scene_xml, simulate
+from ping_pong_sim.demos.rgb_demo import png
 
 
 def add_path(scene, path, color, radius=0.004):

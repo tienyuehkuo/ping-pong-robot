@@ -3,10 +3,10 @@
 from dataclasses import asdict
 import numpy as np
 import mujoco as m
-from ..arm_concepts import CONCEPTS, DURATION_S, pose, tool_target
-from ..inverse_contact_dynamics import _quat_from_z
-from .rgb_table_scene import scene_xml
-from .rgb_demo import png
+from ping_pong_sim.simulation.arm_concepts import CONCEPTS, DURATION_S, pose, tool_target
+from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
+from ping_pong_sim.simulation.table_scene import scene_xml
+from ping_pong_sim.demos.rgb_demo import png
 
 VIEWS = ('oblique', 'side', 'top')
 SCOPE = (

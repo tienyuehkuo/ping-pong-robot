@@ -6,8 +6,8 @@ import math
 from dataclasses import replace
 from importlib.resources import files
 import numpy as np
-from ..forward_flight import BallState, predict_states
-from ..inverse_shot import (
+from ping_pong_sim.physics.forward_flight import BallState, predict_states
+from ping_pong_sim.planning.inverse_shot import (
     ShotTarget,
     PositionGoal,
     ScalarGoal,
@@ -16,12 +16,12 @@ from ..inverse_shot import (
     search_shot,
     score_state,
 )
-from ..surface_contact import ContactLaw, SurfaceContact, predict_contact
-from ..contact_search import ContactSearchConfig, search_contact
-from ..inverse_contact import solve_contact
-from ..calibrated_contact import CalibratedContactLaw
-from ..interception_dynamics import execute, TABLE_XML
-from .inverse_contact_demo import Renderer as ContactRenderer, Server
+from ping_pong_sim.physics.surface_contact import ContactLaw, SurfaceContact, predict_contact
+from ping_pong_sim.planning.contact_search import ContactSearchConfig, search_contact
+from ping_pong_sim.planning.inverse_contact import solve_contact
+from ping_pong_sim.physics.calibrated_contact import CalibratedContactLaw
+from ping_pong_sim.simulation.interception_dynamics import execute, TABLE_XML
+from ping_pong_sim.demos.inverse_contact_demo import Renderer as ContactRenderer, Server
 
 
 def state_target(state, duration, scales=(0.6, 0.25, 45.0, 0.4)):
@@ -344,7 +344,7 @@ def make_pair(seed=7, mode='reachable', scales=(0.6, 0.25, 45.0, 0.4), **kwargs)
     """Identical incoming state, requested target, budgets, physics and horizon."""
     if kwargs.get('contact_law') is None:
         frozen = json.loads(
-            files('ping_pong_sim').joinpath('data/calibrated-contact.json').read_text()
+            files('ping_pong_sim').joinpath('data/models/calibrated-contact.json').read_text()
         )
         kwargs['contact_law'] = CalibratedContactLaw(**frozen['law'])
     kwargs['minimum_follow'] = max(0.8, kwargs.get('minimum_follow', 0.0))
@@ -429,7 +429,7 @@ def main():
             )
         )
         return
-    html = files('ping_pong_sim.data').joinpath('interception.html').read_text()
+    html = files('ping_pong_sim.data').joinpath('web/interception.html').read_text()
 
     def factory(seed, mode=args.mode, scales=(0.6, 0.25, 45.0, 0.4)):
         return (make_pair if args.compare_solvers else make_case)(seed, mode, scales, **demo_kwargs)

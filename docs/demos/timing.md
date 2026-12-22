@@ -1,6 +1,6 @@
 # Virtual-real-time RGB timing demo
 
-**Scheduling update (2026-12-12):** the physical-return demo uses independent perception, flight-estimation and return-planning lanes. Planning consumes a private estimate snapshot; estimation continues while planning is busy. The timing-only diagnostic still uses perception and a combined estimation/curve lane. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+**Scheduling update (2026-12-12):** the physical-return demo uses independent perception, flight-estimation and return-planning lanes. Planning consumes a private estimate snapshot; estimation continues while planning is busy. The timing-only diagnostic still uses perception and a combined estimation/curve lane. See [current scheduling and timing semantics](../reference/concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
 
 **Point-only diagnostic baseline. For camera-driven physical racket contact and
 outgoing observations, use [the closed-loop demo](closed-loop.md), port8776.**
@@ -143,7 +143,7 @@ python -m ping_pong_sim.demos.timing_demo --port 8775
 Run identical observation-prefix replays (without rendering or world-state input):
 
 ```sh
-python -m ping_pong_sim.experiments.warm_start_audit \
+python -m ping_pong_sim.experiments.control.warm_start_audit \
   --input tests/fixtures/bootstrap-case22.json \
   --output results/warm-start-case22.json --repeats 5
 ```
@@ -174,10 +174,10 @@ This is default-off because small recorded comparisons do not establish a genera
 Reproduce the recorded-bearing comparison (no world-state input or return search):
 
 ```sh
-python -m ping_pong_sim.experiments.estimator_refresh_audit --input tests/fixtures/bootstrap-case22.json --output results/estimator-refresh/comparison.json --repeats 5
+python -m ping_pong_sim.experiments.control.estimator_refresh_audit --input tests/fixtures/bootstrap-case22.json --output results/estimator-refresh/comparison.json --repeats 5
 ```
 
-Use `--iteration-delay-ms 10` only for an explicitly artificial per-iteration stress test applied equally to both policies. Native full-demo audit: `python -m ping_pong_sim.experiments.planning_lane_audit --estimator-policy refresh --output results/estimator-refresh/native.json` (or `--estimator-policy finish`). Native rendering must be configured. See [comparison report](../reports/estimator-refresh-20261212.md).
+Use `--iteration-delay-ms 10` only for an explicitly artificial per-iteration stress test applied equally to both policies. Native full-demo audit: `python -m ping_pong_sim.experiments.control.planning_lane_audit --estimator-policy refresh --output results/estimator-refresh/native.json` (or `--estimator-policy finish`). Native rendering must be configured. See [comparison report](../reports/estimator-refresh-20261212.md).
 
 ## Experimental simple rail loops
 
@@ -192,7 +192,7 @@ In the physical-return page select **Simple rail loops → Experimental one-iter
 
 Exports identify execution.rail_loops, jobs[].rail_step/source_revision/optimizer_iterations, source revisions in timing traces, and rejected_candidate for solutions superseded before publication. A superseded surface is revalidated on the newest fit in the next return work unit, never silently relabeled. metrics.superseded_solutions, rail_budget_stops and rail_deadline_stops expose starvation/budget/deadline losses. Frequent source changes may still starve all commands; compare committed plans and physical outcomes, not provisional counts alone. Browser animation/native physical improvement are not established by the focused unit tests.
 
-Focused regressions: python -m pytest -q tests/test_rail_loops.py tests/test_anytime_pipeline.py tests/test_anytime_estimation.py tests/test_anytime_return.py tests/test_estimation_refresh.py.
+Focused regressions: python -m pytest -q tests/integration/demos/test_rail_loops.py tests/unit/control/test_anytime_pipeline.py tests/unit/control/test_anytime_estimation.py tests/integration/simulation/test_anytime_return.py tests/integration/demos/test_estimation_refresh.py.
 
 ## Experimental anytime pipeline
 
