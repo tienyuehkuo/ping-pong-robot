@@ -50,3 +50,35 @@ The default server does not mount `/lab/` or the full Lab API. The deprecated la
 and its full rally viewer remain available through the
 [explicit lab launcher](lab.md#running-the-retained-application). Stop the default
 server first to free port 8776.
+
+## Verification
+
+```sh
+python -m pytest -q tests/integration/demos/test_blank_app.py
+npm --prefix tools/validation run test:unit
+DEMO_URL=http://127.0.0.1:8776 node tools/validation/browser/verify_minimal_rally.cjs
+```
+
+The browser check requires Playwright/Chromium (see
+[browser setup](../architecture/repository-layout.md#optional-browser-validation)).
+It clicks once, checks the minimal interface, waits for native generation, and
+verifies distinct displayed frames through the exact final frame, image changes,
+no page errors and narrow-screen layout. It saves metadata and screenshots under
+ignored `results/minimal-rally-acceptance/`. It checks playback, not sustained
+physical rally success. Existing physical rally gates are unchanged.
+
+To recheck UI playback without generating another outcome, keep the same server
+and its retained run alive and set
+`RECORDED_RUN=results/minimal-rally-acceptance/recording.json`; use a different
+`OUTPUT_DIR` to preserve earlier evidence. This intercepts only generation in the
+browser and reuses that run's original native frames. It cannot establish fresh
+generation or a new physical result.
+
+Verification on 2026-12-22: focused rally tests passed (32 passed, two native
+opt-in skips); minimal/Lab/packaging checks passed (75 passed, one native skip);
+installed-wheel minimal HTTP tests passed (15 passed). A fresh random native run
+produced 361 frames over six seconds. Final-page playback of that unchanged run
+displayed 331 distinct frames and the exact final frame, with no page errors;
+desktop and narrow screenshots were inspected. The clock/regeneration/error
+checks and existing shared-control JavaScript checks passed. Docker build/run
+was not verified.
