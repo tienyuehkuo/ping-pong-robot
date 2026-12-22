@@ -7,7 +7,9 @@ from ping_pong_sim.control.autonomous_return import AutonomousReturnPeer
 from ping_pong_sim.simulation.table_scene import capture_schedule
 
 
-def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnPeer):
+def run_autonomous_world(
+    world, renderer, config, peer_factory=AutonomousReturnPeer, *, progress=None
+):
     seed, case = config['seed'], config['case']
     duration = float(config.get('rally_duration_s', 6.0))
     if not 2 <= duration <= 30:
@@ -99,11 +101,14 @@ def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnP
         )
         for side in (1, -1)
     }
+    capture_total = 0
+    capture_completed = 0
     for side, peer in peers.items():
         rng = random.Random(seed + case + (0 if side == 1 else 100003))
         schedules = capture_schedule(seed, case + (0 if side == 1 else 100003), end_s=duration)
         for camera, times in enumerate(schedules):
             for index, capture_s in enumerate(times):
+                capture_total += 1
                 capture_s = float(capture_s)
                 arrival = max(
                     capture_s,
@@ -121,6 +126,7 @@ def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnP
                     arrival=arrival,
                     capture_id=capture_id,
                 ):
+                    nonlocal capture_completed
                     world.advance(at)
                     renderer.update_scene(
                         world.data, camera=f'sensor{camera + (0 if side == 1 else 2)}'
@@ -134,8 +140,23 @@ def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnP
                         ),
                         arrival,
                     )
+                    capture_completed += 1
+                    if progress is not None and (
+                        capture_completed % 8 == 0 or capture_completed == capture_total
+                    ):
+                        progress(
+                            dict(
+                                stage='camera',
+                                completed=capture_completed,
+                                total=capture_total,
+                            )
+                        )
+                    if progress is not None and capture_completed == capture_total:
+                        progress(dict(stage='finishing'))
 
                 post(capture_s, 0.75, capture)
+    if progress is not None:
+        progress(dict(stage='camera', completed=0, total=capture_total))
     # Only clock events drive execution. Never inspect world events/ball state.
     while events:
         now, _, _, callback = heapq.heappop(events)

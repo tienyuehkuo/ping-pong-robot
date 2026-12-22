@@ -152,10 +152,13 @@ class Lab:
         self.max_runs = max_runs
         self.generators = generators or {}
 
-    def _generate_batch(self, experiment, config):
+    def _generate_batch(self, experiment, config, *, progress=None):
         """Dispatch generation without adding recording/provenance metadata."""
         if experiment in self.generators:
-            batch, assets = self.generators[experiment](config)
+            if progress is None:
+                batch, assets = self.generators[experiment](config)
+            else:
+                batch, assets = self.generators[experiment](config, progress=progress)
         elif experiment == 'arms':
             from ping_pong_sim.demos.arm_gallery import make_batch
 
@@ -163,7 +166,7 @@ class Lab:
         elif experiment == 'rally':
             from ping_pong_sim.demos.rally_demo import make_batch
 
-            batch, assets = make_batch(config)
+            batch, assets = make_batch(config, progress=progress)
         elif experiment in ('return', 'camera', 'timing'):
             from ping_pong_sim.demos import rgb_demo, timing_demo
 
@@ -209,11 +212,14 @@ class Lab:
         while len(self.runs) > self.max_runs:
             del self.runs[next(iter(self.runs))]
 
-    def generate(self, experiment, config):
+    def generate(self, experiment, config, *, progress=None):
         if experiment not in EXPERIMENTS:
             raise ValueError('unknown experiment')
         config = deepcopy(config)
-        batch, assets = self._generate_batch(experiment, config)
+        if progress is None:
+            batch, assets = self._generate_batch(experiment, config)
+        else:
+            batch, assets = self._generate_batch(experiment, config, progress=progress)
         run_id = uuid4().hex
         native_case = batch.pop('_case', None)
         deviations = _run_deviations(experiment, config)
