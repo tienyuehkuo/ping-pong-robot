@@ -1,6 +1,8 @@
-# Experiment application
+# Demo catalog — deprecated experiment application
 
-**Use [Ping-Pong Lab](lab.md): one process, port and Compose launch.**
+**Deprecated as of 2026-12-22.** The current Compose-launched Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. No replacement demo is designated. Existing launch commands, URLs and experiment implementations remain available; no demo code or saved results are removed.
+
+Retained [Ping-Pong Lab](lab.md): one process, port and Compose launch.
 
 ```sh
 docker compose up --build

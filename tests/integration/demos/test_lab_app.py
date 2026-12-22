@@ -111,6 +111,38 @@ def test_pages_have_common_state_and_no_iframes(experiment):
         assert 'backprop-view' in html and 'viewTimes' in html
 
 
+@pytest.mark.parametrize('experiment', EXPERIMENTS)
+def test_retained_pages_display_deprecation_notice(experiment):
+    html = page(experiment).decode()
+    assert 'id="labDeprecation"' in html
+    assert 'Deprecated demo (2026-12-22).' in html
+    assert 'No replacement demo is designated.' in html
+
+
+def test_retained_launcher_reports_deprecation(monkeypatch, capsys):
+    from ping_pong_sim.demos import lab_app
+
+    class Server:
+        server_port = 8080
+
+        def __init__(self, address, request_handler):
+            assert address == ('127.0.0.1', 8080)
+            self.closed = False
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            self.closed = True
+
+    monkeypatch.setattr('sys.argv', ['ping-pong-lab'])
+    monkeypatch.setattr(lab_app, 'HTTPServer', Server)
+    lab_app.main()
+    output = capsys.readouterr().out
+    assert 'DEPRECATED (2026-12-22)' in output
+    assert 'Ping-Pong Lab http://127.0.0.1:8080' in output
+
+
 def test_simplified_return_keeps_research_and_diagnostics_separate():
     html = page('return').decode()
     assert 'id="advancedSettings"' in html

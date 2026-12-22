@@ -1,8 +1,10 @@
 # Ping-Pong Robot
 
-Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The recommended demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. The rally keeps both rackets persistent, smoothly prepositioning from early eligible solver updates and waiting behind the strike before final commitment, then striking, braking and recovering; [two mirrored six-axis arms](docs/demos/rally-arms.md) follow the recorded racket poses with full-pose IK and visible reach/singularity/joint-limit warnings. Arms are offline kinematic playback geometry; actuator dynamics and collision checks are not modeled. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.
+**Deprecated as of 2026-12-22.** The current Compose-launched Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. No replacement demo is designated. Existing launch commands, URLs and experiment implementations remain available; no demo code or saved results are removed.
 
-## Start here: unified experiment lab
+Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The retained deprecated demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. The rally keeps both rackets persistent, smoothly prepositioning from early eligible solver updates and waiting behind the strike before final commitment, then striking, braking and recovering; [two mirrored six-axis arms](docs/demos/rally-arms.md) follow the recorded racket poses with full-pose IK and visible reach/singularity/joint-limit warnings. Arms are offline kinematic playback geometry; actuator dynamics and collision checks are not modeled. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.
+
+## Deprecated demo: unified experiment lab
 
 ```sh
 docker compose up --build
@@ -53,4 +55,4 @@ Open **[/lab/arms/](http://localhost:8776/lab/arms/)** for [ten distinct ping-po
 
 ## Research and older demos
 
-Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for the recommended pipeline. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/research/project-overview.md).
+Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for a recommended project demo. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/research/project-overview.md).

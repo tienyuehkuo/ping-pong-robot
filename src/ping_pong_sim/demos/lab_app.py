@@ -376,6 +376,11 @@ def main():
     args = parser.parse_args()
     # Single graphics thread, native contexts created/used/destroyed on this thread.
     server = HTTPServer((args.host, args.port), handler(Lab()))
+    print(
+        'DEPRECATED (2026-12-22): Ping-Pong Lab is retained for historical reference '
+        'and regression/research use; no replacement demo is designated.',
+        flush=True,
+    )
     print(f'Ping-Pong Lab http://{args.host}:{server.server_port}', flush=True)
     try:
         server.serve_forever()

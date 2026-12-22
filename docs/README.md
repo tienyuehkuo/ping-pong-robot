@@ -2,7 +2,7 @@
 
 ## Start here
 
-- [Unified experiment application](demos/lab.md)
+- [Deprecated unified experiment application](demos/lab.md): retained for historical and regression/research use; no replacement demo is designated.
 - [Experiment and historical viewer index](demos/README.md)
 - [Repository architecture and canonical paths](architecture/repository-layout.md)
 - [Function design and readability](architecture/function-design.md)
