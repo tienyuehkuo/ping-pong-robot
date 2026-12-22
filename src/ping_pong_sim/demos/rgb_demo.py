@@ -11,10 +11,11 @@ from time import perf_counter, process_time
 from urllib.parse import parse_qs, urlsplit
 import numpy as np
 from PIL import Image
-from ..camera_bearing import frame_to_bearing, solver_stream
-from ..multiview_bearing import estimate
-from ..experiments.rgb_bearing_audit import MODES, degrade, summary
-from .rgb_table_scene import render_case, overview_frames, flight_info
+from ping_pong_sim.perception.camera_bearing import frame_to_bearing, solver_stream
+from ping_pong_sim.estimation.multiview_bearing import estimate
+from ping_pong_sim.perception.image_effects import MODES, degrade
+from ping_pong_sim.evaluation.statistics import summary
+from ping_pong_sim.simulation.table_scene import render_case, overview_frames, flight_info
 
 
 def png(image):

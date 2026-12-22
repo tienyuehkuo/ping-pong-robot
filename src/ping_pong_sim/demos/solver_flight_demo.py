@@ -13,11 +13,11 @@ from urllib.parse import parse_qs, urlsplit
 import mujoco
 import numpy as np
 from PIL import Image
-from ..experiments.solver_flight_replay import load_pair, DEFAULT_TRACE
-from ..experiments.convergence_study import make_case
-from ..forward_flight import BallState, predict_states
-from ..inverse_shot import score_state
-from ..playground import World
+from ping_pong_sim.scenarios.saved_flights import load_pair, DEFAULT_TRACE
+from ping_pong_sim.scenarios.flight_targets import make_case
+from ping_pong_sim.physics.forward_flight import BallState, predict_states
+from ping_pong_sim.planning.inverse_shot import score_state
+from ping_pong_sim.simulation.playground_world import World
 
 MODES = ('finite_difference', 'backprop')
 
@@ -204,7 +204,7 @@ class Server:
                 path = urlsplit(self.path)
                 if path.path == '/':
                     return self.send(
-                        files('ping_pong_sim.data').joinpath('solver_flight.html').read_bytes(),
+                        files('ping_pong_sim.data').joinpath('web/solver_flight.html').read_bytes(),
                         ctype='text/html',
                     )
                 if path.path == '/state':

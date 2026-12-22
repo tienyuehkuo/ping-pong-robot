@@ -63,7 +63,7 @@ integration makes no collision-free, torque, actuator or hardware feasibility cl
 Use the domain-specific replay command without rerunning the camera/return solver:
 
 ```sh
-MUJOCO_GL=osmesa python -m ping_pong_sim.experiments.replay_rally_arms \
+MUJOCO_GL=osmesa python -m ping_pong_sim.experiments.arms.replay_rally_arms \
   reports/early-preparation/recorded.json --output reports/rally-arm/replay \
   --host 0.0.0.0 --port 18808
 ```
@@ -76,7 +76,7 @@ replays that same source, rather than launching a new physical rally. The source
 run ID and file hash are exported under arm_replay. The normal Lab command still
 generates a new camera-driven rally before attaching arms for playback.
 
-Browser verification uses tools/validation/verify_rally_recorded_playback.cjs for
+Browser verification uses tools/validation/browser/verify_rally_recorded_playback.cjs for
 full native playthrough and verify_rally_arm_playback.cjs for synchronized arm
 warnings. Set DEMO_URL, PLAYWRIGHT_MODULE and optionally RALLY_RUN_ID as needed.
 

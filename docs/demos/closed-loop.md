@@ -1,6 +1,6 @@
 # Camera → physical racket → observed return
 
-**Scheduling update (2026-12-12):** the physical-return demo uses independent perception, flight-estimation and return-planning lanes. Planning consumes a private estimate snapshot; estimation continues while planning is busy. The timing-only diagnostic still uses perception and a combined estimation/curve lane. See [current scheduling and timing semantics](../concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
+**Scheduling update (2026-12-12):** the physical-return demo uses independent perception, flight-estimation and return-planning lanes. Planning consumes a private estimate snapshot; estimation continues while planning is busy. The timing-only diagnostic still uses perception and a combined estimation/curve lane. See [current scheduling and timing semantics](../reference/concurrent-scheduling.md). This supersedes serialized-worker descriptions below; older verification sections are historical. Warm-starting, fixed hit/commit policy and physics are unchanged.
 
 This corrects the scope gap in the point-only timing demo: a finite moving racket
 now collides with the ball in continuously stepped MuJoCo. It is not a point
@@ -144,7 +144,7 @@ The backend query is `receive_after_bounce=true&receiving_side=1`.
 Recorded-bearing audit (no rendering or production-throughput claim):
 
 ```bash
-python -m ping_pong_sim.experiments.receive_recording_audit recording.json --output results/receive-audit.json
+python -m ping_pong_sim.experiments.control.receive_recording_audit recording.json --output results/receive-audit.json
 ```
 
 Add `--process-lanes` to measure the production process-isolated scheduler;
@@ -298,9 +298,9 @@ This is a test-only fixture: the running demo
 still charges actual measured wall time. Separate controlled physical tests cover
 both small-error hits and deliberately displaced misses, plus absent/late plans.
 
-Physical and causal tests: `tests/test_timing_return.py`,
-`tests/test_closed_loop_demo.py`; browser acceptance:
-`tools/validation/verify_closed_loop_demo.cjs`. Rendering tests require
+Physical and causal tests: `tests/integration/demos/test_timing_return.py`,
+`tests/integration/demos/test_closed_loop_demo.py`; browser acceptance:
+`tools/validation/browser/verify_closed_loop_demo.cjs`. Rendering tests require
 `TEST_NATIVE_RENDER=1`. Installed-wheel and browser outcomes are recorded in the
 [earlier velocity-goal audit](../reports/closed-loop-20261208.md). The
 [target correction audit](../reports/closed-loop-target-20261208.md) supersedes

@@ -151,8 +151,8 @@ host uses an unprivileged libosmesa6 package staged under ignored reports for
 individual test processes; installed system configuration was not changed.
 Docker execution remains unverified.
 
-Run the clock regression with `node tools/validation/verify_rally_playback_clock.cjs`.
-The strict browser gate `tools/validation/verify_rally_demo.cjs` requires at least
+Run the clock regression with `node tools/validation/browser/verify_rally_playback_clock.cjs`.
+The strict browser gate `tools/validation/browser/verify_rally_demo.cjs` requires at least
 four alternating hits, four legal receives, three opponent-table landings and
 full progression through the final outcome. Do not weaken it for a missed shot.
 
@@ -169,7 +169,7 @@ Sustained reproducible rally behavior and 50 mm target accuracy remain unresolve
 For playback-only diagnosis of an existing unchanged recording, run
 
 ```sh
-DEMO_URL=http://127.0.0.1:18785 node tools/validation/verify_rally_recorded_playback.cjs
+DEMO_URL=http://127.0.0.1:18785 node tools/validation/browser/verify_rally_recorded_playback.cjs
 ```
 
 Set `RALLY_RUN_ID` if the server contains multiple rally recordings and

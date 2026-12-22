@@ -9,10 +9,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import argparse, json, math, threading
 import numpy as np
 
-from ping_pong_sim.ball_physics import RADIUS
-from ping_pong_sim.inverse_shot import ShotTarget, ScalarGoal, DirectionGoal
-from ping_pong_sim.surface_contact import ContactLaw, SurfaceContact
-from ping_pong_sim.contact_search import ContactSearchConfig, search_contact
+from ping_pong_sim.physics.ball_physics import RADIUS
+from ping_pong_sim.planning.inverse_shot import ShotTarget, ScalarGoal, DirectionGoal
+from ping_pong_sim.physics.surface_contact import ContactLaw, SurfaceContact
+from ping_pong_sim.planning.contact_search import ContactSearchConfig, search_contact
 
 GRAVITY = np.array([0.0, 0.0, -9.81])
 CONTACT = np.array([0.0, 0.0, 1.2])
@@ -20,7 +20,7 @@ from importlib.resources import files
 from urllib.parse import urlsplit, parse_qs
 import io, base64
 
-HTML = files('ping_pong_sim.data').joinpath('inverse_contact.html').read_text()
+HTML = files('ping_pong_sim.data').joinpath('web/inverse_contact.html').read_text()
 
 
 def _direction(rng):
@@ -52,7 +52,7 @@ def make_case(seed=7, mode='reachable', scales=(0.6, 0.25, 45.0, 0.4), budget=25
         tangent -= np.dot(tangent, normal) * normal
         tangent *= float(rng.uniform(0, 3)) / max(float(np.linalg.norm(tangent)), 1e-12)
         surf = vin + normal * float(rng.uniform(1, 5)) + tangent
-        from ping_pong_sim.surface_contact import predict_contact
+        from ping_pong_sim.physics.surface_contact import predict_contact
 
         witness_surface = SurfaceContact(normal=normal, velocity=surf)
         witness = predict_contact(vin, win, witness_surface, law)
@@ -126,7 +126,7 @@ def make_case(seed=7, mode='reachable', scales=(0.6, 0.25, 45.0, 0.4), budget=25
         camera='oblique',
         scale=1.0,
     )
-    from ..inverse_contact_dynamics import build_interaction
+    from ping_pong_sim.simulation.inverse_contact_dynamics import build_interaction
 
     n = cand.surface.normal if cand else np.array([0.0, 0.0, 1.0])
     u = cand.surface.point_velocity if cand else np.zeros(3)
@@ -148,7 +148,7 @@ def make_case(seed=7, mode='reachable', scales=(0.6, 0.25, 45.0, 0.4), budget=25
         if report['simulation'][key] is not None:
             report['simulation'][key] = np.asarray(report['simulation'][key]).tolist()
     if interaction['measured_outgoing_velocity'] is not None:
-        from ..contact_search import score_contact
+        from ping_pong_sim.planning.contact_search import score_contact
 
         cost, errors, normalized = score_contact(
             interaction['measured_outgoing_velocity'], interaction['measured_outgoing_spin'], target

@@ -59,9 +59,9 @@ regeneration replaces it. Reload other tabs after changing the batch.
 
 ## Files and tests
 
-- src/ping_pong_sim/demos/multiview_demo.py and data/multiview_demo.html
-- docs/multiview-bearing.md — solver coordinates and timing contract
-- docs/multiview-comparison.md and docs/reports/multiview-comparison-20261207.md
+- src/ping_pong_sim/demos/multiview_demo.py and data/web/multiview_demo.html
+- docs/reference/multiview-bearing.md — solver coordinates and timing contract
+- docs/research/multiview-comparison.md and docs/reports/multiview-comparison-20261207.md
   — frozen 5,650-fit comparison, limitations and reproducible latency outlier
 
 Optional developer run:
@@ -73,9 +73,9 @@ This needs the package's Python dependencies and system Mesa OSMesa library.
 Native renderer tests:
 
     TEST_NATIVE_RENDER=1 MUJOCO_GL=osmesa python -m pytest \
-      tests/test_multiview_bearing.py tests/test_multiview_demo.py
+      tests/unit/estimation/test_multiview_bearing.py tests/integration/demos/test_multiview_demo.py
 
-Browser acceptance uses tools/validation/verify_multiview_demo.cjs and
+Browser acceptance uses tools/validation/browser/verify_multiview_demo.cjs and
 Playwright Chromium; it is optional for running the demo. The former dedicated container recipe is no longer maintained.
 
 ## Verification status

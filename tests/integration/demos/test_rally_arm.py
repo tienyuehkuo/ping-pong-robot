@@ -1,0 +1,147 @@
+"""Offline arm IK correctness, continuity diagnostics and independence."""
+
+from copy import deepcopy
+import os
+import numpy as np
+import pytest
+from scipy.spatial.transform import Rotation
+from ping_pong_sim.simulation.rally_arm import (
+    ArmFollower,
+    forward,
+    frame,
+    attach_arms,
+    arm_parts,
+    LINKS,
+)
+from ping_pong_sim.control.racket_motion import PersistentRacket
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_full_pose_roundtrip_and_rigid_link_mount_geometry(side):
+    follower = ArmFollower(side)
+    for t in np.linspace(0, 1, 101):
+        q = np.array(
+            [2.4 + 0.2 * t, 0.8 + 0.1 * t, -1.5 + 0.2 * t, 0.3 * t, 0.2 + 0.3 * t, -0.4 * t]
+        )
+        expected = forward(side, q)
+        state = follower.solve(expected['tool'], expected['rotation'])
+        actual = forward(side, state['joints_rad'])
+        np.testing.assert_allclose(actual['tool'], expected['tool'], atol=1e-9)
+        np.testing.assert_allclose(actual['rotation'], expected['rotation'], atol=1e-9)
+        assert state['reachable']
+        assert np.isclose(np.linalg.norm(actual['elbow'] - actual['base']), LINKS[0])
+        assert np.isclose(np.linalg.norm(actual['wrist'] - actual['elbow']), LINKS[1])
+        assert np.isclose(np.linalg.norm(actual['tool'] - actual['wrist']), 0.10)
+
+
+def test_mirrored_arm_preserves_proper_orientation_and_selected_dimensions():
+    q = [2.5, 0.8, -1.5, 0.2, 0.4, -0.3]
+    a, b = forward(1, q), forward(-1, q)
+    mirror = np.diag([-1, -1, 1.0])
+    for key in ('base', 'elbow', 'wrist', 'tool', 'rotation'):
+        np.testing.assert_allclose(b[key], mirror @ a[key])
+    assert np.isclose(np.linalg.det(b['rotation']), 1)
+    ready = PersistentRacket(1).ready
+    assert ArmFollower(1).solve(ready.position, ready.rotation)['reachable']
+
+
+def test_nearest_branch_does_not_flip_across_angle_wrap():
+    follower = ArmFollower(1)
+    states = []
+    for t in np.linspace(0, 1, 401):
+        q = [3.0 + 0.3 * t, 0.7, -1.4, 3.0 + 0.3 * t, 0.3, -0.4]
+        fk = forward(1, q)
+        states.append(follower.solve(fk['tool'], fk['rotation'])['joints_rad'])
+    assert np.max(abs(np.diff(states, axis=0))) < 0.01
+
+
+@pytest.mark.parametrize('pitch', [-np.pi / 2, np.pi / 2])
+def test_exact_wrist_singularity_keeps_full_pose_and_flags_it(pitch):
+    q = [2.4, 0.8, -1.5, 0.8, pitch, -0.3]
+    fk = forward(1, q)
+    state = ArmFollower(1).solve(fk['tool'], fk['rotation'])
+    np.testing.assert_allclose(
+        forward(1, state['joints_rad'])['rotation'], fk['rotation'], atol=1e-8
+    )
+    assert 'near_singularity' in state['flags']
+
+
+def test_unreachable_target_is_not_hidden_by_stretched_links():
+    f = ArmFollower(1)
+    p = np.array([5.0, 0, 0.4])
+    R = np.eye(3)
+    state = f.solve(p, R)
+    assert not state['reachable'] and 'unreachable' in state['flags']
+    assert state['position_error_m'] > 1.0
+    parts = arm_parts(1, state, dict(position=p.tolist()))
+    assert any(p['role'] == 'unreachable_gap' for p in parts if 'role' in p)
+    lengths = [
+        np.linalg.norm(np.subtract(p['a'], p['b']))
+        for p in parts
+        if p.get('role') in ('upper_arm', 'forearm')
+    ]
+    np.testing.assert_allclose(lengths, [0.57, 0.57], atol=1e-9)
+
+
+def fixture():
+    motion = {s: PersistentRacket(s) for s in (1, -1)}
+    motion[1].prepare(0, 0.7, [1.4, 0.1, 0.3], [-1, 0, 0], [-2, 0, 0])
+    result = []
+    for t in np.linspace(0, 0.5, 121):
+        sample = dict(time_s=float(t), qpos=[1, 2, 3], position=[9, 8, 7], rackets={})
+        for side, m in motion.items():
+            s, _ = m.evaluate(t)
+            sample['rackets'][str(side)] = dict(
+                position=s.position.tolist(),
+                quaternion=np.roll(Rotation.from_matrix(s.rotation).as_quat(), 1).tolist(),
+            )
+        result.append(sample)
+    return result
+
+
+def test_recorded_attachment_is_offline_readonly_and_exports_rates_and_limits():
+    samples = fixture()
+    original = deepcopy(samples)
+    report = attach_arms(samples)
+    assert report['concept'] == 'serial6'
+    assert 'Not evaluated' in report['collision_status']
+    for before, after in zip(original, samples):
+        assert {k: v for k, v in after.items() if k != 'arms'} == before
+        for state in after['arms'].values():
+            assert np.isfinite(state['joints_rad']).all()
+            assert (
+                len(state['sampled_velocity_rad_s'])
+                == len(state['sampled_acceleration_rad_s2'])
+                == 6
+            )
+    assert any(s['arms']['1']['speed_limit_axes'] for s in samples)
+    assert report['sides']['1']['max_position_error_m'] < 1e-8
+    import json
+
+    json.dumps(dict(samples=samples, report=report), allow_nan=False)
+
+
+def test_invalid_inputs_and_chronology_rejected():
+    with pytest.raises(ValueError):
+        ArmFollower(0)
+    with pytest.raises(ValueError):
+        ArmFollower(1).solve([float('nan'), 0, 0], np.eye(3))
+    with pytest.raises(ValueError):
+        ArmFollower(1).solve([1, 0, 0], np.zeros((3, 3)))
+    with pytest.raises(ValueError):
+        attach_arms([dict(time_s=0), dict(time_s=0)])
+
+
+@pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER') != '1', reason='native rendering opt in')
+def test_native_recorded_rackets_with_arm_followers_render_distinct_frames():
+    from ping_pong_sim.simulation.rally_world import RallyWorld
+    from ping_pong_sim.demos.rally_demo import render_playback
+
+    world = RallyWorld(20261207, 0)
+    world.record_final_sample()
+    world.motion[1].prepare(0, 0.7, [1.4, 0.1, 0.3], [-1, 0, 0], [-2, 0, 0])
+    world.advance(0.3)
+    samples = [world.samples[0], world.samples[-1]]
+    attach_arms(samples)
+    assets = render_playback(world.xml, samples, [])
+    assert assets[(2, 0, False)] != assets[(2, 1, False)]

@@ -1,5 +1,7 @@
 """Local Docker-friendly paired bearing estimator bench; native MuJoCo replay."""
 
+from ping_pong_sim.simulation.free_flight import world_samples
+
 import argparse
 import io
 import json
@@ -12,11 +14,11 @@ from urllib.parse import parse_qs, urlsplit
 import mujoco
 import numpy as np
 from PIL import Image
-from .bearing_demo import XML
-from ..ball_physics import Aerodynamics
-from ..bearing_aero import estimate as mono_estimate
-from ..multiview_bearing import Observer, estimate as multi_estimate
-from ..experiments.multiview_comparison import launch
+from ping_pong_sim.simulation.bearing_scene import XML
+from ping_pong_sim.physics.ball_physics import Aerodynamics
+from ping_pong_sim.estimation.bearing_aero import estimate as mono_estimate
+from ping_pong_sim.estimation.multiview_bearing import Observer, estimate as multi_estimate
+from ping_pong_sim.scenarios.bearing import launch
 
 FRAMES = 31
 METHODS = ('mono', 'two')
@@ -29,34 +31,6 @@ def validate(noise, window, baseline, seed, size):
         raise ValueError('noise 0..0.01 rad, window 0.1/0.2/0.3/0.5 s, baseline 0.05..1.5 m')
     if not 0 <= seed <= 2147480000 or not 1 <= size <= 30:
         raise ValueError('seed 0..2147480000 and cases 1..30 required')
-
-
-def world_samples(state, times):
-    """Actually step a free MuJoCo sphere; no predictor state substitution."""
-    model = mujoco.MjModel.from_xml_string(XML)
-    data = mujoco.MjData(model)
-    data.qpos[:3] = state.position
-    data.qvel[:3] = state.velocity
-    data.qvel[3:6] = state.spin  # identity initial orientation
-    aero = Aerodynamics()
-    ball = model.body('ball').id
-    velocity = np.zeros(6)
-    positions, spins = [], []
-    mujoco.mj_forward(model, data)
-    for t in times:
-        while data.time < t - 1e-12:
-            model.opt.timestep = min(0.0001, t - data.time)
-            mujoco.mj_step1(model, data)
-            mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, ball, velocity, 0)
-            force, torque = aero.wrench(velocity[3:], velocity[:3])
-            data.xfrc_applied[ball, :3] = force
-            data.xfrc_applied[ball, 3:] = torque
-            mujoco.mj_step2(model, data)
-        mujoco.mj_forward(model, data)
-        mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, ball, velocity, 0)
-        positions.append(data.qpos[:3].copy())
-        spins.append(velocity[:3].copy())
-    return model, data, np.asarray(positions), np.asarray(spins)
 
 
 def make_case(noise=0.001, window=0.2, baseline=1.2, seed=20261231, index=0):
@@ -342,7 +316,9 @@ def handler(cases, batch):
                         raise ValueError('case index')
                     if url.path == '/':
                         content = (
-                            files('ping_pong_sim.data').joinpath('multiview_demo.html').read_bytes()
+                            files('ping_pong_sim.data')
+                            .joinpath('web/multiview_demo.html')
+                            .read_bytes()
                         )
                         mime = 'text/html; charset=utf-8'
                     elif url.path == '/batch':

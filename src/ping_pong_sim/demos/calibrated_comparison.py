@@ -4,19 +4,26 @@ import argparse, base64, io, json, os
 from dataclasses import replace
 from pathlib import Path
 import numpy as np
-from ..calibrated_contact import CalibratedContactLaw, predict_controller_contact
-from ..surface_contact import ContactLaw, SurfaceContact
-from ..forward_flight import BallState, predict_states
-from ..inverse_shot import PositionGoal, ScalarGoal, score_state
-from ..direct_contact import search_direct_contact, DirectContactConfig
-from .interception_demo import state_target, serial
-from ..interception_dynamics import execute
-from .solver_comparison import ComparisonRenderer, ComparisonServer, DEFAULT_SCALES
+from ping_pong_sim.physics.calibrated_contact import (
+    CalibratedContactLaw,
+    predict_controller_contact,
+)
+from ping_pong_sim.physics.surface_contact import ContactLaw, SurfaceContact
+from ping_pong_sim.physics.forward_flight import BallState, predict_states
+from ping_pong_sim.planning.inverse_shot import PositionGoal, ScalarGoal, score_state
+from ping_pong_sim.planning.direct_contact import search_direct_contact, DirectContactConfig
+from ping_pong_sim.demos.interception_demo import state_target, serial
+from ping_pong_sim.simulation.interception_dynamics import execute
+from ping_pong_sim.demos.solver_comparison import (
+    ComparisonRenderer,
+    ComparisonServer,
+    DEFAULT_SCALES,
+)
 
 MODEL = Path(
     os.environ.get(
         'CALIBRATED_CONTACT_MODEL',
-        str(Path(__file__).resolve().parents[1] / 'data' / 'calibrated-contact.json'),
+        str(Path(__file__).resolve().parents[1] / 'data' / 'models' / 'calibrated-contact.json'),
     )
 )
 
@@ -25,8 +32,8 @@ def make_comparison(
     seed=0, mode='benchmark', scales=DEFAULT_SCALES, *, budget=1400, model_path=MODEL
 ):
     # Shared deterministic acquisition harness, no per-shot world feedback.
-    from ping_pong_sim.experiments.run_interception_batch import scenario
-    from ping_pong_sim.experiments.run_paired_batch import metrics
+    from ping_pong_sim.scenarios.interception import scenario
+    from ping_pong_sim.evaluation.contact_metrics import metrics
 
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 324:
         raise ValueError('Shot index must be0–323')

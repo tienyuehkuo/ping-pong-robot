@@ -10,7 +10,7 @@ docker compose up --build
 
 Open http://localhost:8776. One application runs table-contact measurements, RGB camera estimation, timing diagnostics, physical return, and historical simultaneous solver comparison. Switch experiments without losing seed/case/stress/timing/target settings. Each recorded run exports configuration, world-profile hashes and diagnostics. The default pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
 
-[Lab instructions and limitations](docs/demos/lab.md) · [All demos](docs/demos/README.md) · [Architecture and layout](docs/repository-layout.md) · [Documentation index](docs/README.md)
+[Lab instructions and limitations](docs/demos/lab.md) · [All demos](docs/demos/README.md) · [Architecture and layout](docs/architecture/repository-layout.md) · [Documentation index](docs/README.md)
 
 ### Current boundaries
 
@@ -24,7 +24,7 @@ Open http://localhost:8776. One application runs table-contact measurements, RGB
 
 ## Concurrent scheduling
 
-The default physical-return demo uses independent persistent **processes** for image detection, flight estimation and return planning, each with numerical-library threading limited to one. Linux uses disjoint lane CPU affinities when at least four CPUs are allowed; macOS and smaller hosts remain OS-scheduled. This reduces cross-lane GIL/CPU contention without changing the solvers. See the [measured contention comparison](docs/reports/process-isolation-20261218.md). Every delivered camera frame is retained; estimation continues while planning runs. Each plan owns a private estimate snapshot and takes the newest completed estimate when ready; only redundant requests coalesce. Same-segment estimation refits use warm starts. The opt-in [anytime pipeline prototype](docs/reports/anytime-pipeline-20261212.md) also publishes validated intermediate estimates and feasible return-hit candidates. An experimental, default-off iteration-boundary refresh policy is available in the physical demo; see the [measured comparison](docs/reports/estimator-refresh-20261212.md). [Scheduling and measurement boundaries](docs/concurrent-scheduling.md). Adaptive interception timing is not included.
+The default physical-return demo uses independent persistent **processes** for image detection, flight estimation and return planning, each with numerical-library threading limited to one. Linux uses disjoint lane CPU affinities when at least four CPUs are allowed; macOS and smaller hosts remain OS-scheduled. This reduces cross-lane GIL/CPU contention without changing the solvers. See the [measured contention comparison](docs/reports/process-isolation-20261218.md). Every delivered camera frame is retained; estimation continues while planning runs. Each plan owns a private estimate snapshot and takes the newest completed estimate when ready; only redundant requests coalesce. Same-segment estimation refits use warm starts. The opt-in [anytime pipeline prototype](docs/reports/anytime-pipeline-20261212.md) also publishes validated intermediate estimates and feasible return-hit candidates. An experimental, default-off iteration-boundary refresh policy is available in the physical demo; see the [measured comparison](docs/reports/estimator-refresh-20261212.md). [Scheduling and measurement boundaries](docs/reference/concurrent-scheduling.md). Adaptive interception timing is not included.
 
 ## Develop and test
 
@@ -33,7 +33,7 @@ python -m pip install -e ".[test]"
 python -m pytest -q
 ```
 
-Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also needs OSMesa and `MUJOCO_GL=osmesa`. See [verification workflow](docs/repository-layout.md#verification). Installed wheels include runtime assets; generated reports are not runtime dependencies.
+Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also needs OSMesa and `MUJOCO_GL=osmesa`. See [verification workflow](docs/architecture/repository-layout.md#verification). Installed wheels include runtime assets; generated reports are not runtime dependencies.
 
 ## Where things live
 
@@ -49,8 +49,8 @@ Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also nee
 
 Open **[/lab/arms/](http://localhost:8776/lab/arms/)** for [ten distinct ping-pong mechanisms with synchronized native movement animations](docs/demos/arms.md). These are kinematic concept designs, not actuator/contact validation.
 
-[Initial arm-design exploration](docs/arm-design-exploration.md) compares a five-axis Cartesian baseline with serial and parallel alternatives, using reproducible saved-plan demand measurements. These are candidate designs, not validated hardware.
+[Initial arm-design exploration](docs/research/arm-design-exploration.md) compares a five-axis Cartesian baseline with serial and parallel alternatives, using reproducible saved-plan demand measurements. These are candidate designs, not validated hardware.
 
 ## Research and older demos
 
-Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for the recommended pipeline. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/project-overview.md).
+Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for the recommended pipeline. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/research/project-overview.md).

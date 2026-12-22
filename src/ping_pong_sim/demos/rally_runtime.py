@@ -3,8 +3,8 @@
 import heapq
 import random
 
-from ..autonomous_return import AutonomousReturnPeer
-from .rgb_table_scene import capture_schedule
+from ping_pong_sim.control.autonomous_return import AutonomousReturnPeer
+from ping_pong_sim.simulation.table_scene import capture_schedule
 
 
 def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnPeer):
@@ -15,7 +15,7 @@ def run_autonomous_world(world, renderer, config, peer_factory=AutonomousReturnP
     budget = int(config.get('rally_turns', 8))
     if not 1 <= budget <= 24:
         raise ValueError('rally_turns must be 1..24')
-    from ..virtual_time import TimingConfig
+    from ping_pong_sim.control.timing_config import TimingConfig
 
     timing = TimingConfig(**config['timing'])
     events, accepted, rejected = [], [], []

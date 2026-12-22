@@ -4,6 +4,8 @@ Both panes use native MuJoCo rendering of recorded states. The simulated
 trajectory is independently stepped and never overwritten with predictor states.
 """
 
+from ping_pong_sim.simulation.contact_material import DAMPING, REFERENCE_E, STIFFNESS
+
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlsplit
@@ -18,14 +20,10 @@ import time
 
 import numpy as np
 
-from ping_pong_sim.ball_physics import MASS, INERTIA, RADIUS, TIMESTEP, CONTACT_SOLIMP
+from ping_pong_sim.physics.ball_physics import MASS, INERTIA, RADIUS, TIMESTEP, CONTACT_SOLIMP
 from ping_pong_sim.demos.contact_demo import sample_cases
-from ping_pong_sim.surface_contact import ContactLaw, SurfaceContact, predict_contact
+from ping_pong_sim.physics.surface_contact import ContactLaw, SurfaceContact, predict_contact
 
-STIFFNESS = 1e8
-DAMPING = 1000.0
-ZETA = DAMPING / (2 * math.sqrt(STIFFNESS))
-REFERENCE_E = math.exp(-math.pi * ZETA / math.sqrt(1 - ZETA**2))
 ALLOWED_TIMESTEPS = (TIMESTEP, TIMESTEP / 2)
 LEAD_TIME = 0.1
 DURATION = 0.26
@@ -284,7 +282,9 @@ def make_handler(builder=build_clip):
         def do_GET(self):
             url = urlsplit(self.path)
             if url.path == '/':
-                body = files('ping_pong_sim.data').joinpath('contact_comparison.html').read_bytes()
+                body = (
+                    files('ping_pong_sim.data').joinpath('web/contact_comparison.html').read_bytes()
+                )
                 return self.reply(200, body, 'text/html; charset=utf-8')
             if url.path not in ('/api/clip', '/api/render'):
                 return self.reply(404, {'error': 'Not found'})
