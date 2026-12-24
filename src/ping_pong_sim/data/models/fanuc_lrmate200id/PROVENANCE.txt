@@ -1,0 +1,12 @@
+FANUC LR Mate 200iD trial candidate — ROS-Industrial model assets
+
+Source repository: https://github.com/ros-industrial/fanuc
+Package: fanuc_lrmate200id_support
+Source revision: d8f42bd73584b255df87098395512538882caea1 (noetic-devel)
+Files copied: meshes/lrmate200id/visual/{base_link,link_1,...,link_6}.stl
+License: BSD-3-Clause; see LICENSE (TU Delft Robotics Institute, 2012-2015).
+
+The package documents these assets as community support based on the FANUC
+LR Mate 200iD manuals. They are a trial candidate only; they do not confirm the
+exact robot in any photograph or physical installation. No vendor validation,
+actuation, or hardware feasibility is implied.
