@@ -9,7 +9,7 @@ unchanged. The previous one-sided app remains available with
 `ping-pong-gazebo --single-return` with the matching legacy `return.sdf` world;
 its camera/joint topics differ from the default two-arm rally world.
 
-The page provides **Check both arms**, **Start rally**, and **Stop / hold**.
+The page provides **Check both arms**, **Check ball bounce**, **Start rally**, and **Stop / hold**.
 `GET /api/status` reports `clock`, `arms` keyed by `1` and `-1` (including
 fresh measured feedback), four independent camera counters keyed by `side:camera`,
 peer frame/command counters, and evaluator-only contact/telemetry records.
@@ -92,6 +92,40 @@ does not establish successful camera-driven rallies or predictor/world parity.
 The Docker build runs compiled CTest parity checks against fixtures verified
 from the existing Python models. Native compilation and runtime must still pass
 on the deployment host; local Python fixtures are not native physics acceptance.
+
+### Measured ball-bounce checks
+
+With the simulator unpaused and the rally stopped, **Check ball bounce** issues
+one zero-spin drop with 30 cm initial bottom clearance over the table, holding
+the arms and leaving both peers inactive. It retains incoming/outgoing vertical
+velocity, restitution, rebound apex and penetration measurements. Normal status
+shows only the short result; detailed gates remain in Technical diagnostics.
+`POST /api/physics-check` accepts `clearance_m` from 0.1 to 0.6;
+`GET /api/status` exposes `physics_check`. Launch acknowledgement and a velocity
+reversal alone cannot pass: independent native ball/table contact evidence is
+also required. Stop/reset or a simulation-clock reset clears the old report.
+
+Run the one-drop deployed-runtime acceptance check inside the container:
+
+```sh
+docker compose --profile gazebo exec gazebo /opt/venv/bin/python -m ping_pong_sim.experiments.gazebo_physics_acceptance --url http://127.0.0.1:8081
+```
+
+This commands exactly one drop and always resets afterward. Numeric gates are
+absolute restitution error ≤0.03 from the provisional reference, peak-height
+error ≤max(1 cm, 5% of the ideal ballistic rebound), and penetration ≤4 mm. The
+ideal peak is a numerical sanity reference; it does not calibrate a real ball
+or table and does not remove drag from the live world. Missing/late evidence,
+timeout, or a failed gate returns a nonzero exit; no successful-shot retry.
+
+In addition to formula parity, the Docker build runs an isolated native DART
+gate with the same ball/table/plugin assets and no robot/camera rendering load:
+fixed 10/30/60 cm drops, nonzero solver-contact callback evidence, and at least
+100 ms of contact-free published-model flight compared against the independent
+Python force law/RK4 integration (2 mm position, 0.02 m/s velocity limits). Its
+transport partition is private, its child server is bounded and cleaned up, and
+failure includes the server log tail. This reduced gate does not establish
+full-scene real-time performance, racket accuracy, or a successful rally.
 
 Start Docker Desktop with Linux containers, then from the repository root:
 

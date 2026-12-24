@@ -56,4 +56,7 @@ assert.match(compact, /Arm 1: finished, moved 15.0°/);
 assert.ok(compact.length < 200);
 assert.match(vm.runInContext("liveSummary({clock:{connected:true,paused:true}})", context), /Gazebo paused/);
 assert.match(vm.runInContext("liveSummary({clock:{connected:true},running:true})", context), /Rally running/);
+assert.match(vm.runInContext("actionSummary({stage:'physics_check_started'},true)", context), /dropping the ball/);
+assert.match(vm.runInContext("liveSummary({physics_check:{phase:'finished',passed:true,measured_restitution:.85,peak_clearance_m:.22}})", context), /Bounce passed — e 0.850, rebound 22.0 cm/);
+assert.match(vm.runInContext("liveSummary({physics_check:{phase:'failed',failed_reason:'no_bounce'}})", context), /Bounce failed: no_bounce/);
 console.log('Gazebo arm-check status unit cases passed (not native motion acceptance).');

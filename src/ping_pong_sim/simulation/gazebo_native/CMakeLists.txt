@@ -44,5 +44,9 @@ if(BUILD_TESTING)
     "${REFERENCE_DIR}/gazebo_aerodynamics_parity.json")
   add_test(NAME contact_reference_parity COMMAND ball_contact_parity
     "${REFERENCE_DIR}/gazebo_contact_parity.json")
+  add_test(NAME native_ball_physics COMMAND "${Python3_EXECUTABLE}" -m
+    ping_pong_sim.experiments.gazebo_native_physics_test
+    --plugin-path "$<TARGET_FILE_DIR:ping_pong_gazebo_native>" --timeout 30)
+  set_tests_properties(native_ball_physics PROPERTIES TIMEOUT 40)
 endif()
 install(TARGETS ping_pong_gazebo_native LIBRARY DESTINATION lib)

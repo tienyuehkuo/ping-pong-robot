@@ -15,6 +15,7 @@ details{margin-top:1rem}summary{cursor:pointer;color:#9ca3af}details pre{max-hei
 <p>Two camera-only peers control two measured FANUC arms. World telemetry is shown for evaluation only. Arm masses, inertias and efforts are approximate simulation values, not FANUC specifications.</p>
 <p><a id="vnc" href="#">Open native Gazebo desktop (noVNC)</a></p>
 <button onclick="post('/api/robot-check')">Check both arms</button>
+<button onclick="post('/api/physics-check')">Check ball bounce</button>
 <button onclick="post('/api/launch')">Start rally</button>
 <button onclick="post('/api/reset')">Stop / hold</button>
 <p>Arm check: ±15° base swivel and return, about 6 simulation seconds. Unpause Gazebo first.</p>
@@ -44,6 +45,7 @@ function actionSummary(result,ok){
   return rejected.length?'Arm check rejected for arm '+rejected.join(', ')+'. See motion status below.':'Arm check requested — watch both bases swivel.';
  }
  if(result.stage==='rally_started')return 'Rally started.';
+ if(result.stage==='physics_check_started')return 'Bounce check started — dropping the ball from 30 cm.';
  if(result.stage==='reset_sent')return 'Stopped / holding. Ball reset.';
  return 'Request acknowledged.';
 }
@@ -57,7 +59,14 @@ function liveSummary(s){
   const phase=check.phase==='finished'?'finished':check.phase==='running'?'checking':check.phase==='feedback_stale'?'feedback stale':'waiting for end feedback';
   return 'Arm '+side+': '+phase+', '+motion;
  });
- return [state,...arms].join(' · ');
+ const check=s.physics_check;
+ let bounce='';
+ if(check){
+  if(check.phase==='finished')bounce='Bounce '+(check.passed?'passed':'failed')+' — e '+(check.measured_restitution??NaN).toFixed(3)+', rebound '+(100*(check.peak_clearance_m??NaN)).toFixed(1)+' cm';
+  else if(check.phase==='failed')bounce='Bounce failed: '+check.failed_reason;
+  else bounce='Bounce check: '+check.phase;
+ }
+ return [state,...arms,bounce].filter(Boolean).join(' · ');
 }
 function armCheckSummary(s){
  const lines=s.clock?.paused?['Gazebo is paused; unpause to move.']:[];
