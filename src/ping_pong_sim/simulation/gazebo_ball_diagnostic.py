@@ -3,7 +3,7 @@
 from __future__ import annotations
 import math
 from typing import Any
-from ping_pong_sim.physics.world_profile import WORLD_PROFILE
+from ping_pong_sim.simulation.gazebo_physics_profile import native_contact_profile
 
 
 class BallBounceDiagnostic:
@@ -20,8 +20,10 @@ class BallBounceDiagnostic:
         clearance_m=0.3,
         table_height_m=0.76,
         radius_m=0.02,
-        expected_restitution=WORLD_PROFILE.reference_restitution,
+        expected_restitution=None,
     ):
+        if expected_restitution is None:
+            expected_restitution = native_contact_profile()['reference_restitution']
         if (
             not all(
                 self._finite(v)
@@ -189,6 +191,6 @@ class BallBounceDiagnostic:
                 restitution_abs=0.03,
                 peak_height_m=peak_tol,
                 max_penetration_m=0.004,
-                peak_model_note='Ideal ballistic rebound; drag/contact dissipation may affect peak height.',
+                peak_model_note='Native gravity-only ballistic rebound; finite solver steps affect measured peak height.',
             ),
         )

@@ -1,18 +1,20 @@
-"""Build-time source data for native physics; no controller/world-state access."""
+"""Read native SDF material settings for independent bounce diagnostics."""
 
 from importlib.resources import files
 import json
-
-from ping_pong_sim.physics.world_profile import WORLD_PROFILE
+import xml.etree.ElementTree as ET
 
 
 def native_contact_profile():
+    world = ET.fromstring(files('ping_pong_sim.data').joinpath('gazebo/return.sdf').read_text())
+    ball = world.find("world/model[@name='ball']/link/collision/surface")
+    table = world.find("world/model[@name='table']/link/collision/surface")
+    # DART multiplies the two SDF material restitution coefficients.
     return dict(
-        reference_restitution=WORLD_PROFILE.reference_restitution,
-        reference_friction=float(WORLD_PROFILE.friction.split()[0]),
-        inaba=json.loads(
-            files('ping_pong_sim.data').joinpath('reference/inaba2017.json').read_text()
-        ),
+        reference_restitution=float(ball.findtext('bounce/restitution_coefficient'))
+        * float(table.findtext('bounce/restitution_coefficient')),
+        reference_friction=float(table.findtext('friction/ode/mu')),
+        source='Native Gazebo SDF materials; provisional, not measured calibration',
         racket_scope='Provisional rigid contact; blade rigidity and spin transfer uncalibrated',
     )
 

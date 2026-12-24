@@ -4,8 +4,62 @@ import threading
 import xml.etree.ElementTree as ET
 
 import pytest
+import numpy as np
 
 from ping_pong_sim.experiments import gazebo_native_physics_test as gate
+
+
+def ballistic_samples():
+    return [
+        dict(
+            time_s=100 + t,
+            ball_position=[-0.6 + 8 * t, 0, 3 - 0.5 * 9.81 * t * t],
+            ball_velocity=[8, 0, -9.81 * t],
+            ball_spin=[0, 100, 0],
+            physics=gate.NATIVE_PHYSICS.copy(),
+        )
+        for t in (0, 0.05, 0.1)
+    ]
+
+
+def test_native_flight_matches_independent_ballistics_and_constant_spin():
+    errors = gate.flight_reference_errors(ballistic_samples())
+    assert max(errors.values()) < 1e-10
+
+
+def test_native_flight_detects_extra_forces_and_spin_decay():
+    samples = ballistic_samples()
+    samples[-1]['ball_position'][1] += 0.01
+    samples[-1]['ball_velocity'][0] -= 0.1
+    samples[-1]['ball_spin'][1] -= 1
+    errors = gate.flight_reference_errors(samples)
+    assert errors['max_position_error_m'] > 0.002
+    assert errors['max_velocity_error_m_s'] > 0.02
+    assert errors['max_spin_error_rad_s'] > 0.02
+
+
+def test_native_flight_rejects_short_nonfinite_and_reordered_evidence():
+    with pytest.raises(gate.NativePhysicsFailure, match='100 ms'):
+        gate.flight_reference_errors(ballistic_samples()[:2])
+    samples = ballistic_samples()
+    samples[1]['ball_velocity'][0] = np.nan
+    with pytest.raises(gate.NativePhysicsFailure, match='finite'):
+        gate.flight_reference_errors(samples)
+    samples = ballistic_samples()
+    samples.insert(2, samples[1])
+    with pytest.raises(gate.NativePhysicsFailure, match='increasing'):
+        gate.flight_reference_errors(samples)
+
+
+def test_native_physics_metadata_rejects_previous_custom_plugin():
+    gate.require_native_physics(ballistic_samples())
+    for field, value in [('contact_profile', 'inaba2017'), ('aerodynamics_profile', 'conti2026')]:
+        samples = ballistic_samples()
+        samples[-1]['physics'][field] = value
+        with pytest.raises(gate.NativePhysicsFailure, match='native-only'):
+            gate.require_native_physics(samples)
+    with pytest.raises(gate.NativePhysicsFailure, match='native-only'):
+        gate.require_native_physics([])
 
 
 def test_native_world_preserves_contact_system_publication_topic():

@@ -6,7 +6,6 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from ping_pong_sim.physics.world_profile import WORLD_PROFILE
 from ping_pong_sim.physics.contact_models import InabaTableContact
 from ping_pong_sim.physics.literature_models import UnsupportedRegime
 from ping_pong_sim.simulation.gazebo_physics_profile import native_contact_profile
@@ -43,7 +42,7 @@ def test_both_materials_supply_nonzero_dart_pair_restitution(rally):
     table_e = float(table.findtext('surface/bounce/restitution_coefficient'))
     # DART's DefaultContactSurfaceHandler multiplies the two coefficients.
     assert ball_e == 1.0
-    assert ball_e * table_e == pytest.approx(WORLD_PROFILE.reference_restitution)
+    assert ball_e * table_e == pytest.approx(0.8544678930067565)
     assert float(world.findtext('physics/max_step_size')) <= 0.00025
     assert (
         world.findtext("plugin[@name='gz::sim::systems::Physics']/engine/filename")
@@ -59,13 +58,16 @@ def test_both_materials_supply_nonzero_dart_pair_restitution(rally):
     assert len(rackets) == (2 if rally else 1)
     for racket in rackets:
         racket_e = float(racket.findtext('surface/bounce/restitution_coefficient'))
-        assert ball_e * racket_e == pytest.approx(WORLD_PROFILE.reference_restitution)
+        assert ball_e * racket_e == pytest.approx(0.8544678930067565)
         assert float(racket.findtext('surface/friction/ode/mu')) == 0.3
 
 
-def test_native_contact_source_profile_and_fixtures_match_existing_python_models():
+def test_retained_contact_fixtures_match_offline_literature_models():
     profile = native_contact_profile()
-    assert profile['reference_restitution'] == WORLD_PROFILE.reference_restitution
+    assert profile['reference_restitution'] == pytest.approx(0.8544678930067565)
+    assert profile['reference_friction'] == 0.3
+    assert 'SDF materials' in profile['source']
+    assert 'inaba' not in profile
     fixture = json.loads(
         files('ping_pong_sim.data').joinpath('reference/gazebo_contact_parity.json').read_text()
     )
@@ -83,12 +85,15 @@ def test_native_contact_source_profile_and_fixtures_match_existing_python_models
             assert case['friction'] == profile['reference_friction']
 
 
-@pytest.mark.parametrize('profile', ['conti2026', 'spindoe', 'baseline', 'off'])
-def test_native_flight_profile_is_explicit_and_unknown_profiles_reject(profile):
-    world = ET.fromstring(rally_world_sdf(aerodynamics_profile=profile)).find('world')
-    assert (
-        world.findtext("plugin[@name='ping_pong_sim::GazeboReturnSystem']/aerodynamics_profile")
-        == profile
+@pytest.mark.parametrize('rally', [False, True])
+def test_world_has_no_custom_aerodynamic_or_contact_profile(rally):
+    root = ET.fromstring(
+        rally_world_sdf()
+        if rally
+        else files('ping_pong_sim.data').joinpath('gazebo/return.sdf').read_text()
     )
-    with pytest.raises(ValueError, match='unknown'):
-        rally_world_sdf(aerodynamics_profile='invented')
+    assert not root.findall('.//aerodynamics_profile')
+    assert not root.findall('.//contact_profile')
+    assert root.find("world/model[@name='ball']/plugin") is None
+    with pytest.raises(TypeError, match='aerodynamics_profile'):
+        rally_world_sdf(aerodynamics_profile='conti2026')

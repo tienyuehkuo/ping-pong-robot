@@ -25,8 +25,6 @@ from importlib.resources import files
 
 from ping_pong_sim.simulation.gazebo_ball_diagnostic import BallBounceDiagnostic
 from ping_pong_sim.simulation.gazebo_transport import contact_rows
-from ping_pong_sim.physics.ball_physics import MASS, INERTIA
-from ping_pong_sim.physics.literature_models import PublishedAerodynamics
 
 
 class NativePhysicsFailure(RuntimeError):
@@ -34,6 +32,9 @@ class NativePhysicsFailure(RuntimeError):
 
 
 CLEARANCES_M = (0.1, 0.3, 0.6)
+NATIVE_PHYSICS = dict(
+    engine='dartsim', contact_profile='sdf-materials', aerodynamics_profile='none-native-only'
+)
 
 
 def assemble_native_world(source: str | bytes) -> str:
@@ -161,33 +162,54 @@ def _start_native(world_path: Path, plugin_path: Path, *, popen=subprocess.Popen
 
 
 def flight_reference_errors(samples):
-    """Integrate the existing Python force law from the first observed state."""
-    if len(samples) < 2 or samples[-1]['time_s'] - samples[0]['time_s'] < 0.1:
+    """Compare native free flight with independent closed-form ballistic motion."""
+    if len(samples) < 2 or samples[-1]['time_s'] - samples[0]['time_s'] < 0.1 - 1e-9:
         raise NativePhysicsFailure('at least 100 ms of acknowledged flight required')
-    model = PublishedAerodynamics(boundary_policy='published')
     first = samples[0]
-    state = np.r_[first['ball_position'], first['ball_velocity'], first['ball_spin']]
-    t = first['time_s']
-    max_position, max_velocity = 0.0, 0.0
-
-    def derivative(x):
-        force, torque = model.wrench(x[3:6], x[6:9])
-        return np.r_[x[3:6], force / MASS + [0, 0, -9.81], torque / INERTIA]
-
-    for sample in samples[1:]:
-        while sample['time_s'] - t > 1e-12:
-            h = min(0.00025, sample['time_s'] - t)
-            a = derivative(state)
-            b = derivative(state + h * a / 2)
-            c = derivative(state + h * b / 2)
-            d = derivative(state + h * c)
-            state += h * (a + 2 * b + 2 * c + d) / 6
-            t += h
-        max_position = max(max_position, float(np.linalg.norm(state[:3] - sample['ball_position'])))
-        max_velocity = max(
-            max_velocity, float(np.linalg.norm(state[3:6] - sample['ball_velocity']))
+    initial = np.asarray(
+        [first['ball_position'], first['ball_velocity'], first['ball_spin']], dtype=float
+    )
+    if (
+        initial.shape != (3, 3)
+        or not np.isfinite(initial).all()
+        or not math.isfinite(first['time_s'])
+    ):
+        raise NativePhysicsFailure(
+            'initial flight state must contain finite three-vectors and time'
         )
-    return dict(max_position_error_m=max_position, max_velocity_error_m_s=max_velocity)
+    position, velocity, spin = initial
+    gravity = np.array([0.0, 0.0, -9.81])
+    max_position, max_velocity, max_spin = 0.0, 0.0, 0.0
+    previous_time = first['time_s']
+    for sample in samples[1:]:
+        if not math.isfinite(sample['time_s']) or sample['time_s'] <= previous_time:
+            raise NativePhysicsFailure('flight timestamps must be finite and increasing')
+        previous_time = sample['time_s']
+        dt = sample['time_s'] - first['time_s']
+        expected_position = position + dt * velocity + 0.5 * dt * dt * gravity
+        expected_velocity = velocity + dt * gravity
+        observed = np.asarray(
+            [sample['ball_position'], sample['ball_velocity'], sample['ball_spin']], dtype=float
+        )
+        if observed.shape != (3, 3) or not np.isfinite(observed).all():
+            raise NativePhysicsFailure('flight state must contain finite three-vectors')
+        max_position = max(max_position, float(np.linalg.norm(expected_position - observed[0])))
+        max_velocity = max(max_velocity, float(np.linalg.norm(expected_velocity - observed[1])))
+        max_spin = max(max_spin, float(np.linalg.norm(spin - observed[2])))
+    return dict(
+        max_position_error_m=max_position,
+        max_velocity_error_m_s=max_velocity,
+        max_spin_error_rad_s=max_spin,
+    )
+
+
+def require_native_physics(samples):
+    """Reject an older/custom-physics plugin rather than accepting its trajectory."""
+    if not samples or any(
+        any(sample.get('physics', {}).get(key) != value for key, value in NATIVE_PHYSICS.items())
+        for sample in samples
+    ):
+        raise NativePhysicsFailure('native-only DART/SDF physics metadata required')
 
 
 def run_gate(
@@ -249,20 +271,17 @@ def run_gate(
                     state = diag.status()
                 if state['phase'] != 'finished' or not state['passed']:
                     raise NativePhysicsFailure(f'trial {trial} clearance={clearance}: {state}')
-                # Explicit native callback count is independent corroboration.
+                # Contact evidence still comes from the native Contact system;
+                # a custom solver callback is neither installed nor required.
                 with run.lock:
                     samples = [s for s in run.latest['samples'] if s.get('trial') == trial]
-                counts = [s.get('physics', {}).get('native_contact_callbacks', 0) for s in samples]
-                if not counts or max(counts) <= 0:
-                    raise NativePhysicsFailure(
-                        f'trial {trial}: native contact callback count absent/zero'
-                    )
+                require_native_physics(samples)
                 reports.append(
                     {
                         'trial': trial,
                         'clearance_m': clearance,
                         'diagnostic': state,
-                        'native_contact_callbacks': max(counts),
+                        'physics': NATIVE_PHYSICS.copy(),
                     }
                 )
                 with run.lock:
@@ -298,9 +317,14 @@ def run_gate(
                 if len(flight) > 1 and flight[-1]['time_s'] - flight[0]['time_s'] >= 0.1:
                     break
                 time.sleep(min(0.005, max(0.0, deadline - clock())))
+            require_native_physics(flight)
             errors = flight_reference_errors(flight)
-            if errors['max_position_error_m'] > 0.002 or errors['max_velocity_error_m_s'] > 0.02:
-                raise NativePhysicsFailure(f'published flight integration mismatch: {errors}')
+            if (
+                errors['max_position_error_m'] > 0.002
+                or errors['max_velocity_error_m_s'] > 0.02
+                or errors['max_spin_error_rad_s'] > 0.02
+            ):
+                raise NativePhysicsFailure(f'native ballistic flight mismatch: {errors}')
             if run.latest['errors']:
                 raise NativePhysicsFailure(str(run.latest['errors'][-4:]))
         except Exception as exc:
@@ -314,7 +338,7 @@ def run_gate(
         'passed': True,
         'scope': 'headless_native_gazebo_dart_ball_physics',
         'trials': reports,
-        'published_flight': errors,
+        'ballistic_flight': errors,
         'wall_timeout_s': timeout_s,
     }
 
