@@ -145,8 +145,16 @@ Open **<http://localhost:8778>**. The page includes:
 - Evaluator-only physical hit, legal receive and opponent-table landing counts.
 - A direct link to the native Gazebo desktop through noVNC.
 
-The launch API accepts a reproducible seed; the page uses seed zero. The new
-page does not include the legacy single-return trajectory/error plots.
+The launch API accepts a reproducible seed; the page uses seed zero. Start rally
+releases one zero-spin ball horizontally from world `[-1.1, y, 1.10]` m with
+velocity `[2.8, vy, 0]` m/s. The seed varies only `y` (±0.15 m) and `vy`
+(±0.1 m/s). Independent gravity-only geometry puts the first table contact near
+`x=-0.385` m after 0.255 s, on the near half. This replaces the former 1.45 m
+release with 4 m/s upward velocity, whose ballistic arc overshot the table.
+These are fixed initial conditions, not trajectory corrections, outcome-screened
+retries, a robot-performed regulation serve, or proof of a successful rally.
+Native DART owns the rebound and all subsequent movement. The page does not
+include the legacy single-return trajectory/error plots.
 
 The native desktop is also available at
 <http://localhost:8777/vnc.html?autoconnect=true&resize=remote>.
@@ -256,9 +264,10 @@ then at most three time-spaced predicted candidates are tried. Every selected
 plan still needs full bounded IK and sampled joint-speed feasibility for the
 whole approach/strike/recovery; failures move to a later candidate only while
 its simulation deadline allows. The sphere is only a necessary reach filter,
-not an IK or collision guarantee. The fixed external launch intersects that
-conservative sphere around 0.80–0.89 s in the nominal no-spin flight model;
-this is geometry/flight analysis, not a per-shot outcome screen.
+not an IK or collision guarantee. The opening feed now contacts the near table
+half first; the former lob-based 0.80–0.89 s reach estimate no longer applies.
+Receiving-arm reachability and post-bounce interception need native execution
+evidence; the initial-flight geometry check does not establish either.
 
 The bounded IK trajectory is published as `gz.msgs.JointTrajectory` to
 `/model/fanuc_lrmate200id/joint_trajectory`; Gazebo Jetty's standard

@@ -113,13 +113,14 @@ class GazeboRallyApplication:
             self.physics_probe = None
         rng = np.random.default_rng(seed)
         try:
-            # One world-owned opening serve per run; no contact-driven relaunches.
+            # One initial feed; native DART owns all subsequent motion and contacts.
+            # Release horizontally over the near half, not the former high lob.
             self.transport.publish(
                 dict(
                     action='launch',
                     trial=started['generation'],
-                    position=[-1.1, float(rng.uniform(-0.15, 0.15)), 1.45],
-                    velocity=[2.8, float(rng.uniform(-0.1, 0.1)), 4.0],
+                    position=[-1.1, float(rng.uniform(-0.15, 0.15)), 1.10],
+                    velocity=[2.8, float(rng.uniform(-0.1, 0.1)), 0.0],
                     spin=[0, 0, 0],
                 )
             )

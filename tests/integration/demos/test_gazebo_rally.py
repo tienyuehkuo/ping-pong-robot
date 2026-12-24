@@ -370,8 +370,15 @@ def test_real_autonomous_peers_process_their_own_blank_rgb_frames():
     assert status['evaluation']['physical_hits'] == 0
 
 
-def test_http_launch_reset_status_contract_is_bounded():
+@pytest.mark.parametrize('seed', [0, 8, 1_000_000])
+def test_http_launch_reset_status_contract_is_bounded(seed):
     import json
+    import math
+    import xml.etree.ElementTree as ET
+
+    import numpy as np
+
+    from ping_pong_sim.simulation.gazebo_rally_transport import rally_world_sdf
     from threading import Thread
     from urllib.request import Request, urlopen
     from http.server import ThreadingHTTPServer
@@ -426,9 +433,42 @@ def test_http_launch_reset_status_contract_is_bounded():
             return json.loads(response.read())
 
     try:
-        launched = post('/api/launch', b'{"seed":8}')
+        # Empty request is the actual Start rally button (default seed zero).
+        payload = b'{}' if seed == 0 else json.dumps(dict(seed=seed)).encode()
+        launched = post('/api/launch', payload)
         assert launched['stage'] == 'rally_started'
-        assert sum(c.get('action') == 'launch' for c in transport.commands) == 1
+        commands = [c for c in transport.commands if c.get('action') == 'launch']
+        assert len(commands) == 1
+        command = commands[0]
+        assert command['trial'] == launched['generation']
+        assert command['spin'] == [0, 0, 0]
+
+        # Independent pre-impact ballistic geometry, NOT native execution or
+        # controller prediction: the old 4 m/s lob lands beyond the far edge.
+        world = ET.fromstring(rally_world_sdf()).find('world')
+        table = world.find("model[@name='table']")
+        table_center = np.fromstring(table.findtext('pose'), sep=' ')[:3]
+        table_size = np.fromstring(table.findtext('link/collision/geometry/box/size'), sep=' ')
+        radius = float(world.findtext("model[@name='ball']/link/collision/geometry/sphere/radius"))
+        gravity = -float(world.findtext('gravity').split()[2])
+        surface_z = table_center[2] + table_size[2] / 2
+        contact_z = surface_z + radius
+        position = np.asarray(command['position'])
+        velocity = np.asarray(command['velocity'])
+        assert position[2] > contact_z
+        assert velocity[0] > 0
+        apex_z = position[2] + max(velocity[2], 0) ** 2 / (2 * gravity)
+        assert apex_z <= surface_z + 0.4
+        impact_s = (
+            velocity[2] + math.sqrt(velocity[2] ** 2 + 2 * gravity * (position[2] - contact_z))
+        ) / gravity
+        impact = position + velocity * impact_s
+        impact[2] -= gravity * impact_s**2 / 2
+        assert impact[2] == pytest.approx(contact_z)
+        assert velocity[2] - gravity * impact_s < 0
+        net_x = float(world.findtext("model[@name='net']/pose").split()[0])
+        assert table_center[0] - table_size[0] / 2 + radius < impact[0] < net_x - 0.1
+        assert abs(impact[1] - table_center[1]) < table_size[1] / 2 - radius
         with urlopen(base + '/api/status') as response:
             raw = response.read()
         status = json.loads(raw)
