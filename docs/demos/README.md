@@ -4,6 +4,14 @@ The current project demo is the active application launched by Compose. The old 
 
 `docker compose up --build` opens the [current project demo](minimal-rally.md) at http://localhost:8776: **Generate random demo**, a live generation progress bar, a viewport, a **Play/Pause** button and a time slider, with automatic native playback and two synchronized controller-processing timelines below the playback controls.
 
+## Gazebo prototype
+
+[Gazebo Jetty in Docker](gazebo.md): opt-in table/ball smoke world with a
+browser-accessible desktop for Apple Silicon and AMD64 hosts. Launch with
+`docker compose --profile gazebo up --build gazebo` and open
+http://localhost:8777/vnc.html?autoconnect=true&resize=remote. This does not yet
+connect the existing camera/controller pipeline or establish real-time speed.
+
 ## Deprecated lab
 
 Retained [Ping-Pong Lab](lab.md): stop the default demo to free port 8776, then launch the lab explicitly:
