@@ -1,116 +1,171 @@
-# Gazebo Jetty Docker prototype
+# Gazebo camera-driven single return
 
-An opt-in, independent Gazebo smoke test for Apple Silicon Macs and other Docker
-hosts. The default MuJoCo demo is unchanged. This prototype does **not** connect
-the cameras, controller, rackets or robot arms.
+The opt-in Gazebo Jetty Docker demo now has a live camera/controller integration.
+It attempts one return with a directly driven racket; the robot arms are not
+connected. The default MuJoCo application is unchanged.
 
-## Version and portability
+## Launch on Apple Silicon or AMD64
 
-- **Gazebo Jetty LTS**, supported through May 2031, on Ubuntu 24.04.
-- Native ARM64 on Apple Silicon; native AMD64 on typical Linux/Windows PCs.
-  No forced AMD64 emulation, host X server or privileged container is needed.
-- The desktop uses Xvfb, Openbox, x11vnc and noVNC. Open it in a browser.
-- Mesa software rendering is selected deliberately: this portable baseline
-  does not require a Linux GPU device to be available inside Docker Desktop.
-  Apple GPU acceleration is not provided by this setup. Software rendering
-  may be the dominant cost and real-time performance is **not guaranteed**.
+Start Docker Desktop with Linux containers, then from the repository root:
 
-Jetty has the longest currently published stable LTS lifecycle. Ubuntu 24.04 is
-an officially supported Jetty binary platform. ROS is not installed in this
-first prototype. For later ROS integration, the recommended Jetty pairing is
-ROS 2 Lyrical / Ubuntu 26.04; Jazzy pairs with Harmonic instead.
+	docker compose --profile gazebo up --build gazebo
+
+Open **<http://localhost:8778>**. The page includes:
+
+- Launch/relaunch with a reproducible seed, plus reset.
+- The native Gazebo desktop embedded through noVNC.
+- Both live rendered camera inputs.
+- Controller stage, frame counts, FIFO backlog and measured real-time factor.
+- Camera-estimated incoming flight, predicted contact/outgoing path and measured
+  Gazebo trajectory in separate labelled top/side plots.
+- Actual racket contact, outgoing X velocity, first post-strike table contact,
+  measured landing XY error and a separate target-time position error.
+
+The native desktop is also available at
+<http://localhost:8777/vnc.html?autoconnect=true&resize=remote>.
+Unpause in Gazebo before launching. The ball is parked until a launch is
+acknowledged by the native plugin. Use the page's reset button between trials;
+resetting Gazebo's entire simulation clock through its native GUI is outside
+this finite-trial adapter's lifecycle.
+
+The first build installs Gazebo, builds a C++ system plugin, and installs the
+project into a system-site-packages Python 3.12 venv. It can take several
+minutes. The venv sees Ubuntu's apt-provided Gazebo transport bindings while
+using the project's NumPy/SciPy dependencies.
+
+Stop with Ctrl-C in the launch terminal. The ports bind to **127.0.0.1 only**.
+The unauthenticated native desktop grants control of the container; do not
+publish it or the command page on a public interface.
+
+## Version, architecture and graphics
+
+- **Jetty LTS**, supported through May 2031, on supported Ubuntu 24.04 binaries.
+- Native ARM64 on Apple Silicon and native AMD64 on typical Linux/Windows hosts.
+  No forced architecture emulation, privileged container or host X mount.
+- Xvfb/Openbox/x11vnc/noVNC provide the native desktop in a browser.
+- Mesa software rendering is selected for portability. This setup does not
+  pass through the Apple GPU. Two rendered cameras add load; acceptable speed
+  in the original smoke scene does not establish real-time performance here.
+- ROS is not installed. Jetty's recommended ROS pairing is Lyrical/Ubuntu 26.04;
+  Jazzy pairs with Harmonic instead.
 
 Official references: [release support](https://gazebosim.org/docs/latest/releases/),
 [Jetty packages](https://gazebosim.org/docs/jetty/install_ubuntu/),
-[ROS compatibility](https://gazebosim.org/docs/latest/ros_installation/).
+[ROS compatibility](https://gazebosim.org/docs/latest/ros_installation/),
+[Python transport](https://gazebosim.org/api/transport/15/python.html).
 
-## Start on an Apple Silicon Mac
+## Controller and physical-execution boundary
 
-Install and start Docker Desktop with Linux containers, then from the repository
-root run:
+The controller receives **only RGB captures, supplied camera calibration, and
+simulation timestamps**. It does not receive the launch position, velocity,
+spin, world ball pose, contact events or measured outcome. Launch configuration
+belongs to the external world owner. Native plugin acknowledgement opens a
+finite four-second capture window for that trial.
 
-```sh
-docker compose --profile gazebo up --build gazebo
-```
+Two fixed 320 × 240 cameras run at 30 Hz. The adapter checks capture timestamps,
+pixel format and row stride, and uses the existing orange-ball detector and
+multi-view estimator. All unique delivered captures admitted to the trial are
+processed FIFO and retained in chronological capture order. Only repeated
+solver requests are coalesced. A user reset/relaunch explicitly cancels the old
+trial; cancelled queued work is counted. Camera preview replacement is
+independent of controller acquisition. Transport/sensor loss before delivery is
+not guaranteed absent.
 
-The first build downloads Gazebo and desktop packages and can take a while.
-Open:
+After enough observations, the estimator predicts a free-flight receive
+opportunity near the +X end. The existing return planner and frozen contact law
+choose a stroke toward [-0.8, 0.2, 0.78] metres at a fixed post-hit time. This is
+an initial **free-flight interception**, not a regulation receive-after-bounce
+policy. Observed bounce segmentation and multi-round rally control are future
+work. The seed varies the incoming lateral launch, without screening outcomes.
 
-<http://localhost:8777/vnc.html?autoconnect=true&resize=remote>
+Measured computation consumes actual wall time while Gazebo continues running;
+there is no hidden virtual-time allowance or automatic pause during solving.
+The final dispatch checks the current simulation clock and rejects late plans.
+The full preparation/strike/brake/recovery trajectory is published once with
+absolute timestamps and executed in Gazebo physics steps, independent of Python
+message-loop jitter. The native executor rejects stale/trial-mismatched data.
 
-You should see the native Gazebo desktop and a world containing a floor, table,
-solid net and orange 40 mm ball. The simulation starts unpaused: the ball drops
-onto the table. Use Gazebo's reset controls to repeat the drop. This is a smoke
-test, not a rally. Closing the browser does not stop the server.
+Racket motion uses a massive gravity-free cylinder driven by velocity commands
+and bounded pose feedback. It is not a robot-arm or motor model. Contact-point
+geometry includes the ball-radius/racket-thickness offset. During a stroke,
+**no outgoing ball velocity is injected and neither the racket nor ball is
+teleported per timestep**. Reset and launch are explicit state initialization.
+Tracking clipping is reported by the native status field.
 
-Stop with Ctrl-C in the launch terminal. To remove just this stopped container:
+## Physics scope and interpretation
 
-```sh
-docker compose --profile gazebo rm -f gazebo
-```
+This world is independently versioned in
+src/ping_pong_sim/data/gazebo/return.sdf. It is not equivalent to the canonical
+MuJoCo world profile:
 
-The browser service has no authentication and is published on **127.0.0.1 only**.
-Do not expose it publicly. Access to the desktop grants control of the container.
-VNC port 5900 is internal and loopback-only.
+- Table surface Z is **0.76 m**, versus the canonical MuJoCo table-origin frame.
+- A 1 ms physics step, 40 mm/2.7 g thin-shell ball, solid net and provisional
+  friction/restitution settings are used. Contact-engine support must be
+  checked at runtime; specified SDF values are not measured restitution.
+- The native plugin independently applies drag, Magnus lift and spin decay
+  with the provisional aerodynamic coefficients used by the project. It never
+  imports the controller or uses its proposed outgoing state.
+- Gazebo contact is not fitted to the frozen controller law. Their mismatch
+  can cause misses, different outgoing trajectories, net hits or large errors.
+- The racket has an 85 mm radius and 6 mm half-thickness; there are no hardware
+  reach/joint/motor limits or collision-free planning guarantees.
 
-The same launch works on Linux and Docker Desktop for Windows. The native Docker
-host architecture is used automatically. Neither a platform override nor a host
-display mount is required. Native GPU rendering on Linux is future work, not
-part of this portable baseline.
+A sent plan is not a hit. The evaluator uses the 1 kHz contact stream and sampled
+world telemetry separately from control. Landing is the first observed table
+contact after a racket contact; its side and XY error are reported. The measured
+error at the planner's requested target time is a separate metric, linearly
+interpolated between telemetry samples. Neither implies 50 mm accuracy or
+physical material validation. Native contacts/telemetry are sampled evidence;
+missing reports must not be interpreted as proven absence of contact.
 
-## Measure speed before adding the controller
+## Performance and diagnostics
 
-Gazebo's world statistics expose `real_time_factor`: approximately 1 means one
-simulation second per wall-clock second; below 1 means simulation is falling
-behind. The SDF requests a factor of 1, which is a target, not a measured result.
+The page estimates real-time factor from simulation-time advance per wall-clock
+second. For native statistics:
 
-While the GUI container is running, in another terminal:
+	docker compose --profile gazebo exec gazebo gz topic -e -t /world/ping_pong_return/stats
 
-```sh
-docker compose --profile gazebo exec gazebo gz topic -e -t /world/ping_pong_smoke/stats
-```
+For native plugin state and command-rejection reasons:
 
-Watch the reported factor after startup; stop the topic viewer with Ctrl-C.
-Do not interpret the first sample or a paused simulation as steady-state speed.
+	docker compose --profile gazebo exec gazebo gz topic -e -t /ping_pong/telemetry
 
-For a separate **headless physics** run, stop the GUI service first, then:
+Stop a topic viewer with Ctrl-C. Use
+	docker compose --profile gazebo logs gazebo
+for plugin loading, rendering or Python import errors. The command page also
+reports image-format errors and controller failures. If launch remains awaiting
+acknowledgement, inspect whether the native plugin loaded and the world is
+unpaused. If cameras are absent, inspect the Sensors system/Ogre2 logs.
 
-```sh
-docker compose --profile gazebo run --rm --no-deps gazebo gz sim -s -r -v 3 /opt/ping-pong-gazebo/smoke.sdf
-```
+To compare server-only physics/sensor cost without the desktop or controller:
 
-This starts no desktop or image renderer and publishes no browser port. To read
-its statistics, use `docker ps` to find the one-off container name, then run
-`docker exec <container-name> gz topic -e -t /world/ping_pong_smoke/stats`.
-Compare headless versus GUI performance on the same host. This measures a very
-small world; cameras, arm dynamics and controller computation need separate
-measurements when they are added. Record Docker CPU/memory allocation and host
-architecture with results.
+	docker compose --profile gazebo run --rm --no-deps gazebo gz sim -s -r -v 3 /opt/ping-pong-gazebo/return.sdf
 
-## Physics and controller boundary
+This still includes camera sensors and may need a rendering display. It is not
+an entirely graphics-free benchmark. For the retained original physics-only
+smoke world (no cameras):
 
-`src/ping_pong_sim/data/gazebo/smoke.sdf` uses a 1 ms step, standard table
-dimensions and a 2.7 g thin-shell ball inertia. It uses Gazebo's default contact
-behavior. The solid net is a crude collider. There is no aerodynamic drag,
-Magnus force, identified rubber response or camera sensor. No equivalence to
-the versioned MuJoCo world profile or real materials is claimed.
+	docker compose --profile gazebo run --rm --no-deps gazebo gz sim -s -r -v 3 /opt/ping-pong-gazebo/smoke.sdf
 
-The ball may settle rather than reproduce a calibrated bounce. A high real-time
-factor does not validate impact accuracy. Before migrating return trials:
+The old smoke desktop is retained for troubleshooting:
 
-1. Validate and version Gazebo contact/aerodynamic behavior independently.
-2. Add timestamped rendered camera observations; measure their rendering cost.
-3. Adapt the controller to observations and timed commands, without feeding it
-   privileged simulator state or simulator-based trial searches.
-4. Add robot dynamics, joint-limited execution and collision checks.
+	docker compose --profile gazebo run --rm --service-ports gazebo supervisord -c /opt/ping-pong-gazebo/desktop.conf
+
+Stop the normal service first to avoid port conflicts. To remove just the
+stopped normal container, run
+	docker compose --profile gazebo rm -f gazebo
 
 ## Verification status
 
-Static world/configuration and repository packaging tests can run without
-Gazebo. They do not establish a successful Docker build, native GUI rendering,
-ARM64 runtime behavior or a real-time factor of 1. Docker is not installed in
-the authoring environment, so those runtime gates remain unverified.
+Functional tests exercise RGB decoding, supplied calibration, frame history,
+controller dispatch and late rejection, lifecycle isolation, independent scoring
+and HTTP behavior. Static tests cover SDF/plugin/container contracts. These
+checks do not establish a successful native build or physical single return.
 
-The container stage uses official apt repositories, selecting current Jetty
-patch packages at build time. It is version-family pinned, not a fully
-digest/package-lock reproducible image.
+Docker, the Gazebo SDK and a native compiler are absent in the authoring
+runtime. The new plugin compilation, installed-image import, GUI/camera
+rendering, physical strike/outgoing flight and real-time factor therefore
+remain **unverified runtime gates**. The earlier smoke desktop was reported
+working on the user's Apple Silicon Mac; that does not validate this new load.
+
+The image selects current Jetty-family apt packages at build time. It is not
+a fully digest/package-lock reproducible image.

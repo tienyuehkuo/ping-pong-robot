@@ -14,12 +14,15 @@ Open http://localhost:8776. The page contains **Generate random demo**, a genera
 
 ## Optional Gazebo Docker prototype
 
-An independent [Gazebo Jetty LTS smoke test](docs/demos/gazebo.md) is available
-for Apple Silicon and AMD64 Docker hosts, with a browser-accessible native
-desktop at http://localhost:8777. Run `docker compose --profile gazebo up --build gazebo`.
-It contains a table and falling ball; cameras, controller and arms are not yet
-connected. Software rendering is used, and real-time performance is unverified.
-The default MuJoCo application is unchanged.
+An independent [Gazebo Jetty LTS single-return demo](docs/demos/gazebo.md) is
+available for Apple Silicon and AMD64 Docker hosts. Run
+`docker compose --profile gazebo up --build gazebo` and open http://localhost:8778
+for launch/reset controls, rendered camera feeds, the native desktop, controller
+status and separate predicted/measured trajectory and contact diagnostics. The
+controller uses RGB only; a native physics plugin executes the racket stroke.
+Robot arms are not connected. Contact calibration, physical return reliability
+and real-time performance remain unverified. Software rendering is used. The
+default MuJoCo application is unchanged.
 
 ## Deprecated demo: unified experiment lab
 

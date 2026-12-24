@@ -6,11 +6,12 @@ The current project demo is the active application launched by Compose. The old 
 
 ## Gazebo prototype
 
-[Gazebo Jetty in Docker](gazebo.md): opt-in table/ball smoke world with a
-browser-accessible desktop for Apple Silicon and AMD64 hosts. Launch with
-`docker compose --profile gazebo up --build gazebo` and open
-http://localhost:8777/vnc.html?autoconnect=true&resize=remote. This does not yet
-connect the existing camera/controller pipeline or establish real-time speed.
+[Gazebo Jetty in Docker](gazebo.md): opt-in camera-driven single-return
+integration for Apple Silicon and AMD64 hosts. Launch with
+`docker compose --profile gazebo up --build gazebo` and open http://localhost:8778
+for launch/reset, the native desktop, camera feeds and measured/predicted
+diagnostics. Physical return reliability and real-time speed are unverified;
+this is a prescribed racket, not a robot-arm model.
 
 ## Deprecated lab
 
