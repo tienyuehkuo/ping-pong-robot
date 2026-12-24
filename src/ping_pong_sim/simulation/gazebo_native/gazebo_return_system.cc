@@ -14,6 +14,9 @@
 #include <gz/sim/System.hh>
 #include <gz/sim/components/Name.hh>
 #include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/AngularVelocityReset.hh>
+#include <gz/sim/components/LinearVelocityReset.hh>
+#include <gz/sim/components/PoseCmd.hh>
 #include <gz/transport/Node.hh>
 #include <nlohmann/json.hpp>
 
@@ -52,24 +55,42 @@ class GazeboReturnSystem final : public gz::sim::System,
   public: void PreUpdate(const gz::sim::UpdateInfo &_info,
       gz::sim::EntityComponentManager &_ecm) override
   {
+    if (_info.paused) return;
     const double now = std::chrono::duration<double>(_info.simTime).count();
     std::lock_guard<std::mutex> lock(mutex);
     auto link = gz::sim::Link(ball);
     if (pendingReset) {
-      link.SetLinearVelocity(_ecm, Vector3d::Zero);
-      link.SetAngularVelocity(_ecm, Vector3d::Zero);
+      _ecm.SetComponentData<gz::sim::components::WorldLinearVelocityReset>(ball, Vector3d::Zero);
+      _ecm.SetComponentData<gz::sim::components::WorldAngularVelocityReset>(ball, Vector3d::Zero);
       link.SetGravityEnabled(_ecm, false);
       gz::sim::Model(ballModel).SetWorldPoseCmd(_ecm, resetBall);
       pendingReset = false;
+      preparingLaunch = false;
       diagnosticUntil = -1;
       status = "reset";
     }
     if (pendingLaunch) {
+      // Jetty retains/reapplies WorldPoseCmd for another physics update.
+      // Keep the ball stationary until native Physics retires that command;
+      // reposing an already-spinning free body changes its world velocity.
+      link.SetGravityEnabled(_ecm, false);
+      _ecm.SetComponentData<gz::sim::components::WorldLinearVelocityReset>(ball, Vector3d::Zero);
+      _ecm.SetComponentData<gz::sim::components::WorldAngularVelocityReset>(ball, Vector3d::Zero);
       gz::sim::Model(ballModel).SetWorldPoseCmd(_ecm, launchPose);
-      link.SetGravityEnabled(_ecm, true);
-      link.SetLinearVelocity(_ecm, launchVelocity);
-      link.SetAngularVelocity(_ecm, launchSpin);
       pendingLaunch = false;
+      preparingLaunch = true;
+      diagnosticUntil = -1;
+      status = "launch_preparing";
+      return;
+    }
+    if (preparingLaunch &&
+        _ecm.Component<gz::sim::components::WorldPoseCmd>(ballModel) == nullptr) {
+      // One-shot world-frame initialization, independent of prior ball rotation.
+      // After release the engine alone integrates flight and contacts.
+      link.SetGravityEnabled(_ecm, true);
+      _ecm.SetComponentData<gz::sim::components::WorldLinearVelocityReset>(ball, launchVelocity);
+      _ecm.SetComponentData<gz::sim::components::WorldAngularVelocityReset>(ball, launchSpin);
+      preparingLaunch = false;
       diagnosticUntil = diagnosticLaunch ? now + 2.5 : -1;
       status = "launched";
     }
@@ -176,7 +197,7 @@ class GazeboReturnSystem final : public gz::sim::System,
   private: double diagnosticUntil{-1};
   private: bool diagnosticLaunch{false};
   private: int trial{-1};
-  private: bool pendingLaunch{false}, pendingReset{false};
+  private: bool pendingLaunch{false}, pendingReset{false}, preparingLaunch{false};
   private: std::string status{"starting"};
   private: Pose3d resetBall{-1.1,0,0.02,0,0,0}, launchPose;
   private: Vector3d launchVelocity, launchSpin;

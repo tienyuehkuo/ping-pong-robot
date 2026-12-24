@@ -67,7 +67,15 @@ for arm actuation. Restitution and friction come from static SDF materials. Ther
 is no custom contact-surface callback, per-impact coefficient law, or external
 force/torque calculation. The small project plugin only accepts explicit initial
 launch/reset commands and publishes evaluator telemetry; it does not modify
-ongoing flight or outgoing collision velocities.
+ongoing flight or outgoing collision velocities. Launch initialization first
+positions a stationary ball with gravity disabled, waits for native Physics to
+retire its retained `WorldPoseCmd`, then enables gravity and applies one-shot
+`WorldLinearVelocityReset` / `WorldAngularVelocityReset` components. These are
+world-frame initial states, not body-frame velocity commands. The plugin reports
+`launch_preparing` until release and `launched` only after initialization. This
+avoids a retained pose command reorienting an already-spinning flight state.
+See Jetty 10.8.0 [Physics update/command handling](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.8.0/src/systems/physics/Physics.cc)
+and [Link setter frame semantics](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.8.0/include/gz/sim/Link.hh).
 
 **Ball flight is ballistic: no air drag, Magnus lift or aerodynamic spin decay.**
 Jetty's built-in LiftDrag/AdvancedLiftDrag systems are aircraft/airfoil models;
