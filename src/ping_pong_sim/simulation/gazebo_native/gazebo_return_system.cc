@@ -206,7 +206,12 @@ class GazeboReturnSystem final : public gz::sim::System,
         Vector3d angular{row[11],row[12],row[13]};
         if (position.Length()>100 || linear.Length()>100 || angular.Length()>1000)
           throw std::runtime_error("sample state out of bounds");
-        Quaterniond q(row[4],row[5],row[6],row[7]); if (q.Length()<0.9 || q.Length()>1.1) throw std::runtime_error("invalid quaternion"); q.Normalize();
+        Quaterniond q(row[4], row[5], row[6], row[7]);
+        const double quaternionNorm = std::hypot(
+          std::hypot(q.W(), q.X()), std::hypot(q.Y(), q.Z()));
+        if (quaternionNorm < 0.9 || quaternionNorm > 1.1)
+          throw std::runtime_error("invalid quaternion");
+        q.Normalize();
         parsed.push_back({t,position,linear,angular,{position,q}});
       }
       samples=std::move(parsed); sampleIndex=0; status="stroke_accepted";

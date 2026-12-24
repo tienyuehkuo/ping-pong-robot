@@ -63,3 +63,12 @@ def test_native_plugin_command_and_telemetry_contract():
     ):
         assert contract in source
     assert 'SetWorldPoseCmd(_ecm, s.pose)' not in source
+
+
+def test_quaternion_validation_uses_components_not_vector_length_api():
+    # Static API regression guard, not a substitute for the native Docker build.
+    source = PLUGIN_PATH.read_text()
+    assert 'q.Length()' not in source
+    assert 'std::hypot(q.W(), q.X()), std::hypot(q.Y(), q.Z())' in source
+    assert 'quaternionNorm < 0.9 || quaternionNorm > 1.1' in source
+    assert 'q.Normalize();' in source
