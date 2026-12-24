@@ -36,10 +36,13 @@ BASE_ROTATION = {1: Rotation.from_euler('z', np.pi).as_matrix(), -1: np.eye(3)}
 class GazeboRallyArmExecutor:
     """Prepare, validate, and execute peer-selected six-joint trajectories."""
 
-    def __init__(self, side, clock, joint_state, publish, *, generation_valid=None):
+    def __init__(
+        self, side, clock, joint_state, publish, *, generation_valid=None, feedback_at=None
+    ):
         if side not in (-1, 1):
             raise ValueError('side must be +/-1')
         self.side, self.clock, self.joint_state, self.publish = side, clock, joint_state, publish
+        self.feedback_at = feedback_at
         self.generation_valid = generation_valid or (lambda: True)
         self.base_position = np.array([side * 1.7, 0.0, 0.76])
         self.base_rotation = BASE_ROTATION[side]
@@ -71,7 +74,7 @@ class GazeboRallyArmExecutor:
         return float(now)
 
     def _feedback(self, now):
-        sample = self.joint_state()
+        sample = self.feedback_at(now) if self.feedback_at is not None else self.joint_state()
         if not isinstance(sample, dict):
             raise ValueError('measured joint feedback unavailable')
         when = sample.get('time_s')
@@ -86,13 +89,15 @@ class GazeboRallyArmExecutor:
             or not np.isfinite(qd).all()
         ):
             raise ValueError('feedback requires six finite positions and velocities')
-        if (
-            when is None
-            or not np.isfinite(when)
-            or when > now + 1e-9
-            or now - when > FEEDBACK_MAX_AGE_S
-        ):
-            raise ValueError('joint feedback is future-dated or stale')
+        if when is None or not np.isfinite(when):
+            raise ValueError('joint feedback timestamp is invalid')
+        age = now - float(when)
+        if age < -1e-9:
+            raise ValueError(f'joint feedback is future-dated ({-age:.3f} s ahead)')
+        if age > FEEDBACK_MAX_AGE_S:
+            raise ValueError(
+                f'joint feedback is stale ({age:.3f} s old; limit {FEEDBACK_MAX_AGE_S:.3f} s)'
+            )
         if np.any(q < JOINT_LOWER_RAD) or np.any(q > JOINT_UPPER_RAD):
             raise ValueError('measured joints exceed sourced position bounds')
         return q, qd, float(when)
@@ -506,7 +511,11 @@ class GazeboRallyArmExecutor:
         with self.lock:
             result = deepcopy(self.state)
             now = self.clock()
-            sample = self.joint_state()
+            sample = (
+                self.feedback_at(now)
+                if self.feedback_at is not None and now is not None
+                else self.joint_state()
+            )
             if isinstance(sample, dict) and now is not None:
                 try:
                     q = np.asarray(sample['positions'], float)

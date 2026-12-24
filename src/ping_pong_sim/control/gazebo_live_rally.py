@@ -1,6 +1,8 @@
 """Live, simulator-clock-driven adapter for two independent camera-only rally peers."""
 
+from bisect import bisect_right
 from collections import deque
+from copy import deepcopy
 import heapq
 from threading import Condition, RLock, Thread
 
@@ -12,6 +14,7 @@ from ping_pong_sim.control.timing_config import TimingConfig
 
 SIMULATOR_TICK_S = 0.016  # normal native ball telemetry cadence, independent of physics step
 ROBOT_CHECK_MOTION_THRESHOLD_RAD = 0.005
+JOINT_HISTORY_LIMIT = 256  # >5 seconds at the native 50 Hz feedback rate
 
 
 def quantize_live_cutoff(absolute_s):
@@ -174,6 +177,7 @@ class LiveGazeboRally:
         self.stop_reason = 'not_started'
         self.errors = deque(maxlen=32)
         self.joint_states = {1: None, -1: None}
+        self.joint_history = {1: [], -1: []}
         self.robot_checks = {}
         self.camera_stats = {
             f'{s}:{c}': dict(capture_s=None, frames=0) for s in (1, -1) for c in (0, 1)
@@ -232,6 +236,7 @@ class LiveGazeboRally:
                 lambda s=side: self._feedback(s),
                 publish,
                 generation_valid=lambda g=generation: g == self.generation,
+                feedback_at=lambda now, s=side: self._feedback(s, at_s=now),
             )
             self.arms[side] = arm
 
@@ -278,12 +283,22 @@ class LiveGazeboRally:
                 live_clock=lambda: self.scheduler.now,
             )
 
-    def _feedback(self, side):
+    def _feedback(self, side, *, at_s=None):
+        """Select measured joints at a causal cutoff, never a newer callback arrival."""
         with self.lock:
-            value = self.joint_states.get(side)
-            if not value or self.clock_s is None or self.clock_s - value['time_s'] > 0.25:
+            if self.clock_s is None:
                 return None
-            return dict(value)
+            cutoff = self.clock_s if at_s is None else min(float(at_s), self.clock_s)
+            history = self.joint_history[side]
+            index = bisect_right(history, cutoff, key=lambda sample: sample['time_s']) - 1
+            if index < 0:
+                return None
+            value = history[index]
+            # Executors enforce their unchanged age gate against their captured
+            # time; retain the stale sample so their rejection can report its age.
+            if at_s is None and cutoff - value['time_s'] > FEEDBACK_MAX_AGE_S:
+                return None
+            return deepcopy(value)
 
     def start(self):
         with self.lifecycle_lock:
@@ -352,6 +367,7 @@ class LiveGazeboRally:
 
     def clock_update(self, value, paused):
         reset = False
+        holds = []
         with self.lifecycle_lock:
             with self.lock:
                 reset = self.clock_s is not None and value < self.clock_s - 0.25
@@ -366,11 +382,20 @@ class LiveGazeboRally:
                     self.generation += 1
                     self.scheduler.reset(self.clock_s)
                     self.joint_states = {1: None, -1: None}
+                    self.joint_history = {1: [], -1: []}
                     self.hold_after_reset = {1, -1}
                     for queue in self.frame_queues.values():
                         queue.clear()
+                if not reset:
+                    holds = [
+                        arm
+                        for side in (1, -1)
+                        if (arm := self._promote_joint_feedback(side)) is not None
+                    ]
             if reset:
                 self._new_generation()
+        for arm in holds:
+            arm.hold()
         self.scheduler.update(self.clock_s, self.paused)
         if not self.paused:
             if (
@@ -458,17 +483,43 @@ class LiveGazeboRally:
                 self._error(f'peer {side} capture: {type(exc).__name__}: {exc}')
 
     def joint_state(self, side, state):
-        hold = False
         with self.lock:
-            if self.clock_s is not None and state['time_s'] > self.clock_s + 0.02:
+            when = state['time_s']
+            if not np.isfinite(when):
                 return
-            self.joint_states[side] = state
-            self._observe_robot_check(side, state)
-            hold = side in self.hold_after_reset
-            self.hold_after_reset.discard(side)
-            arm = self.arms[side]
-        if hold:
+            if self.clock_s is not None and when > self.clock_s + 0.02:
+                return
+            history = self.joint_history[side]
+            index = bisect_right(history, when, key=lambda sample: sample['time_s'])
+            if index and history[index - 1]['time_s'] == when:
+                history[index - 1] = deepcopy(state)
+            else:
+                history.insert(index, deepcopy(state))
+            del history[:-JOINT_HISTORY_LIMIT]
+            arm = self._promote_joint_feedback(side)
+        if arm is not None:
             arm.hold()
+
+    def _promote_joint_feedback(self, side):
+        """Under the rally lock, expose buffered samples only after clock catch-up."""
+        if self.clock_s is None:
+            return None
+        advanced = False
+        for sample in self.joint_history[side]:
+            if sample['time_s'] > self.clock_s:
+                break
+            previous = self.joint_states[side]
+            if previous is sample or (
+                previous is not None and sample['time_s'] < previous['time_s']
+            ):
+                continue
+            self.joint_states[side] = sample
+            self._observe_robot_check(side, sample)
+            advanced = True
+        if advanced and side in self.hold_after_reset:
+            self.hold_after_reset.discard(side)
+            return self.arms[side]
+        return None
 
     def _observe_robot_check(self, side, state):
         """Accumulate measured base motion only within this diagnostic's window."""

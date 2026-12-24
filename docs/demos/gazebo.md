@@ -285,7 +285,16 @@ The bounded IK trajectory is published as `gz.msgs.JointTrajectory` to
 `/model/fanuc_lrmate200id/joint_trajectory`; Gazebo Jetty's standard
 `JointTrajectoryController` actuates the six joints. `JointStatePublisher`
 publishes measured positions, velocities and effort on
-`/ping_pong/fanuc/joint_state`. Commands use absolute simulation start times.
+`/ping_pong/fanuc/joint_state`. The rally retains up to 256 timestamp-ordered joint
+samples per arm (over five seconds at the native 50 Hz rate). Joint packets
+arriving up to 20 ms ahead of the observed clock are buffered until clock
+catch-up; older packets cannot replace newer causal feedback. Each executor
+reads feedback at or before its captured planning/dispatch time, even if another
+clock callback arrives between those reads. The 250 ms maximum feedback age,
+future-data rejection and original strike/deadline gates remain enforced.
+Rejections distinguish stale feedback from future-dated feedback and include
+the time difference. Clock reset clears both histories and pending samples.
+Commands use absolute simulation start times.
 The Jetty controller applies successive waypoint targets (it does not spline
 interpolate), so the adapter sends dense, ordered points and rejects IK/limit
 failures instead of clamping or stretching links. Controller progress is not

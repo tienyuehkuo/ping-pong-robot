@@ -97,6 +97,82 @@ def test_robot_check_requires_unpaused_clock_and_reports_arm_rejection(robot_che
     assert 'joint bounds' in app.status()['arms']['1']['executor']['latest_reason']
 
 
+def test_joint_packet_ahead_of_clock_does_not_replace_causal_feedback(robot_check_app):
+    app = robot_check_app
+    app.joint_state(1, dict(time_s=1.016, positions=[0.1] * 6, velocities=[0] * 6))
+    arm = app.arms[1]
+    assert arm.hold()
+    assert arm.joint_state()['time_s'] == 1.0
+    assert arm.status()['feedback_age_s'] == 0.0
+    app.clock_update(1.016, False)
+    assert arm.hold()
+    assert arm.joint_state()['time_s'] == 1.016
+    assert arm.joint_state()['positions'] == [0.1] * 6
+
+
+def test_executor_feedback_is_selected_at_captured_time_despite_newer_clock(robot_check_app):
+    app = robot_check_app
+    arm = app.arms[1]
+    captured_now = arm._now()
+    app.clock_update(1.016, False)
+    app.joint_state(1, dict(time_s=1.016, positions=[0.1] * 6, velocities=[0] * 6))
+    positions, _, when = arm._feedback(captured_now)
+    assert when == captured_now
+    assert positions.tolist() == [0] * 6
+    assert arm._feedback(1.016)[2] == 1.016
+
+
+def test_reordered_joint_packet_does_not_regress_latest_feedback(robot_check_app):
+    app = robot_check_app
+    app.clock_update(1.04, False)
+    app.joint_state(1, dict(time_s=1.04, positions=[0.2] * 6, velocities=[0] * 6))
+    app.joint_state(1, dict(time_s=1.02, positions=[0.1] * 6, velocities=[0] * 6))
+    assert app.arms[1].joint_state()['time_s'] == 1.04
+    assert app.arms[1]._feedback(1.02)[2] == 1.02
+    app.clock_update(1.30, False)
+    assert not app.arms[1].hold()
+    assert 'stale' in app.arms[1].status()['latest_reason']
+
+
+def test_clock_reset_discards_joint_history_including_pending_future_sample(robot_check_app):
+    app = robot_check_app
+    app.joint_state(1, dict(time_s=1.016, positions=[0.1] * 6, velocities=[0] * 6))
+    app.clock_update(0.0, False)
+    assert app.arms[1].joint_state() is None
+    app.clock_update(1.016, False)
+    assert app.arms[1].joint_state() is None
+    assert not app.arms[1].hold()
+
+
+def test_joint_history_is_bounded_and_copies_packet_data(robot_check_app):
+    from ping_pong_sim.control.gazebo_live_rally import JOINT_HISTORY_LIMIT
+
+    app = robot_check_app
+    for tick in range(JOINT_HISTORY_LIMIT + 10):
+        when = 1.0 + tick * 0.02
+        app.clock_update(when, False)
+        sample = dict(time_s=when, positions=[0.1] * 6, velocities=[0] * 6)
+        app.joint_state(1, sample)
+    assert len(app.joint_history[1]) == JOINT_HISTORY_LIMIT
+    sample['positions'][0] = 99
+    selected = app.arms[1].joint_state()
+    assert selected['positions'][0] == 0.1
+    selected['positions'][0] = 88
+    assert app.arms[1].joint_state()['positions'][0] == 0.1
+
+
+def test_pending_joint_sample_can_complete_reset_hold_when_clock_catches_up(robot_check_app):
+    app = robot_check_app
+    app.clock_update(0.0, False)
+    assert 1 in app.hold_after_reset
+    app.joint_state(1, dict(time_s=0.016, positions=[0] * 6, velocities=[0] * 6))
+    assert 1 in app.hold_after_reset
+    assert app.arms[1].status()['stage'] == 'idle'
+    app.clock_update(0.016, False)
+    assert 1 not in app.hold_after_reset
+    assert app.arms[1].status()['stage'] == 'held'
+
+
 def test_live_scheduler_waits_for_simulator_clock_and_freezes_while_paused():
     failures = []
     scheduler = LivePeerScheduler(failures.append)
@@ -269,7 +345,9 @@ def test_clock_reset_rebuilds_valid_hold_owner_and_clears_old_feedback():
             self.commands.append(command)
 
     class Arm:
-        def __init__(self, side, clock, joint_state, publish, *, generation_valid=None):
+        def __init__(
+            self, side, clock, joint_state, publish, *, generation_valid=None, feedback_at=None
+        ):
             self.side, self.clock, self.joint_state = side, clock, joint_state
             self.publish, self.valid = publish, generation_valid
 
@@ -396,7 +474,9 @@ def test_http_launch_reset_status_contract_is_bounded(seed):
             pass
 
     class Arm:
-        def __init__(self, side, clock, joint_state, publish, *, generation_valid=None):
+        def __init__(
+            self, side, clock, joint_state, publish, *, generation_valid=None, feedback_at=None
+        ):
             self.side, self.publish, self.valid = side, publish, generation_valid
 
         def prepare(self, command):
