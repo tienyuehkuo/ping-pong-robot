@@ -478,3 +478,13 @@ def test_finish_replay_does_not_expose_future_commit_or_score_at_horizon(monkeyp
     early = next(e for e in batch['events'] if e['time_s'] == 0.84)
     assert early['receive_preparation']['update_id'] == u['id']
     assert early['interception_points']['aware'] is None
+
+
+def test_explicit_earlier_commit_cutoff_preserves_nominal_strike_deadline():
+    update = prepared(hit=0.9, at=0.4)
+    update['commit_cutoff_s'] = 0.844
+    chosen, cutoff, _ = select_receive_commit([update], [evidence()], config(), until_s=0.843)
+    assert chosen is None
+    chosen, cutoff, _ = select_receive_commit([update], [evidence()], config(), until_s=0.844)
+    assert chosen is update and cutoff == pytest.approx(0.844)
+    assert update['result']['return_plan']['deadline_s'] == pytest.approx(0.9)

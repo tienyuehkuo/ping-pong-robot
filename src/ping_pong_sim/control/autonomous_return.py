@@ -35,6 +35,8 @@ class AutonomousReturnPeer:
         incoming_factory=IncomingFlightDetector,
         preparation_sink=None,
         completion_scheduler=None,
+        cutoff_quantizer=None,
+        live_clock=None,
     ):
         self.side, self.cameras = side, cameras
         self.config = replace(
@@ -50,6 +52,8 @@ class AutonomousReturnPeer:
         self.post, self.command_sink = post, command_sink
         self.preparation_sink = preparation_sink
         self.completion_scheduler = completion_scheduler
+        self.cutoff_quantizer = cutoff_quantizer
+        self.live_clock = live_clock
         self.preparation_commands = []
         self.seed, self.case, self.factory = seed, case, callback_factory
         self.detector = incoming_factory(dict(enumerate(cameras)), side)
@@ -70,10 +74,16 @@ class AutonomousReturnPeer:
             raise ValueError('invalid callback cost')
         self.busy[stage] = True
         end = now + cost
-        self.trace.append(dict(stage=stage, start_s=now, end_s=end, **detail))
+        trace_entry = dict(stage=stage, start_s=now, end_s=end, **detail)
+        self.trace.append(trace_entry)
 
-        def completion():
-            action(end)
+        def completion(actual_time=None):
+            # Offline schedulers call with no argument and retain their exact
+            # modeled timestamp. Live clocks pass the observed simulator time.
+            actual = end if actual_time is None else float(actual_time)
+            if self.completion_scheduler is not None:
+                trace_entry['end_s'] = actual
+            action(actual)
 
         if self.completion_scheduler is None:
             self.post(end, 0, completion)
@@ -96,6 +106,14 @@ class AutonomousReturnPeer:
         self.post(delivery_s, 1, lambda: self._deliver(capture, delivery_s))
 
     def _deliver(self, capture, now):
+        if self.live_clock is not None:
+            actual = self.live_clock()
+            if actual is not None:
+                now = float(actual)
+                for item in reversed(self.acquisition):
+                    if item['id'] == capture['id']:
+                        item['arrival_s'] = now
+                        break
         self.frames.append(capture)
         self._detect_next(now)
 
@@ -198,7 +216,7 @@ class AutonomousReturnPeer:
     def _estimate_next(self, now):
         if self.busy['estimation']:
             return
-        leg = next((l for l in self.legs if l['_dirty']), None)
+        leg = next((candidate for candidate in self.legs if candidate['_dirty']), None)
         if leg is None:
             return
         leg['_dirty'] = False
@@ -274,6 +292,12 @@ class AutonomousReturnPeer:
                     expired=effective > self.config.hit_time_s,
                     activated=effective <= self.config.hit_time_s,
                 )
+                if planned.get('return_plan') is not None and self.cutoff_quantizer is not None:
+                    original = origin + planned['return_plan']['deadline_s'] - STROKE_BUFFER_S
+                    quantized = float(self.cutoff_quantizer(original))
+                    if not math.isfinite(quantized) or quantized > original + 1e-9:
+                        raise ValueError('live cutoff quantizer must return a finite earlier time')
+                    update['commit_cutoff_s'] = quantized - origin
                 leg['updates'].append(update)
                 for when in leg['_acquisition'].prepare(update):
                     if origin + when >= end:
@@ -283,7 +307,24 @@ class AutonomousReturnPeer:
         self._schedule('planning', now, cost, completed, dict(side=self.side, version=version))
 
     def _check_later(self, leg, when):
-        self.post(when, 0.5, lambda: self._check(leg, when))
+        scheduled = float(when)
+        if self.cutoff_quantizer is not None:
+            for update in leg['updates']:
+                plan = update.get('result', {}).get('return_plan')
+                if plan is None:
+                    continue
+                cutoff = leg['origin_s'] + float(
+                    update.get('commit_cutoff_s', plan['deadline_s'] - STROKE_BUFFER_S)
+                )
+                if abs(cutoff - scheduled) <= 1e-9:
+                    scheduled = float(self.cutoff_quantizer(cutoff))
+                    break
+
+        def check():
+            actual = self.live_clock() if self.live_clock is not None else scheduled
+            self._check(leg, scheduled if actual is None else float(actual))
+
+        self.post(scheduled, 0.5, check)
 
     def _check(self, leg, now):
         if leg is not self.active or leg['commitment'] is not None:
@@ -297,7 +338,14 @@ class AutonomousReturnPeer:
         # Existing policy may replay an earlier cutoff. A live world cannot
         # retrospectively execute it: reject rather than time-travel a stroke.
         cutoff = commitment['capture_end_s']
-        if abs(leg['origin_s'] + cutoff - now) > 1e-7:
+        tolerance = (
+            1e-7
+            if self.cutoff_quantizer is not None
+            else 0.012
+            if self.completion_scheduler is not None
+            else 1e-7
+        )
+        if abs(leg['origin_s'] + cutoff - now) > tolerance:
             self._cancel_preparation(leg, now, 'late_commitment_rejected')
             leg['closed_reason'] = 'late_commitment_rejected'
             self.active = None
@@ -310,7 +358,11 @@ class AutonomousReturnPeer:
         # retaining and processing them in the continuous camera history.
         leg['observations'] = [o for o in leg['observations'] if o['capture_s'] < cutoff]
         command = dict(
-            side=self.side, origin_s=leg['origin_s'], cutoff_s=cutoff, update=deepcopy(chosen)
+            side=self.side,
+            segment=leg['turn'],
+            origin_s=leg['origin_s'],
+            cutoff_s=cutoff,
+            update=deepcopy(chosen),
         )
         self.commands.append(command)
         self.command_sink(command)

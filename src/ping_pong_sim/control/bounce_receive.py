@@ -326,6 +326,15 @@ def select_receive_commit(
     commands cannot retrospectively replace a stroke committed earlier.
     """
     delay = (config.command_ms + config.reaction_ms) / 1000
+
+    def commit_cutoff(update):
+        explicit = update.get('commit_cutoff_s')
+        return (
+            float(explicit)
+            if explicit is not None
+            else update['result']['return_plan']['deadline_s'] - STROKE_BUFFER_S
+        )
+
     events = [(u['effective_s'], 1, 'plan', u) for u in updates]
     events += [(e['available_s'] + delay, 0, 'evidence', e['result']) for e in estimates]
     pending, evidence = None, None
@@ -334,7 +343,7 @@ def select_receive_commit(
         if at > until_s:
             break
         if pending is not None:
-            cutoff = pending['result']['return_plan']['deadline_s'] - STROKE_BUFFER_S
+            cutoff = commit_cutoff(pending)
             if cutoff < at and cutoff <= until_s:
                 if evidence is None or estimate_match(pending, evidence):
                     reason = (
@@ -355,7 +364,7 @@ def select_receive_commit(
         elif value['effective_s'] > last_hold and value['result'].get('return_plan') is not None:
             plan = value['result']['return_plan']
             receive = value['result'].get('receive') or {}
-            cutoff = plan['deadline_s'] - STROKE_BUFFER_S
+            cutoff = commit_cutoff(value)
             if (
                 value.get(policy + '_point') is not None
                 and receive
@@ -374,7 +383,7 @@ def select_receive_commit(
                 ):
                     pending = value
     if pending is not None:
-        cutoff = pending['result']['return_plan']['deadline_s'] - STROKE_BUFFER_S
+        cutoff = commit_cutoff(pending)
         if (allow_preparation or cutoff <= until_s) and (
             evidence is None or estimate_match(pending, evidence)
         ):
@@ -405,7 +414,10 @@ class ReceiveAcquisition:
         state = _state_at(update['result'], plan['deadline_s'])
         update['aware_point'] = None if state is None else state[0].tolist()
         update['ignored_point'] = update['aware_point']
-        return [update['effective_s'], plan['deadline_s'] - STROKE_BUFFER_S]
+        return [
+            update['effective_s'],
+            float(update.get('commit_cutoff_s', plan['deadline_s'] - STROKE_BUFFER_S)),
+        ]
 
     def check(self, when):
         if self.commitment is None:

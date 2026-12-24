@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gazebo Live Rally</title>
+<style>
+body{font:16px system-ui,sans-serif;background:#111827;color:#e5e7eb;margin:2rem;max-width:1100px}
+button{padding:.65rem 1rem;margin:.25rem;background:#2563eb;color:white;border:0;border-radius:5px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+figure{margin:0;background:#1f2937;padding:.5rem;border-radius:6px}img{width:100%;min-height:120px;object-fit:contain;background:#0b1020}
+pre{white-space:pre-wrap;background:#1f2937;padding:1rem;overflow:auto}
+@media(max-width:650px){.grid{grid-template-columns:1fr}}
+</style>
+<h1>Gazebo live rally</h1>
+<p>Two camera-only peers control two measured FANUC arms. World telemetry is shown for evaluation only. Arm masses, inertias and efforts are approximate simulation values, not FANUC specifications.</p>
+<p><a id="vnc" href="#">Open native Gazebo desktop (noVNC)</a></p>
+<button onclick="post('/api/robot-check')">Check both arms</button>
+<button onclick="post('/api/launch')">Start rally</button>
+<button onclick="post('/api/reset')">Stop / hold</button>
+<div id="message"></div>
+<h2>Independent RGB feeds</h2><div class="grid" id="cams"></div>
+<h2>Live status</h2><pre id="status">Connecting…</pre>
+<script>
+const sides=[1,-1],cams=document.querySelector('#cams');
+document.querySelector('#vnc').href=location.protocol+'//'+location.hostname+':8777/vnc.html?autoconnect=true&resize=remote';
+for(const side of sides)for(let camera=0;camera<2;camera++){
+ const key=side+':'+camera,figure=document.createElement('figure');
+ figure.innerHTML='<figcaption>Peer '+side+' · camera '+camera+'</figcaption><img alt="Waiting for camera">';
+ const img=figure.querySelector('img'); figure.id='cam-'+(side+'_'+camera); cams.append(figure);
+ let stopped=false;
+ function refresh(){if(stopped)return;img.onload=()=>setTimeout(refresh,33);img.onerror=()=>setTimeout(refresh,250);img.src='/camera/'+key+'.jpg?t='+Date.now()}
+ refresh();
+}
+async function post(path){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.querySelector('#message').textContent=JSON.stringify(await r.json())}catch(e){document.querySelector('#message').textContent=String(e)}}
+async function poll(){try{const r=await fetch('/api/status',{cache:'no-store'}),s=await r.json();document.querySelector('#status').textContent=JSON.stringify(s,null,2)}catch(e){document.querySelector('#status').textContent=String(e)}setTimeout(poll,750)}
+poll();
+</script></html>
