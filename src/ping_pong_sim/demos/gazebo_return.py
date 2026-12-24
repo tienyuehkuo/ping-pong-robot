@@ -1,0 +1,290 @@
+"""Live Gazebo camera/controller demo. Gazebo bindings are imported only at startup."""
+
+import argparse
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from io import BytesIO
+import json
+from queue import Queue
+from threading import RLock, Thread
+from time import monotonic
+from urllib.parse import urlparse
+
+import numpy as np
+from PIL import Image
+
+from ping_pong_sim.control.gazebo_return import CameraReturnController
+from ping_pong_sim.evaluation.gazebo_return import GazeboReturnEvaluation
+from ping_pong_sim.simulation.gazebo_transport import GazeboTransport, return_camera_calibrations
+
+
+class SimulationClock:
+    def __init__(self):
+        self.lock = RLock()
+        self.time = None
+        self.paused = False
+        self.updated = None
+        self.factor = None
+        self.checkpoint = None
+
+    def update(self, value, paused):
+        if not np.isfinite(value) or value < 0:
+            raise ValueError('invalid simulation timestamp')
+        wall = monotonic()
+        with self.lock:
+            if self.time is not None and value < self.time:
+                return  # Lower-rate statistics may arrive behind telemetry.
+            self.time, self.updated = value, wall
+            if paused is not None:
+                self.paused = paused
+            if self.checkpoint is None:
+                self.checkpoint = (value, wall)
+            elif wall - self.checkpoint[1] >= 1:
+                self.factor = (value - self.checkpoint[0]) / (wall - self.checkpoint[1])
+                self.checkpoint = (value, wall)
+
+    def now(self):
+        with self.lock:
+            if self.updated is None or monotonic() - self.updated > 1:
+                return None
+            return self.time
+
+    def status(self):
+        with self.lock:
+            return dict(
+                time_s=self.time,
+                paused=self.paused,
+                real_time_factor=self.factor,
+                connected=self.updated is not None and monotonic() - self.updated < 1,
+            )
+
+
+class GazeboReturnApplication:
+    def __init__(self, transport_factory=GazeboTransport):
+        self.lock = RLock()
+        self.clock = SimulationClock()
+        self.frames = Queue()
+        self.images = {}
+        self.errors = deque(maxlen=12)
+        self.trial = 0
+        self.pending_trial = None
+        self.ready_trial = None
+        self.native_status = 'waiting_for_plugin'
+        self.closed = False
+        self.cancelled_frames = 0
+        self.evaluation = GazeboReturnEvaluation()
+        self.controller = CameraReturnController(
+            return_camera_calibrations(), self.clock.now, self._command
+        )
+        self.transport = transport_factory(
+            self._frame, self.clock.update, self._telemetry, self._contacts, self._error
+        )
+        self.worker = Thread(target=self._process_frames, name='gazebo-camera-fifo', daemon=True)
+        self.worker.start()
+
+    def _command(self, command):
+        self.transport.publish(command)
+
+    def _error(self, error):
+        with self.lock:
+            self.errors.append(str(error))
+
+    def _frame(self, index, image, capture_s):
+        if self.closed:
+            return
+        # Preview is display-only; the controller receives a separate FIFO item for every capture.
+        buffer = BytesIO()
+        Image.fromarray(image).save(buffer, format='JPEG', quality=75)
+        with self.lock:
+            self.images[index] = buffer.getvalue()
+            trial = self.ready_trial
+        if trial is not None and self.controller.accepts(capture_s):
+            self.frames.put((trial, index, image, capture_s))
+
+    def _telemetry(self, value):
+        trial, native = value.get('trial'), str(value.get('plugin_status', 'unknown'))
+        begin = False
+        with self.lock:
+            self.native_status = native
+            if trial == self.pending_trial and native == 'launched':
+                self.pending_trial = None
+                begin = True
+        if begin:
+            origin = float(value['time_s'])
+            self.controller.start(trial, origin)
+            with self.lock:
+                self.evaluation.start(trial, origin)
+                self.ready_trial = trial
+        with self.lock:
+            self.evaluation.telemetry(value)
+
+    def _contacts(self, rows):
+        with self.lock:
+            for row in rows:
+                self.evaluation.contact(row)
+
+    def _process_frames(self):
+        while True:
+            item = self.frames.get()
+            try:
+                if item is None:
+                    return
+                trial, camera, image, capture = item
+                with self.lock:
+                    current = self.ready_trial
+                if trial != current:
+                    with self.lock:
+                        self.cancelled_frames += 1
+                    continue
+                self.controller.observe(trial, camera, image, capture)
+                # Coalesce solver requests only. Every accepted frame is still detected.
+                if self.frames.empty():
+                    self.controller.try_plan()
+                    report = self.controller.status()
+                    with self.lock:
+                        self.evaluation.set_plan(report)
+            except Exception as exc:
+                self._error(f'camera worker: {type(exc).__name__}: {exc}')
+            finally:
+                self.frames.task_done()
+
+    def launch(self, seed=0):
+        if type(seed) is not int or not 0 <= seed <= 1_000_000:
+            raise ValueError('seed must be an integer in 0..1000000')
+        if self.clock.now() is None:
+            raise RuntimeError('Gazebo clock unavailable; wait for the native world to start')
+        if self.clock.status()['paused']:
+            raise RuntimeError('unpause Gazebo before launching a trial')
+        self.controller.cancel()
+        rng = np.random.default_rng(seed)
+        with self.lock:
+            self.trial += 1
+            trial = self.trial
+            self.pending_trial, self.ready_trial = trial, None
+        # Launch inputs belong to the external world, not the estimator or planner.
+        command = dict(
+            action='launch',
+            trial=trial,
+            position=[-1.1, float(rng.uniform(-0.15, 0.15)), 1.45],
+            velocity=[2.8, float(rng.uniform(-0.1, 0.1)), 4.0],
+            spin=[0, 0, 0],
+        )
+        self._command(command)
+        return dict(trial=trial, stage='awaiting_launch_ack', seed=seed)
+
+    def reset(self):
+        self.controller.cancel()
+        with self.lock:
+            self.pending_trial, self.ready_trial = None, None
+            self.evaluation = GazeboReturnEvaluation()
+        self._command(dict(action='reset'))
+        return dict(stage='reset_sent')
+
+    def status(self):
+        controller = self.controller.status()
+        with self.lock:
+            return dict(
+                clock=self.clock.status(),
+                controller=controller,
+                evaluation=self.evaluation.status(),
+                native_status=self.native_status,
+                pending_trial=self.pending_trial,
+                backlog=self.frames.qsize(),
+                cancelled_pending_frames=self.cancelled_frames,
+                errors=list(self.errors),
+                camera_frames=list(self.images),
+            )
+
+    def close(self):
+        self.closed = True
+        self.transport.close()
+        self.frames.put(None)
+        self.worker.join(timeout=5)
+
+
+def handler(application):
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, status, content, content_type):
+            self.send_response(status)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(content)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(content)
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path == '/':
+                self._send(
+                    200,
+                    files('ping_pong_sim.data').joinpath('web/gazebo_return.html').read_bytes(),
+                    'text/html; charset=utf-8',
+                )
+            elif path == '/api/status':
+                self._send(
+                    200,
+                    json.dumps(application.status(), allow_nan=False).encode(),
+                    'application/json',
+                )
+            elif path in ('/camera/0.jpg', '/camera/1.jpg'):
+                index = int(path.split('/')[2].split('.')[0])
+                with application.lock:
+                    image = application.images.get(index)
+                self._send(
+                    200 if image else 503,
+                    image or b'camera not ready',
+                    'image/jpeg' if image else 'text/plain',
+                )
+            else:
+                self._send(404, b'not found', 'text/plain')
+
+        def do_POST(self):
+            path = urlparse(self.path).path
+            if path not in ('/api/launch', '/api/reset'):
+                self._send(404, b'not found', 'text/plain')
+                return
+            try:
+                # JSON content-type prevents cross-origin simple-form commands; no CORS enabled.
+                if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                    raise ValueError('application/json required')
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 1024:
+                    raise ValueError('JSON request body required (maximum 1024 bytes)')
+                request = json.loads(self.rfile.read(size))
+                if not isinstance(request, dict):
+                    raise ValueError('JSON object required')
+                value = (
+                    application.launch(request.get('seed', 0))
+                    if path == '/api/launch'
+                    else application.reset()
+                )
+                self._send(200, json.dumps(value).encode(), 'application/json')
+            except (ValueError, RuntimeError) as exc:
+                self._send(400, json.dumps(dict(error=str(exc))).encode(), 'application/json')
+
+        def log_message(self, *args):
+            pass
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--port', type=int, default=8081)
+    args = parser.parse_args()
+    application = GazeboReturnApplication()
+    server = ThreadingHTTPServer((args.host, args.port), handler(application))
+    print(f'Gazebo return demo http://{args.host}:{server.server_port}', flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        application.close()
+
+
+if __name__ == '__main__':
+    main()

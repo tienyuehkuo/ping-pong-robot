@@ -16,5 +16,6 @@ services:
       target: gazebo
     ports:
       - "127.0.0.1:8777:6080"
+      - "127.0.0.1:8778:8081"
     init: true
     shm_size: "512mb"

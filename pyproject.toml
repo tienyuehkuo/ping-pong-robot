@@ -17,6 +17,7 @@ ping-pong-app = "ping_pong_sim.demos.demo_app:main"
 ping-pong-lab = "ping_pong_sim.demos.lab_app:main"
 ping-pong-demo = "ping_pong_sim.demos.demo_server:main"
 ping-pong-playground = "ping_pong_sim.demos.playground:main"
+ping-pong-gazebo = "ping_pong_sim.demos.gazebo_return:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
