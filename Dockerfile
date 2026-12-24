@@ -1,4 +1,20 @@
-FROM python:3.13-slim
+FROM ubuntu:24.04 AS gazebo
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && curl -fsSL https://packages.osrfoundation.org/gazebo.gpg | gpg --dearmor -o /usr/share/keyrings/gazebo.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gazebo.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable noble main" > /etc/apt/sources.list.d/gazebo.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+       gz-jetty libgl1-mesa-dri novnc websockify x11vnc xvfb openbox supervisor \
+    && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 10001 demo
+COPY --chown=demo:demo src/ping_pong_sim/data/gazebo/ /opt/ping-pong-gazebo/
+ENV DISPLAY=:99 QT_X11_NO_MITSHM=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+USER demo
+WORKDIR /home/demo
+EXPOSE 6080
+CMD ["supervisord", "-c", "/opt/ping-pong-gazebo/desktop.conf"]
+
+FROM python:3.13-slim AS demo
 RUN apt-get update && apt-get install -y --no-install-recommends libosmesa6 libgl1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml ./
