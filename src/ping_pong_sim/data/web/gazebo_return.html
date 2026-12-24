@@ -35,10 +35,13 @@ function metric(name,value){const box=document.createElement('div');box.classNam
 function number(value,units='',digits=3){return value==null?'—':Number(value).toFixed(digits)+units;}
 function renderStatus(){
  const c=state.controller,e=state.evaluation,k=state.clock,landing=e.landing;
+ const jointAge=k.time_s-state.joint_state_time_s;
+ const jointLive=Boolean(k.connected&&state.joint_positions&&Number.isFinite(jointAge)&&jointAge>=-0.02&&jointAge<=0.25);
+ const tracking=state.joint_tracking;
  $('connection').textContent=!k.connected?'Waiting for simulator clock':k.paused?'Paused':'Live — simulation '+number(k.time_s,' s');
- $('launch').disabled=busy||!k.connected||k.paused; $('robot-check').disabled=busy||!state.joint_positions||k.paused;
+ $('launch').disabled=busy||!k.connected||k.paused||!jointLive; $('robot-check').disabled=busy||!jointLive||k.paused;
  $('metrics').replaceChildren(...[
- ['Controller',state.pending_trial!=null?'Waiting for launch acknowledgement':c.stage],['Native execution',state.native_status],['Joint feedback',state.joint_positions?'Live measured state':'Waiting / stale'],['Arm hold',state.arm_hold_status||'unknown'],['Measured joints (rad)',state.joint_positions?state.joint_positions.map(v=>number(v,'',2)).join(', '):'—'],['Measured joint speeds (rad/s)',state.joint_velocities?state.joint_velocities.map(v=>number(v,'',2)).join(', '):'—'],['Max |joint tracking error|',state.joint_tracking?number(state.joint_tracking.max_abs_error_rad,' rad',3):'—'],
+ ['Controller',state.pending_trial!=null?'Waiting for launch acknowledgement':c.stage],['Native execution',state.native_status],['Joint feedback',jointLive?'Fresh measured state':state.joint_positions?'Stale feedback':'Waiting for feedback'],['Arm hold',state.arm_hold_status||'unknown'],['Measured joints (rad)',jointLive?state.joint_positions.map(v=>number(v,'',2)).join(', '):'—'],['Measured joint speeds (rad/s)',jointLive?state.joint_velocities.map(v=>number(v,'',2)).join(', '):'—'],['Commanded joint target (rad)',tracking?.target_joints_rad?tracking.target_joints_rad.map(v=>number(v,'',2)).join(', '):tracking?.stage==='scheduled'?'Scheduled':'—'],['Joint tracking stage',tracking?.stage||'No active trajectory'],['Max |joint tracking error|',tracking?.max_abs_error_rad==null?'—':number(tracking.max_abs_error_rad,' rad',3)],
  ['Real-time factor',number(k.real_time_factor,'',2)],['FIFO backlog',state.backlog],['Detected / processed frames',String(c.observations||0)+' / '+String(c.processed_frames||0)],
  ['Solver attempts',c.attempts||0],['Physical racket contact',e.racket_contact_s==null?'Not observed':number(e.racket_contact_s,' s')],
  ['Outgoing X velocity',number(e.outgoing_x_velocity_m_s,' m/s')],['First post-strike table contact',landing?(landing.opponent_side?'Opponent side':'Receiving side'):'Not observed'],
@@ -48,9 +51,9 @@ function renderStatus(){
  const expired=c.origin_s!=null&&k.time_s>c.origin_s+4;
  const warning=c.error||(!e.racket_contact_s&&expired?'Trial ended without an observed racket contact.':state.errors.at(-1)||'');
  $('message').textContent=warning;
- $('diagnostics').textContent=JSON.stringify({controller:c,native:state.native_status,clock:k,contacts:e.contacts,errors:state.errors,cancelled_pending_frames:state.cancelled_pending_frames},null,2);
+ $('diagnostics').textContent=JSON.stringify({controller:c,native:state.native_status,clock:k,joint_feedback:{fresh:jointLive,age_s:jointAge,tracking,hold:state.arm_hold_status},contacts:e.contacts,errors:state.errors,cancelled_pending_frames:state.cancelled_pending_frames},null,2);
 }
-async function command(path){busy=true;$('launch').disabled=true;$('reset').disabled=true;try{
+async function command(path){busy=true;$('launch').disabled=true;$('robot-check').disabled=true;$('reset').disabled=true;try{
  const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seed:Number($('seed').value)})});
  const result=await response.json();if(!response.ok)throw Error(result.error||response.statusText);$('message').textContent='';
  }catch(error){$('message').textContent=error.message;}finally{busy=false;$('reset').disabled=false;}}

@@ -13,7 +13,10 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from ping_pong_sim.planning.fanuc_lrmate import (
+    ARM_REACH_BOUND_M,
+    JOINT_LOWER_RAD,
     JOINT_NAMES,
+    JOINT_UPPER_RAD,
     JOINT_SPEED_LIMIT_RAD_S,
     forward_kinematics,
     inverse_kinematics,
@@ -22,6 +25,33 @@ from ping_pong_sim.planning.fanuc_lrmate import (
 from ping_pong_sim.estimation.multiview_bearing import estimate
 from ping_pong_sim.perception.camera_bearing import frame_to_bearing
 from ping_pong_sim.planning.return_planning import ReturnTarget, plan_return
+
+
+MAX_ARM_CANDIDATES = 3
+RACKET_CENTER_OFFSET_M = 0.026
+ARM_BASE_POSITION_M = np.array([1.7, 0.0, 0.76])
+ARM_BASE_ROTATION = Rotation.from_euler('z', np.pi).as_matrix()
+
+
+def _receiving_candidate_deadlines(times, positions, origin, now, maximum=MAX_ARM_CANDIDATES):
+    """Return spaced predicted opportunities inside a conservative arm reach bound."""
+    shoulder = ARM_BASE_POSITION_M + ARM_BASE_ROTATION @ np.array([0.0, 0.0, 0.330])
+    eligible = (
+        (positions[:, 0] >= 0.45)
+        & (positions[:, 0] <= 1.35)
+        & (positions[:, 2] >= 0.90)
+        & (positions[:, 2] <= 2.4)
+    )
+    reach = ARM_REACH_BOUND_M + RACKET_CENTER_OFFSET_M
+    eligible &= np.linalg.norm(positions - shoulder, axis=1) <= reach
+    eligible &= times > now - origin + 0.12
+    indices = np.flatnonzero(eligible)
+    if not len(indices):
+        return []
+    selected = np.unique(
+        np.rint(np.linspace(0, len(indices) - 1, min(maximum, len(indices)))).astype(int)
+    )
+    return [float(times[indices[index]]) for index in selected]
 
 
 class CameraReturnController:
@@ -142,15 +172,12 @@ class CameraReturnController:
             if times[0] >= times[-1]:
                 raise ValueError('no time left for a stroke')
             positions = fit.predict(1 + times)
-            eligible = (
-                (positions[:, 0] >= 0.45)
-                & (positions[:, 0] <= 1.35)
-                & (positions[:, 2] >= 0.90)
-                & (positions[:, 2] <= 2.4)
-            )
-            if not eligible.any():
-                raise ValueError('no predicted free-flight interception in receiving workspace')
-            deadline = float(times[np.flatnonzero(eligible)[0]])
+            deadlines = _receiving_candidate_deadlines(times, positions, origin, now)
+            if not deadlines:
+                raise ValueError(
+                    'no predicted receiving opportunity inside the conservative FANUC reach bound '
+                    'with time remaining for planning and command dispatch'
+                )
             with self.lock:
                 if trial != self.trial or self.origin != origin:
                     return
@@ -158,87 +185,120 @@ class CameraReturnController:
                     stage='planning',
                     incoming_path=positions.tolist(),
                     angular_rms_rad=float(fit.angular_rms_rad),
+                    arm_candidate_deadlines_s=deadlines,
                 )
-            plan = self.planner(fit, deadline, self.target)
-            if plan is None:
-                raise ValueError('planner found no verified candidate')
-            dispatch = self.clock()
-            if dispatch is None or dispatch + 0.12 >= origin + deadline:
-                raise ValueError('plan completed too late to dispatch safely')
             if self.joint_state is None:
                 raise ValueError('measured FANUC joint state unavailable')
             measured = self.joint_state()
             if measured is None or len(measured) != 6 or not np.isfinite(measured).all():
                 raise ValueError('measured FANUC joint state unavailable or invalid')
-            # Candidate IK is checked before dispatch; only reachable, bounded poses pass.
-            normal = np.asarray(plan['normal'], float)
-            normal /= np.linalg.norm(normal)
-            center = np.asarray(plan['contact_position']) - 0.026 * normal
-            start = dispatch + 0.10
-            from ping_pong_sim.control.racket_motion import PersistentRacket, rest
-
-            base = np.array([1.7, 0.0, 0.76])
-            base_rotation = Rotation.from_euler('z', np.pi).as_matrix()
-            measured_fk = forward_kinematics(measured)
-            measured_pose = rest(
-                base + base_rotation @ measured_fk['tool'],
-                base_rotation @ measured_fk['rotation'],
-            )
-            racket = PersistentRacket(1, ready_state=measured_pose)
-            racket.hold_phase = 'measured_joint_state'
-            motion = racket.install(
-                start, origin + deadline, center, normal, plan['surface_velocity']
-            )
-            sample_times = np.arange(start, origin + deadline + 0.665, 0.010)
-            sample_times = np.r_[sample_times, origin + deadline + 0.665]
-            joint_points = []
-            seed = np.asarray(measured, dtype=float)
-            world_to_base = base_rotation.T
-            previous_time = dispatch
-            for time in sample_times:
-                state, _ = racket.evaluate(time)
-                local_position = world_to_base @ (state.position - base)
-                local_rotation = world_to_base @ state.rotation
-                seed = inverse_kinematics(local_position, local_rotation, seed_rad=seed)
-                dt = float(time - previous_time)
-                previous_joints = (
-                    np.asarray(joint_points[-1]['positions'])
-                    if joint_points
-                    else np.asarray(measured)
-                )
-                speed = np.abs(seed - previous_joints) / dt
-                if np.any(speed > JOINT_SPEED_LIMIT_RAD_S):
-                    raise ValueError(
-                        'planned FANUC trajectory exceeds a sourced joint speed bound, including its initial transition'
+            measured = np.asarray(measured, dtype=float)
+            if np.any(measured < JOINT_LOWER_RAD) or np.any(measured > JOINT_UPPER_RAD):
+                raise ValueError('measured FANUC joint state exceeds sourced position bounds')
+            candidate_errors = []
+            for candidate_number, deadline in enumerate(deadlines, start=1):
+                dispatch = self.clock()
+                if dispatch is None or dispatch + 0.12 >= origin + deadline:
+                    candidate_errors.append(f'{deadline:.3f}s: insufficient time before planner')
+                    continue
+                try:
+                    plan = self.planner(fit, deadline, self.target)
+                    if plan is None:
+                        candidate_errors.append(
+                            f'{deadline:.3f}s: planner found no verified candidate'
+                        )
+                        continue
+                    plan_finished = self.clock()
+                    if plan_finished is None or plan_finished + 0.10 >= origin + deadline:
+                        candidate_errors.append(f'{deadline:.3f}s: planner completed too late')
+                        continue
+                    normal = np.asarray(plan['normal'], float)
+                    normal_norm = np.linalg.norm(normal)
+                    if not np.isfinite(normal_norm) or normal_norm <= 1e-9:
+                        raise ValueError('planner returned an invalid racket normal')
+                    normal /= normal_norm
+                    center = (
+                        np.asarray(plan['contact_position'], float)
+                        - RACKET_CENTER_OFFSET_M * normal
                     )
-                joint_points.append(
-                    dict(positions=seed.tolist(), time_from_start_s=float(time - start))
-                )
-                previous_time = float(time)
-            command = dict(
-                action='joint_trajectory',
-                trial=trial,
-                start_time_s=float(start),
-                joint_names=list(JOINT_NAMES),
-                points=joint_points,
-            )
-            with self.lock:
-                if trial != self.trial or self.origin != origin:
+                    start = plan_finished + 0.12
+                    from ping_pong_sim.control.racket_motion import PersistentRacket, rest
+
+                    measured_fk = forward_kinematics(measured)
+                    measured_pose = rest(
+                        ARM_BASE_POSITION_M + ARM_BASE_ROTATION @ measured_fk['tool'],
+                        ARM_BASE_ROTATION @ measured_fk['rotation'],
+                    )
+                    racket = PersistentRacket(1, ready_state=measured_pose)
+                    racket.hold_phase = 'measured_joint_state'
+                    motion = racket.install(
+                        start, origin + deadline, center, normal, plan['surface_velocity']
+                    )
+                    sample_times = np.arange(start, origin + deadline + 0.665, 0.010)
+                    sample_times = np.r_[sample_times, origin + deadline + 0.665]
+                    joint_points = []
+                    seed = measured.copy()
+                    previous_time = dispatch
+                    for sample_time in sample_times:
+                        state, _ = racket.evaluate(sample_time)
+                        local_position = ARM_BASE_ROTATION.T @ (
+                            state.position - ARM_BASE_POSITION_M
+                        )
+                        local_rotation = ARM_BASE_ROTATION.T @ state.rotation
+                        seed = inverse_kinematics(local_position, local_rotation, seed_rad=seed)
+                        delta_time = float(sample_time - previous_time)
+                        previous_joints = (
+                            np.asarray(joint_points[-1]['positions']) if joint_points else measured
+                        )
+                        speed = np.abs(seed - previous_joints) / delta_time
+                        if np.any(speed > JOINT_SPEED_LIMIT_RAD_S):
+                            raise ValueError(
+                                'trajectory exceeds sourced joint speed bound, including initial transition'
+                            )
+                        joint_points.append(
+                            dict(
+                                positions=seed.tolist(),
+                                time_from_start_s=float(sample_time - start),
+                            )
+                        )
+                        previous_time = float(sample_time)
+                    if self.clock() + 0.02 >= start:
+                        raise ValueError(
+                            'trajectory IK/serialization completed too late to dispatch'
+                        )
+                    command = dict(
+                        action='joint_trajectory',
+                        trial=trial,
+                        start_time_s=float(start),
+                        joint_names=list(JOINT_NAMES),
+                        points=joint_points,
+                    )
+                    with self.lock:
+                        if trial != self.trial or self.origin != origin:
+                            return
+                        if self.clock() + 0.02 >= start:
+                            raise ValueError('trajectory serialization missed command start')
+                        self.command_sink(command)
+                        self.report.update(
+                            stage='joint_trajectory_sent',
+                            commands=1,
+                            plan=plan,
+                            motion=motion,
+                            commanded_joints=joint_points[-1]['positions'],
+                            measured_joints=measured.tolist(),
+                            hit_time_s=origin + deadline,
+                            command_time_s=self.clock(),
+                            selected_candidate_number=candidate_number,
+                            candidate_errors=candidate_errors,
+                            controller_wall_s=perf_counter() - began,
+                        )
                     return
-                if self.clock() + 0.02 >= start:
-                    raise ValueError('trajectory serialization missed command start')
-                self.command_sink(command)
-                self.report.update(
-                    stage='joint_trajectory_sent',
-                    commands=1,
-                    plan=plan,
-                    motion=motion,
-                    commanded_joints=joint_points[-1]['positions'],
-                    measured_joints=list(map(float, measured)),
-                    hit_time_s=origin + deadline,
-                    command_time_s=dispatch,
-                    controller_wall_s=perf_counter() - began,
-                )
+                except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+                    candidate_errors.append(f'{deadline:.3f}s: {exc}')
+            raise ValueError(
+                f'no feasible FANUC trajectory among {len(deadlines)} bounded candidate(s): '
+                + '; '.join(candidate_errors)
+            )
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             with self.lock:
                 if trial == self.trial and self.origin == origin:

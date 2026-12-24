@@ -86,6 +86,16 @@ work. The seed varies the incoming lateral launch, without screening outcomes.
 Measured computation consumes actual wall time while Gazebo continues running;
 there is no hidden virtual-time allowance or automatic pause during solving.
 The final dispatch checks the current simulation clock and rejects late plans.
+Receiving opportunities are screened first against the shoulder-centered
+outer-reach sphere (sum of sourced link offsets plus racket-center adapter),
+then at most three time-spaced predicted candidates are tried. Every selected
+plan still needs full bounded IK and sampled joint-speed feasibility for the
+whole approach/strike/recovery; failures move to a later candidate only while
+its simulation deadline allows. The sphere is only a necessary reach filter,
+not an IK or collision guarantee. The fixed external launch intersects that
+conservative sphere around 0.80–0.89 s in the nominal no-spin flight model;
+this is geometry/flight analysis, not a per-shot outcome screen.
+
 The bounded IK trajectory is published as `gz.msgs.JointTrajectory` to
 `/model/fanuc_lrmate200id/joint_trajectory`; Gazebo Jetty's standard
 `JointTrajectoryController` actuates the six joints. `JointStatePublisher`

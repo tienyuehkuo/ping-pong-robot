@@ -10,12 +10,18 @@ from urllib.request import Request, urlopen
 import numpy as np
 import pytest
 
-from ping_pong_sim.control.gazebo_return import CameraReturnController
+from ping_pong_sim.control.gazebo_return import (
+    ARM_BASE_POSITION_M,
+    ARM_BASE_ROTATION,
+    CameraReturnController,
+    _receiving_candidate_deadlines,
+)
 from ping_pong_sim.demos.gazebo_return import GazeboReturnApplication, handler
 from ping_pong_sim.evaluation.gazebo_return import GazeboReturnEvaluation
 from ping_pong_sim.estimation.multiview_bearing import estimate
 from ping_pong_sim.perception.camera_bearing import frame_to_bearing
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
+from ping_pong_sim.planning.fanuc_lrmate import forward_kinematics, inverse_kinematics
 from ping_pong_sim.simulation.gazebo_transport import decode_rgb, return_camera_calibrations
 
 
@@ -116,6 +122,27 @@ def populated_controller(clock, commands, planner=fake_plan):
         for camera in range(2):
             controller.observe(1, camera, orange_image(), capture)
     return controller
+
+
+def test_arm_candidate_search_skips_earliest_out_of_reach_pose_and_checks_later_fk_pose():
+    times = np.array([0.45, 0.70, 0.90, 1.10])
+    joints = np.zeros(6)
+    fk = forward_kinematics(joints)
+    later_reachable_ball_center = ARM_BASE_POSITION_M + ARM_BASE_ROTATION @ fk['tool']
+    predicted = np.array(
+        [
+            [0.45, 0.0, 2.1],
+            later_reachable_ball_center,
+            later_reachable_ball_center,
+            later_reachable_ball_center,
+        ]
+    )
+    deadlines = _receiving_candidate_deadlines(times, predicted, origin=0.0, now=0.0)
+    assert deadlines and all(deadline > times[0] for deadline in deadlines)
+    assert deadlines[0] == pytest.approx(0.70)
+    local_position = ARM_BASE_ROTATION.T @ (later_reachable_ball_center - ARM_BASE_POSITION_M)
+    recovered = inverse_kinematics(local_position, fk['rotation'], seed_rad=joints)
+    np.testing.assert_allclose(forward_kinematics(recovered)['tool'], fk['tool'], atol=1e-3)
 
 
 def test_every_delivered_frame_is_retained_sorted_and_duplicates_are_not_fabricated():
@@ -310,6 +337,40 @@ def test_stroke_starts_at_measured_fk_and_rejects_excessive_initial_transition(m
     )
     controller.try_plan()
     assert 'initial transition' in controller.status()['error']
+
+
+def test_controller_retries_later_candidate_when_first_planner_attempt_fails(monkeypatch):
+    import ping_pong_sim.control.gazebo_return as controller_module
+
+    monkeypatch.setattr(
+        controller_module,
+        'inverse_kinematics',
+        lambda position, rotation, seed_rad: seed_rad.copy(),
+    )
+    attempts = []
+
+    def retry_planner(fit, deadline, target):
+        attempts.append(deadline)
+        return None if len(attempts) == 1 else fake_plan(fit, deadline, target)
+
+    commands = []
+    controller = populated_controller(lambda: 10.2, commands, planner=retry_planner)
+    controller.try_plan()
+    assert len(attempts) == 2
+    assert attempts[1] > attempts[0]
+    assert controller.status()['selected_candidate_number'] == 2
+    assert commands[0]['action'] == 'joint_trajectory'
+
+
+def test_page_gates_controls_and_labels_joint_feedback_freshness():
+    from importlib.resources import files
+
+    page = files('ping_pong_sim.data').joinpath('web/gazebo_return.html').read_text()
+    assert 'jointAge=k.time_s-state.joint_state_time_s' in page
+    assert 'jointAge<=0.25' in page
+    assert 'Commanded joint target (rad)' in page
+    assert "tracking?.stage==='scheduled'?'Scheduled':'—'" in page
+    assert 'joint_feedback:{fresh:jointLive' in page
 
 
 def test_live_controller_rejects_missing_joint_feedback_and_unreachable_pose():

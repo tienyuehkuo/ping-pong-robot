@@ -25,6 +25,7 @@ JOINT_LOWER_RAD = np.deg2rad([-170, -100, -70, -190, -125, -360])
 JOINT_UPPER_RAD = np.deg2rad([170, 145, 205, 190, 125, 360])
 JOINT_SPEED_LIMIT_RAD_S = np.deg2rad([450, 380, 520, 550, 545, 1000])
 TOOL_OFFSET_M = 0.100
+ARM_REACH_BOUND_M = float(np.linalg.norm(JOINT_ORIGINS_M[1:], axis=1).sum() + TOOL_OFFSET_M)
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,62 @@ def inverse_kinematics(
     if seed.shape != (6,) or not np.isfinite(seed).all():
         raise ValueError('seed must contain six finite joint positions')
     seed = np.clip(seed, JOINT_LOWER_RAD + 1e-9, JOINT_UPPER_RAD - 1e-9)
+    q = seed.copy()
+    for _ in range(18):
+        position = np.zeros(3)
+        orientation = np.eye(3)
+        joint_positions = []
+        joint_axes = []
+        for origin, axis, angle in zip(JOINT_ORIGINS_M, JOINT_AXES, q, strict=True):
+            position += orientation @ origin
+            joint_positions.append(position.copy())
+            joint_axes.append(orientation @ axis)
+            orientation = orientation @ _rotation(axis, angle)
+        tool = position + TOOL_OFFSET_M * orientation[:, 2]
+        translation_error = target - tool
+        rotation_error = Rotation.from_matrix(target_rotation @ orientation.T).as_rotvec()
+        if (
+            np.linalg.norm(translation_error) <= position_tolerance_m
+            and np.linalg.norm(rotation_error) <= orientation_tolerance_rad
+        ):
+            return q.copy()
+        jacobian_position = np.column_stack(
+            [
+                _cross(axis, tool - joint)
+                for joint, axis in zip(joint_positions, joint_axes, strict=True)
+            ]
+        )
+        jacobian_rotation = np.column_stack(joint_axes)
+        jacobian = np.vstack((jacobian_position, 0.25 * jacobian_rotation))
+        error = np.r_[translation_error, 0.25 * rotation_error]
+        damping = 0.015
+        step = jacobian.T @ np.linalg.solve(jacobian @ jacobian.T + damping**2 * np.eye(6), error)
+        maximum_step = np.max(np.abs(step))
+        if maximum_step > 0.18:
+            step *= 0.18 / maximum_step
+        before = np.linalg.norm(error)
+        improved = False
+        for scale in (1.0, 0.5, 0.25, 0.125):
+            candidate = np.clip(q + scale * step, JOINT_LOWER_RAD, JOINT_UPPER_RAD)
+            candidate_fk = forward_kinematics(candidate)
+            candidate_error = np.r_[
+                target - candidate_fk['tool'],
+                0.25
+                * Rotation.from_matrix(target_rotation @ candidate_fk['rotation'].T).as_rotvec(),
+            ]
+            if np.linalg.norm(candidate_error) < before:
+                q = candidate
+                improved = True
+                break
+        if not improved:
+            break
+    fk = forward_kinematics(q)
+    position_error = np.linalg.norm(fk['tool'] - target)
+    orientation_error = Rotation.from_matrix(target_rotation @ fk['rotation'].T).magnitude()
+    if position_error <= position_tolerance_m and orientation_error <= orientation_tolerance_rad:
+        return q.copy()
+
+    # Keep robust bounded recovery for distant seeds and difficult poses.
     result = least_squares(
         _residual,
         seed,
@@ -103,10 +160,14 @@ def inverse_kinematics(
     )
     fk = forward_kinematics(result.x)
     position_error = np.linalg.norm(fk['tool'] - target)
-    orientation_error = Rotation.from_matrix(fk['rotation'].T @ target_rotation).magnitude()
+    orientation_error = Rotation.from_matrix(target_rotation @ fk['rotation'].T).magnitude()
     if position_error > position_tolerance_m or orientation_error > orientation_tolerance_rad:
         raise ValueError(
             f'tool pose infeasible: position error {position_error:.6g} m, '
             f'orientation error {orientation_error:.6g} rad'
         )
     return result.x.copy()
+
+
+def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return np.cross(a, b)
