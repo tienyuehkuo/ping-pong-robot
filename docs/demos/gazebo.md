@@ -25,7 +25,10 @@ has a 0.5-second pause, for 6 simulation seconds total; the ball stays parked.
 Unpause Gazebo before pressing it. Targets outside sourced joint limits are
 rejected rather than clamped.
 
-The **Measured arm check** panel retains each arm's largest measured base-joint
+The main page shows short action messages and compact per-arm motion status.
+Full JSON and the detailed **Measured arm check** panel are inside the collapsed
+**Technical diagnostics** section, with a bounded-height scroll area.
+The detailed panel retains each arm's largest measured base-joint
 excursion during the diagnostic, even after it returns to the start. Status
 exports this under `arms[side].robot_check`: `phase`, `max_excursion_rad`,
 `movement_detected` (threshold 0.005 rad), feedback timestamps and freshness,

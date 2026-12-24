@@ -7,6 +7,8 @@ button{padding:.65rem 1rem;margin:.25rem;background:#2563eb;color:white;border:0
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
 figure{margin:0;background:#1f2937;padding:.5rem;border-radius:6px}img{width:100%;min-height:120px;object-fit:contain;background:#0b1020}
 pre{white-space:pre-wrap;background:#1f2937;padding:1rem;overflow:auto}
+details{margin-top:1rem}summary{cursor:pointer;color:#9ca3af}details pre{max-height:22rem}
+#message,#live-summary{margin:.65rem 0;line-height:1.5}
 @media(max-width:650px){.grid{grid-template-columns:1fr}}
 </style>
 <h1>Gazebo live rally</h1>
@@ -15,11 +17,15 @@ pre{white-space:pre-wrap;background:#1f2937;padding:1rem;overflow:auto}
 <button onclick="post('/api/robot-check')">Check both arms</button>
 <button onclick="post('/api/launch')">Start rally</button>
 <button onclick="post('/api/reset')">Stop / hold</button>
-<p>Arm check: both bases swivel +15°, then −15°, then return to their measured starting angles. Each move takes 1.5 simulation seconds, with a 0.5-second pause at each target (6 seconds total). Other joints hold position; the ball stays parked. Unpause Gazebo first.</p>
-<div id="message"></div>
-<h2>Measured arm check</h2><pre id="arm-check">No check requested.</pre>
+<p>Arm check: ±15° base swivel and return, about 6 simulation seconds. Unpause Gazebo first.</p>
+<div id="message" role="status"></div>
+<div id="live-summary">Connecting…</div>
 <h2>Independent RGB feeds</h2><div class="grid" id="cams"></div>
-<h2>Live status</h2><pre id="status">Connecting…</pre>
+<details id="diagnostics"><summary>Technical diagnostics</summary>
+<p>The arm check holds the other five joints at their starting targets and leaves the ball parked. Each move takes 1.5 simulation seconds, with a 0.5-second pause at each target. Detected movement does not establish full trajectory tracking or rally success.</p>
+<h3>Measured arm check</h3><pre id="arm-check">No check requested.</pre>
+<h3>Full live status</h3><pre id="status">Connecting…</pre>
+</details>
 <script>
 const sides=[1,-1],cams=document.querySelector('#cams');
 document.querySelector('#vnc').href=location.protocol+'//'+location.hostname+':8777/vnc.html?autoconnect=true&resize=remote';
@@ -31,7 +37,28 @@ for(const side of sides)for(let camera=0;camera<2;camera++){
  function refresh(){if(stopped)return;img.onload=()=>setTimeout(refresh,33);img.onerror=()=>setTimeout(refresh,250);img.src='/camera/'+key+'.jpg?t='+Date.now()}
  refresh();
 }
-async function post(path){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.querySelector('#message').textContent=JSON.stringify(await r.json())}catch(e){document.querySelector('#message').textContent=String(e)}}
+function actionSummary(result,ok){
+ if(!ok||result.error)return 'Request failed: '+(result.error||'Please check the diagnostics.');
+ if(result.stage==='robot_check_sent'){
+  const rejected=sides.filter(side=>!result.arms?.[String(side)]);
+  return rejected.length?'Arm check rejected for arm '+rejected.join(', ')+'. See motion status below.':'Arm check requested — watch both bases swivel.';
+ }
+ if(result.stage==='rally_started')return 'Rally started.';
+ if(result.stage==='reset_sent')return 'Stopped / holding. Ball reset.';
+ return 'Request acknowledged.';
+}
+async function post(path){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.querySelector('#message').textContent=actionSummary(await r.json(),r.ok)}catch(e){document.querySelector('#message').textContent='Request failed: '+String(e)}}
+function liveSummary(s){
+ const state=!s.clock?.connected?'Connecting to Gazebo…':s.clock.paused?'Gazebo paused':s.running?'Rally running':'Ready';
+ const arms=sides.map(side=>{
+  const arm=s.arms?.[String(side)],check=arm?.robot_check;
+  if(!check)return 'Arm '+side+': '+(arm?.executor?.latest_reason?'Rejected: '+arm.executor.latest_reason:'idle');
+  const motion=check.movement_detected?'moved '+(check.max_excursion_rad*180/Math.PI).toFixed(1)+'°':'no movement detected';
+  const phase=check.phase==='finished'?'finished':check.phase==='running'?'checking':check.phase==='feedback_stale'?'feedback stale':'waiting for end feedback';
+  return 'Arm '+side+': '+phase+', '+motion;
+ });
+ return [state,...arms].join(' · ');
+}
 function armCheckSummary(s){
  const lines=s.clock?.paused?['Gazebo is paused; unpause to move.']:[];
  for(const side of sides){
@@ -44,6 +71,6 @@ function armCheckSummary(s){
  lines.push('Detection threshold: 0.005 rad (about 0.29°). Detected movement does not prove full ±15° tracking.');
  return lines.join('\n');
 }
-async function poll(){try{const r=await fetch('/api/status',{cache:'no-store'}),s=await r.json();document.querySelector('#status').textContent=JSON.stringify(s,null,2);document.querySelector('#arm-check').textContent=armCheckSummary(s)}catch(e){document.querySelector('#status').textContent=String(e);document.querySelector('#arm-check').textContent='Status unavailable: '+String(e)}setTimeout(poll,750)}
+async function poll(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw new Error('Status request failed');const s=await r.json();document.querySelector('#status').textContent=JSON.stringify(s,null,2);document.querySelector('#arm-check').textContent=armCheckSummary(s);document.querySelector('#live-summary').textContent=liveSummary(s)}catch(e){document.querySelector('#status').textContent=String(e);document.querySelector('#arm-check').textContent='Status unavailable: '+String(e);document.querySelector('#live-summary').textContent='Connection lost — status unavailable.'}setTimeout(poll,750)}
 poll();
 </script></html>
