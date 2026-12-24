@@ -8,24 +8,6 @@
     <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
-    <plugin filename="gz-sim-joint-trajectory-controller-system" name="gz::sim::systems::JointTrajectoryController">
-      <joint_name>joint_1</joint_name><joint_name>joint_2</joint_name><joint_name>joint_3</joint_name>
-      <joint_name>joint_4</joint_name><joint_name>joint_5</joint_name><joint_name>joint_6</joint_name>
-      <initial_position>0</initial_position><initial_position>0</initial_position><initial_position>0</initial_position>
-      <initial_position>0</initial_position><initial_position>0</initial_position><initial_position>0</initial_position>
-      <position_p_gain>45</position_p_gain><position_p_gain>45</position_p_gain><position_p_gain>40</position_p_gain>
-      <position_p_gain>25</position_p_gain><position_p_gain>20</position_p_gain><position_p_gain>15</position_p_gain>
-      <position_d_gain>4</position_d_gain><position_d_gain>4</position_d_gain><position_d_gain>3</position_d_gain>
-      <position_d_gain>2</position_d_gain><position_d_gain>1.5</position_d_gain><position_d_gain>1</position_d_gain>
-      <use_header_start_time>true</use_header_start_time>
-      <topic>/model/fanuc_lrmate200id/joint_trajectory</topic>
-    </plugin>
-    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
-      <topic>/ping_pong/fanuc/joint_state</topic>
-      <joint_name>joint_1</joint_name><joint_name>joint_2</joint_name><joint_name>joint_3</joint_name>
-      <joint_name>joint_4</joint_name><joint_name>joint_5</joint_name><joint_name>joint_6</joint_name>
-      <update_rate>50</update_rate>
-    </plugin>
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"><render_engine>ogre2</render_engine></plugin>
     <plugin filename="libping_pong_gazebo_native.so" name="ping_pong_sim::GazeboReturnSystem"/>
     <scene><ambient>0.5 0.5 0.5 1</ambient><background>0.8 0.85 0.9 1</background></scene>

@@ -121,15 +121,17 @@ class PoseSegment:
 
 
 class PersistentRacket:
-    def __init__(self, side):
+    def __init__(self, side, ready_state=None):
         if side not in (-1, 1):
             raise ValueError('side must be +/-1')
-        # Off-table ready posture, independent of the actual incoming ball.
-        from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
+        if ready_state is None:
+            # Legacy offline/rally use starts at its explicit off-table ready pose.
+            from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
 
-        q = _quat_from_z([-side, 0, 0])
-        rotation = Rotation.from_quat(np.roll(q, -1)).as_matrix()
-        self.ready = rest([side * 1.9, -side * 0.55, 0.55], rotation)
+            q = _quat_from_z([-side, 0, 0])
+            rotation = Rotation.from_quat(np.roll(q, -1)).as_matrix()
+            ready_state = rest([side * 1.9, -side * 0.55, 0.55], rotation)
+        self.ready = ready_state
         self.segments = []
         self.commands = []
         self.preparations = []

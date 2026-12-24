@@ -141,7 +141,6 @@ class GazeboTransport:
         self._subscribe(
             'Contacts',
             '/ping_pong/contacts',
-            '/ping_pong/fanuc/joint_state',
             guard(lambda message: on_contacts(contact_rows(message))),
         )
 
@@ -151,14 +150,25 @@ class GazeboTransport:
 
     @staticmethod
     def _joint_state(message):
+        if not message.HasField('header') or not message.header.HasField('stamp'):
+            raise ValueError('Gazebo joint state missing simulation timestamp')
+        time_s = stamp_seconds(message.header.stamp)
+        if not np.isfinite(time_s) or time_s < 0:
+            raise ValueError('invalid Gazebo joint-state timestamp')
         state = {}
         for joint in message.joint:
-            if joint.name and joint.axis1.HasField('position'):
-                state[joint.name] = (float(joint.axis1.position), float(joint.axis1.velocity))
+            if not joint.name or not joint.HasField('axis1'):
+                continue
+            axis = joint.axis1
+            position, velocity = float(axis.position), float(axis.velocity)
+            if not np.isfinite([position, velocity]).all():
+                raise ValueError('nonfinite Gazebo joint state')
+            state[joint.name] = (position, velocity)
         names = [f'joint_{index}' for index in range(1, 7)]
         if any(name not in state for name in names):
             raise ValueError('Gazebo joint-state message is missing one or more FANUC joints')
         return dict(
+            time_s=time_s,
             positions=[state[name][0] for name in names],
             velocities=[state[name][1] for name in names],
         )

@@ -230,7 +230,10 @@ def test_launch_waits_for_ack_and_world_launch_state_is_not_controller_input():
     app = GazeboReturnApplication(FakeTransport)
     try:
         app.clock.update(10, False)
-        app._joint_state(dict(positions=[0.0] * 6, velocities=[0.0] * 6))
+        with pytest.raises(RuntimeError, match='launch refused'):
+            app.launch(0)
+        assert not any(command.get('action') == 'launch' for command in app.transport.commands)
+        app._joint_state(dict(time_s=10.0, positions=[0.0] * 6, velocities=[0.0] * 6))
         app.launch(0)
         assert app.controller.origin is None
         assert app.transport.commands[0]['action'] == 'joint_trajectory'
@@ -258,21 +261,55 @@ def test_robot_check_uses_same_joint_trajectory_without_ball_launch():
     app = GazeboReturnApplication(FakeTransport)
     try:
         app.clock.update(10, False)
-        app._joint_state(dict(positions=[0.0] * 6, velocities=[0.0] * 6))
+        app._joint_state(dict(time_s=10.0, positions=[0.1] * 6, velocities=[0.0] * 6))
         result = app.robot_check()
         command = app.transport.commands[-1]
         assert result['stage'] == 'robot_check_sent'
         assert command['action'] == 'joint_trajectory'
-        assert len(command['points']) == 3
+        assert len(command['points']) > 100
+        assert command['points'][0]['positions'] == pytest.approx([0.1] * 6)
         assert all(len(point['positions']) == 6 for point in command['points'])
+        assert all(
+            len(point['velocities']) == 6 and len(point['effort']) == 6
+            for point in command['points']
+        )
+        times = np.array([point['time_from_start_s'] for point in command['points']])
+        assert np.all(np.diff(times) > 0)
         assert all(row['action'] != 'launch' for row in app.transport.commands)
         app.clock.update(11.2, False)
-        app._joint_state(dict(positions=[0.0] * 6, velocities=[0.1] * 6))
+        app._joint_state(dict(time_s=11.2, positions=[0.0] * 6, velocities=[0.1] * 6))
         tracking = app.status()['joint_tracking']
         assert tracking['stage'] == 'measured_joint_tracking_error_not_controller_progress'
         assert tracking['max_abs_error_rad'] > 0
     finally:
         app.close()
+
+
+def test_stroke_starts_at_measured_fk_and_rejects_excessive_initial_transition(monkeypatch):
+    import ping_pong_sim.control.gazebo_return as controller_module
+
+    measured = np.array([0.0, 0.2, 0.0, 0.0, 0.0, 0.0])
+    monkeypatch.setattr(
+        controller_module,
+        'inverse_kinematics',
+        lambda position, rotation, seed_rad: seed_rad.copy(),
+    )
+    commands = []
+    controller = populated_controller(lambda: 10.2, commands)
+    controller.joint_state = lambda: measured.tolist()
+    controller.try_plan()
+    assert controller.status()['commands'] == 1
+    np.testing.assert_allclose(commands[0]['points'][0]['positions'], measured, atol=1e-9)
+
+    controller = populated_controller(lambda: 10.2, [])
+    controller.joint_state = lambda: [0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    monkeypatch.setattr(
+        controller_module,
+        'inverse_kinematics',
+        lambda position, rotation, seed_rad: np.zeros(6),
+    )
+    controller.try_plan()
+    assert 'initial transition' in controller.status()['error']
 
 
 def test_live_controller_rejects_missing_joint_feedback_and_unreachable_pose():
@@ -286,12 +323,51 @@ def test_live_controller_rejects_missing_joint_feedback_and_unreachable_pose():
     controller = populated_controller(lambda: 10.2, commands)
     controller.try_plan()
     assert not commands
-    assert 'infeasible' in controller.status()['error']
+    assert 'initial transition' in controller.status()['error']
+
+
+def test_joint_feedback_rejects_stale_samples_and_tracking_uses_next_jtc_point():
+    app = GazeboReturnApplication(FakeTransport)
+    try:
+        app.clock.update(20.0, False)
+        app._joint_state(dict(time_s=19.0, positions=[0.0] * 6, velocities=[0.0] * 6))
+        assert app._measured_joint_positions() is None
+        app._joint_state(dict(time_s=19.9, positions=[0.1] * 6, velocities=[0.0] * 6))
+        app._joint_state(dict(time_s=19.5, positions=[0.2] * 6, velocities=[0.0] * 6))
+        assert app.joint_positions == pytest.approx([0.1] * 6)
+        command = dict(
+            action='joint_trajectory',
+            start_time_s=20.0,
+            points=[
+                dict(positions=[0.0] * 6, time_from_start_s=0.0),
+                dict(positions=[0.3] * 6, time_from_start_s=1.0),
+                dict(positions=[0.6] * 6, time_from_start_s=2.0),
+            ],
+        )
+        app.active_joint_command = command
+        app.clock.update(20.25, False)
+        app._joint_state(dict(time_s=20.25, positions=[0.25] * 6, velocities=[0.0] * 6))
+        tracking = app.status()['joint_tracking']
+        assert tracking['target_joints_rad'] == [0.3] * 6
+        assert tracking['max_abs_error_rad'] == pytest.approx(0.05)
+    finally:
+        app.close()
+
+
+def test_feedback_outside_sourced_joint_position_bounds_is_rejected():
+    app = GazeboReturnApplication(FakeTransport)
+    try:
+        app.clock.update(10.0, False)
+        with pytest.raises(ValueError, match='sourced bounds'):
+            app._joint_state(dict(time_s=10.0, positions=[4.0] + [0.0] * 5, velocities=[0.0] * 6))
+    finally:
+        app.close()
 
 
 def test_http_launch_reset_and_bad_requests():
     app = GazeboReturnApplication(FakeTransport)
     app.clock.update(10, False)
+    app._joint_state(dict(time_s=10.0, positions=[0.0] * 6, velocities=[0.0] * 6))
     server = ThreadingHTTPServer(('127.0.0.1', 0), handler(app))
     worker = Thread(target=server.serve_forever, daemon=True)
     worker.start()

@@ -98,7 +98,9 @@ physical tracking completion; the page reports measured joint state separately.
 
 The racket is rigidly fixed to link 6; no standalone or floating racket is
 commanded. Reset/relaunch replaces any active trajectory with a measured-state
-hold when feedback is available. Ball launch/reset and aerodynamics remain owned
+hold when fresh feedback is available. A launch is refused until that hold can
+be published; reset reports a pending hold and sends it on the next fresh
+feedback sample when state was unavailable. Ball launch/reset and aerodynamics remain owned
 by the native plugin. During a stroke, **no outgoing ball velocity is injected
 and neither the ball nor arm joint positions are teleported per timestep**.
 

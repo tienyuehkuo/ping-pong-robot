@@ -15,6 +15,7 @@ from scipy.spatial.transform import Rotation
 from ping_pong_sim.planning.fanuc_lrmate import (
     JOINT_NAMES,
     JOINT_SPEED_LIMIT_RAD_S,
+    forward_kinematics,
     inverse_kinematics,
 )
 
@@ -174,9 +175,17 @@ class CameraReturnController:
             normal /= np.linalg.norm(normal)
             center = np.asarray(plan['contact_position']) - 0.026 * normal
             start = dispatch + 0.10
-            from ping_pong_sim.control.racket_motion import PersistentRacket
+            from ping_pong_sim.control.racket_motion import PersistentRacket, rest
 
-            racket = PersistentRacket(1)
+            base = np.array([1.7, 0.0, 0.76])
+            base_rotation = Rotation.from_euler('z', np.pi).as_matrix()
+            measured_fk = forward_kinematics(measured)
+            measured_pose = rest(
+                base + base_rotation @ measured_fk['tool'],
+                base_rotation @ measured_fk['rotation'],
+            )
+            racket = PersistentRacket(1, ready_state=measured_pose)
+            racket.hold_phase = 'measured_joint_state'
             motion = racket.install(
                 start, origin + deadline, center, normal, plan['surface_velocity']
             )
@@ -184,21 +193,24 @@ class CameraReturnController:
             sample_times = np.r_[sample_times, origin + deadline + 0.665]
             joint_points = []
             seed = np.asarray(measured, dtype=float)
-            base = np.array([1.7, 0.0, 0.76])
-            world_to_base = Rotation.from_euler('z', np.pi).as_matrix().T
-            previous_time = start
+            world_to_base = base_rotation.T
+            previous_time = dispatch
             for time in sample_times:
                 state, _ = racket.evaluate(time)
                 local_position = world_to_base @ (state.position - base)
                 local_rotation = world_to_base @ state.rotation
                 seed = inverse_kinematics(local_position, local_rotation, seed_rad=seed)
-                dt = float(time - previous_time) if joint_points else 0.010
-                if joint_points:
-                    speed = np.abs(seed - np.asarray(joint_points[-1]['positions'])) / dt
-                    if np.any(speed > JOINT_SPEED_LIMIT_RAD_S):
-                        raise ValueError(
-                            'planned FANUC trajectory exceeds a sourced joint speed bound'
-                        )
+                dt = float(time - previous_time)
+                previous_joints = (
+                    np.asarray(joint_points[-1]['positions'])
+                    if joint_points
+                    else np.asarray(measured)
+                )
+                speed = np.abs(seed - previous_joints) / dt
+                if np.any(speed > JOINT_SPEED_LIMIT_RAD_S):
+                    raise ValueError(
+                        'planned FANUC trajectory exceeds a sourced joint speed bound, including its initial transition'
+                    )
                 joint_points.append(
                     dict(positions=seed.tolist(), time_from_start_s=float(time - start))
                 )

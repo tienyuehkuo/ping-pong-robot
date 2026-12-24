@@ -1,6 +1,7 @@
 """Live Gazebo camera/controller demo. Gazebo bindings are imported only at startup."""
 
 import argparse
+from bisect import bisect_left
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -16,6 +17,11 @@ from PIL import Image
 
 from ping_pong_sim.control.gazebo_return import CameraReturnController
 from ping_pong_sim.evaluation.gazebo_return import GazeboReturnEvaluation
+from ping_pong_sim.planning.fanuc_lrmate import (
+    JOINT_LOWER_RAD,
+    JOINT_SPEED_LIMIT_RAD_S,
+    JOINT_UPPER_RAD,
+)
 from ping_pong_sim.simulation.gazebo_transport import GazeboTransport, return_camera_calibrations
 
 
@@ -71,6 +77,7 @@ class GazeboReturnApplication:
         self.joint_state_time = None
         self.active_joint_command = None
         self.hold_required = False
+        self.arm_hold_status = 'not_requested'
         self.errors = deque(maxlen=12)
         self.trial = 0
         self.pending_trial = None
@@ -173,7 +180,10 @@ class GazeboReturnApplication:
         if self.clock.status()['paused']:
             raise RuntimeError('unpause Gazebo before launching a trial')
         self.controller.cancel()
-        self._hold_arm()
+        if not self._hold_arm():
+            raise RuntimeError(
+                'launch refused: current measured joint state is unavailable; arm hold pending'
+            )
         rng = np.random.default_rng(seed)
         with self.lock:
             self.trial += 1
@@ -200,10 +210,26 @@ class GazeboReturnApplication:
         return dict(stage='reset_sent')
 
     def _joint_state(self, value):
+        positions = np.asarray(value.get('positions'), dtype=float)
+        velocities = np.asarray(value.get('velocities'), dtype=float)
+        state_time = float(value.get('time_s', np.nan))
+        if (
+            positions.shape != (6,)
+            or velocities.shape != (6,)
+            or not np.isfinite(np.r_[positions, velocities, state_time]).all()
+        ):
+            raise ValueError('invalid FANUC joint-state sample')
+        if np.any(positions < JOINT_LOWER_RAD) or np.any(positions > JOINT_UPPER_RAD):
+            raise ValueError('measured FANUC joint position exceeds sourced bounds')
+        now = self.clock.now()
+        if now is not None and state_time > now + 0.02:
+            raise ValueError('FANUC joint-state timestamp is in the future')
         with self.lock:
-            self.joint_positions = list(value['positions'])
-            self.joint_velocities = list(value['velocities'])
-            self.joint_state_time = self.clock.now()
+            if self.joint_state_time is not None and state_time < self.joint_state_time:
+                return
+            self.joint_positions = positions.tolist()
+            self.joint_velocities = velocities.tolist()
+            self.joint_state_time = state_time
             needs_hold = self.hold_required
             self.hold_required = False
         if needs_hold:
@@ -214,7 +240,11 @@ class GazeboReturnApplication:
             if self.joint_positions is None or self.joint_state_time is None:
                 return None
             now = self.clock.now()
-            if now is None or now - self.joint_state_time > 0.25:
+            if (
+                now is None
+                or now < self.joint_state_time - 0.02
+                or now - self.joint_state_time > 0.25
+            ):
                 return None
             return list(self.joint_positions)
 
@@ -224,6 +254,7 @@ class GazeboReturnApplication:
             with self.lock:
                 self.native_status = 'joint_hold_unavailable_no_feedback'
                 self.hold_required = True
+                self.arm_hold_status = 'pending_feedback'
             return False
         now = self.clock.now()
         if now is None:
@@ -232,7 +263,7 @@ class GazeboReturnApplication:
             dict(
                 action='joint_trajectory',
                 trial=self.trial,
-                start_time_s=float(now + 0.1),
+                start_time_s=float(now + 0.02),
                 joint_names=[f'joint_{index}' for index in range(1, 7)],
                 points=[
                     dict(
@@ -244,6 +275,8 @@ class GazeboReturnApplication:
                 ],
             )
         )
+        with self.lock:
+            self.arm_hold_status = 'hold_trajectory_published'
         return True
 
     def robot_check(self):
@@ -253,14 +286,61 @@ class GazeboReturnApplication:
         if measured is None:
             raise RuntimeError('measured FANUC joint state unavailable or stale')
         start = self.clock.now()
+        current = np.asarray(measured, dtype=float)
         targets = [
-            [0.12, -0.18, 0.20, 0.08, -0.18, 0.12],
-            [-0.12, 0.12, -0.10, -0.08, 0.12, -0.12],
-            [0.0] * 6,
+            np.array([0.12, -0.18, 0.20, 0.08, -0.18, 0.12]),
+            np.array([-0.12, 0.12, -0.10, -0.08, 0.12, -0.12]),
+            np.zeros(6),
         ]
-        points = []
-        for index, positions in enumerate(targets, 1):
-            points.append(dict(positions=positions, time_from_start_s=float(index)))
+        if np.any(current < JOINT_LOWER_RAD) or np.any(current > JOINT_UPPER_RAD):
+            raise RuntimeError('measured FANUC joint state exceeds sourced position bounds')
+        if any(
+            np.any(target < JOINT_LOWER_RAD) or np.any(target > JOINT_UPPER_RAD)
+            for target in targets
+        ):
+            raise RuntimeError('robot-check target exceeds sourced position bounds')
+        self.controller.cancel()
+        with self.lock:
+            self.pending_trial = None
+            self.ready_trial = None
+        points = [
+            dict(
+                positions=current.tolist(),
+                velocities=[0.0] * 6,
+                effort=[0.0] * 6,
+                time_from_start_s=0.0,
+            )
+        ]
+        elapsed = 0.0
+        for goal in targets:
+            delta = goal - current
+            duration = max(
+                0.8,
+                float(np.max(1.875 * np.abs(delta) / (0.25 * JOINT_SPEED_LIMIT_RAD_S))),
+            )
+            steps = max(1, int(np.ceil(duration / 0.01)))
+            for step in range(1, steps + 1):
+                u = step / steps
+                blend = 10 * u**3 - 15 * u**4 + 6 * u**5
+                blend_velocity = (30 * u**2 - 60 * u**3 + 30 * u**4) / duration
+                q = current + blend * delta
+                qd = blend_velocity * delta
+                elapsed += duration / steps
+                points.append(
+                    dict(
+                        positions=q.tolist(),
+                        velocities=qd.tolist(),
+                        effort=[0.0] * 6,
+                        time_from_start_s=float(elapsed),
+                    )
+                )
+            current = goal
+        if np.any(
+            np.abs(np.diff(np.asarray([point['positions'] for point in points]), axis=0))
+            / np.diff([point['time_from_start_s'] for point in points])[:, None]
+            > JOINT_SPEED_LIMIT_RAD_S
+        ):
+            raise RuntimeError('robot-check trajectory exceeds a sourced joint speed bound')
         command = dict(
             action='joint_trajectory',
             trial=self.trial,
@@ -271,8 +351,12 @@ class GazeboReturnApplication:
         self._command(command)
         with self.lock:
             self.native_status = 'robot_check_sent'
+            self.arm_hold_status = 'robot_check_trajectory_published'
         return dict(
-            stage='robot_check_sent', measured_joints=measured, commanded_joints=targets[-1]
+            stage='robot_check_sent',
+            measured_joints=measured,
+            commanded_joints=targets[-1].tolist(),
+            points=len(points),
         )
 
     def _joint_tracking_status(self):
@@ -283,14 +367,15 @@ class GazeboReturnApplication:
         now = self.clock.now()
         if command is None or measured is None or state_time is None or now is None:
             return None
-        elapsed = max(0.0, now - command['start_time_s'])
+        if now < state_time - 0.02 or now - state_time > 0.25:
+            return dict(stage='joint_feedback_stale', sample_time_s=state_time)
+        elapsed = now - command['start_time_s']
+        if elapsed < 0:
+            return dict(stage='scheduled', starts_at_s=command['start_time_s'])
         rows = command['points']
-        target = rows[0]['positions']
-        for point in rows:
-            if point['time_from_start_s'] <= elapsed:
-                target = point['positions']
-            else:
-                break
+        point_times = [point['time_from_start_s'] for point in rows]
+        index = min(bisect_left(point_times, elapsed), len(rows) - 1)
+        target = rows[index]['positions']
         errors = np.asarray(measured) - np.asarray(target)
         return dict(
             target_joints_rad=list(map(float, target)),
@@ -318,6 +403,7 @@ class GazeboReturnApplication:
                 joint_velocities=self.joint_velocities,
                 joint_state_time_s=self.joint_state_time,
                 joint_tracking=self._joint_tracking_status(),
+                arm_hold_status=self.arm_hold_status,
             )
 
     def close(self):
