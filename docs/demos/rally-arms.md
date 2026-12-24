@@ -9,16 +9,21 @@ This is not confirmation that a pictured or physical robot is an LR Mate 200iD.
 The 7 visual meshes are imported at URDF scale and mounted to poses computed from
 the URDF joint chain. A trial 100 mm flange-to-racket-centre adapter is used;
 that adapter is not a manufacturer end-effector. The arm bases remain at
-(+2.22, 0, 0.12) and (-2.22, 0, 0.12) m in table coordinates.
+(+2.22, 0, 0.12) and (-2.22, 0, 0.12) m in table coordinates. Each
+base is rotated so the manufacturer neutral +X direction faces the table.
 
 ## Kinematic and physics scope
 
 The six joint origins, axes, and ranges follow the ROS-Industrial URDF. IK uses
 bounded numerical least-squares continuation from the preceding sample. A
-requested racket pose outside the candidate's reachable workspace or orientation
-capability is reported as unreachable; the racket path, ball, and rally physics
-are not changed to fit the robot. The per-frame joint values and pose residuals
-are exported with the rally recording.
+requested racket pose that the bounded local solver cannot match is flagged
+`unreachable`; this is a pose-fit failure, not proof of global infeasibility. The
+racket path, ball, and rally physics are not changed to fit the robot. Failed
+fits visibly separate the actual arm endpoint from the prescribed racket. The per-frame joint values and pose residuals
+are exported with the rally recording. Joint position and speed bounds come from
+the sourced URDF; acceleration warning thresholds are illustrative. Joints within
+0.5 degrees of a bound are flagged. Wrist-axis alignment near joint 5 = 0 triggers
+a singularity warning; this is not a complete Jacobian rank or safety check.
 
 These arms are offline render-only followers added after the controller run.
 They are not actuated MuJoCo bodies, are absent from controller RGB, and cannot
@@ -32,8 +37,18 @@ identity.
 ## Verification status
 
 The sourced model XML with all 14 mesh assets (two arms) compiles in MuJoCo.
-The focused offline arm suite passes (10 passed, 1 native-render test skipped). A native frame-render test is available
-with `TEST_NATIVE_RENDER=1`; it could not be run in this environment because the
-MuJoCo OSMesa/OpenGL binding fails to initialize (`OpenGL.platform.PLATFORM` has
-no `GL` handle). A rendered appearance and full browser playback therefore
-remain unverified here. Docker build/run is also unverified.
+Native arm rendering tests pass with `TEST_NATIVE_RENDER=1` and OSMesa. On this
+host, the missing OSMesa package was downloaded and extracted into an ignored
+verification directory; no system configuration was changed. A wheel build also
+succeeded and includes all seven meshes plus license and provenance.
+
+A saved six-second camera-driven rally was checked at all 361 recorded poses,
+using the unchanged base positions and the trial adapter. Side +1 had 77 pose-fit
+failures and a maximum position residual of 0.287 m; side -1 had 278 failures and
+a maximum residual of 0.239 m. Joint-bound warnings occurred in 40 and 240
+samples respectively. These are results for one saved recording and this local
+IK follower, not a workspace proof or a freshly generated rally. The trial is
+not a drop-in kinematic fit for the existing prescribed racket paths.
+
+Full browser playback, a fresh camera-driven rally and Docker build/run remain
+unverified. Rendering tests do not establish physical actuator feasibility.
