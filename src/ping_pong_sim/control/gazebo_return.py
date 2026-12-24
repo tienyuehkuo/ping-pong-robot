@@ -1,8 +1,8 @@
-"""Finite live-camera return controller; accepts RGB, calibration and a clock only.
+"""RGB-estimated return planning with measured joint feedback for motion execution.
 
-Gazebo truth, launch velocity and contact telemetry are deliberately absent.
-Simulation timestamps select deadlines; actual wall time is never subtracted
-from a paused simulation clock or hidden by a virtual scheduler.
+Ball truth, launch velocity and contact telemetry never enter estimation or
+planning. Measured six-joint positions seed the bounded arm IK/executor only.
+Simulation timestamps select deadlines; actual wall time is never hidden.
 """
 
 from dataclasses import asdict
@@ -12,15 +12,23 @@ from time import perf_counter
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from ping_pong_sim.control.racket_motion import PersistentRacket
+from ping_pong_sim.planning.fanuc_lrmate import (
+    JOINT_NAMES,
+    JOINT_SPEED_LIMIT_RAD_S,
+    inverse_kinematics,
+)
+
 from ping_pong_sim.estimation.multiview_bearing import estimate
 from ping_pong_sim.perception.camera_bearing import frame_to_bearing
 from ping_pong_sim.planning.return_planning import ReturnTarget, plan_return
 
 
 class CameraReturnController:
-    def __init__(self, cameras, clock, command_sink, *, estimator=estimate, planner=plan_return):
+    def __init__(
+        self, cameras, clock, command_sink, *, joint_state, estimator=estimate, planner=plan_return
+    ):
         self.cameras, self.clock, self.command_sink = cameras, clock, command_sink
+        self.joint_state = joint_state
         self.estimator, self.planner = estimator, planner
         self.lock = RLock()
         self.trial = 0
@@ -156,44 +164,65 @@ class CameraReturnController:
             dispatch = self.clock()
             if dispatch is None or dispatch + 0.12 >= origin + deadline:
                 raise ValueError('plan completed too late to dispatch safely')
-            # The ball centre and racket centre must not overlap at nominal contact.
+            if self.joint_state is None:
+                raise ValueError('measured FANUC joint state unavailable')
+            measured = self.joint_state()
+            if measured is None or len(measured) != 6 or not np.isfinite(measured).all():
+                raise ValueError('measured FANUC joint state unavailable or invalid')
+            # Candidate IK is checked before dispatch; only reachable, bounded poses pass.
             normal = np.asarray(plan['normal'], float)
             normal /= np.linalg.norm(normal)
             center = np.asarray(plan['contact_position']) - 0.026 * normal
-            start = dispatch + 0.06
+            start = dispatch + 0.10
+            from ping_pong_sim.control.racket_motion import PersistentRacket
+
             racket = PersistentRacket(1)
             motion = racket.install(
                 start, origin + deadline, center, normal, plan['surface_velocity']
             )
-            times = np.arange(start, origin + deadline + 0.665, 0.002)
-            times = np.r_[times, origin + deadline + 0.665]
-            samples = []
-            for time in times:
+            sample_times = np.arange(start, origin + deadline + 0.665, 0.010)
+            sample_times = np.r_[sample_times, origin + deadline + 0.665]
+            joint_points = []
+            seed = np.asarray(measured, dtype=float)
+            base = np.array([1.7, 0.0, 0.76])
+            world_to_base = Rotation.from_euler('z', np.pi).as_matrix().T
+            previous_time = start
+            for time in sample_times:
                 state, _ = racket.evaluate(time)
-                q = Rotation.from_matrix(state.rotation).as_quat()
-                samples.append(
-                    [
-                        float(time),
-                        *state.position.tolist(),
-                        float(q[3]),
-                        *q[:3].tolist(),
-                        *state.velocity.tolist(),
-                        *state.omega.tolist(),
-                    ]
+                local_position = world_to_base @ (state.position - base)
+                local_rotation = world_to_base @ state.rotation
+                seed = inverse_kinematics(local_position, local_rotation, seed_rad=seed)
+                dt = float(time - previous_time) if joint_points else 0.010
+                if joint_points:
+                    speed = np.abs(seed - np.asarray(joint_points[-1]['positions'])) / dt
+                    if np.any(speed > JOINT_SPEED_LIMIT_RAD_S):
+                        raise ValueError(
+                            'planned FANUC trajectory exceeds a sourced joint speed bound'
+                        )
+                joint_points.append(
+                    dict(positions=seed.tolist(), time_from_start_s=float(time - start))
                 )
-            command = dict(action='stroke', trial=trial, samples=samples)
+                previous_time = float(time)
+            command = dict(
+                action='joint_trajectory',
+                trial=trial,
+                start_time_s=float(start),
+                joint_names=list(JOINT_NAMES),
+                points=joint_points,
+            )
             with self.lock:
                 if trial != self.trial or self.origin != origin:
                     return
-                # Check again after trajectory construction and before publication.
                 if self.clock() + 0.02 >= start:
                     raise ValueError('trajectory serialization missed command start')
                 self.command_sink(command)
                 self.report.update(
-                    stage='stroke_sent',
+                    stage='joint_trajectory_sent',
                     commands=1,
                     plan=plan,
                     motion=motion,
+                    commanded_joints=joint_points[-1]['positions'],
+                    measured_joints=list(map(float, measured)),
                     hit_time_s=origin + deadline,
                     command_time_s=dispatch,
                     controller_wall_s=perf_counter() - began,

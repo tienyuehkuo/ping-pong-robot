@@ -22,6 +22,8 @@ RUN python3 -m venv --system-site-packages /opt/venv \
     && rm -rf /tmp/gazebo-build /opt/ping-pong-source
 RUN useradd --create-home --uid 10001 demo
 COPY --chown=demo:demo src/ping_pong_sim/data/gazebo/ /opt/ping-pong-gazebo/
+COPY --chown=demo:demo src/ping_pong_sim/data/models/fanuc_lrmate200id/ /opt/ping-pong-gazebo/models/fanuc_lrmate200id/
+ENV GZ_SIM_RESOURCE_PATH=/opt/ping-pong-gazebo/models
 ENV DISPLAY=:99 QT_X11_NO_MITSHM=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
 ENV GZ_SIM_SYSTEM_PLUGIN_PATH=/opt/ping-pong-gazebo/lib OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 USER demo

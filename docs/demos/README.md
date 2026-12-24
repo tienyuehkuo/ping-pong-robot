@@ -10,8 +10,7 @@ The current project demo is the active application launched by Compose. The old 
 integration for Apple Silicon and AMD64 hosts. Launch with
 `docker compose --profile gazebo up --build gazebo` and open http://localhost:8778
 for launch/reset, the native desktop, camera feeds and measured/predicted
-diagnostics. Physical return reliability and real-time speed are unverified;
-this is a prescribed racket, not a robot-arm model.
+diagnostics. Physical return reliability and real-time speed are unverified; the FANUC trial arm uses Gazebo joint actuators and measured joint-state feedback, with approximate simulation dynamics.
 
 ## Deprecated lab
 

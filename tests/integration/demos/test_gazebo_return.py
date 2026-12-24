@@ -104,7 +104,12 @@ def fake_plan(fit, deadline, target):
 
 def populated_controller(clock, commands, planner=fake_plan):
     controller = CameraReturnController(
-        return_camera_calibrations(), clock, commands.append, estimator=fake_fit, planner=planner
+        return_camera_calibrations(),
+        clock,
+        commands.append,
+        joint_state=lambda: [0.0] * 6,
+        estimator=fake_fit,
+        planner=planner,
     )
     controller.start(1, 10.0)
     for capture in [10.125, 10.02, 10.055, 10.09]:
@@ -126,18 +131,26 @@ def test_every_delivered_frame_is_retained_sorted_and_duplicates_are_not_fabrica
     assert controller.status()['observations'] == 8
 
 
-def test_rgb_only_plan_dispatch_has_real_motion_and_contact_offset():
+def test_reachable_plan_dispatches_joint_trajectory(monkeypatch):
+    import ping_pong_sim.control.gazebo_return as controller_module
+
+    monkeypatch.setattr(
+        controller_module,
+        'inverse_kinematics',
+        lambda position, rotation, seed_rad: np.array([position[1] * 0.01, 0, 0, 0, 0, 0]),
+    )
     commands = []
     controller = populated_controller(lambda: 10.2, commands)
     controller.try_plan()
     assert controller.status()['commands'] == 1
     command = commands[0]
-    assert command['action'] == 'stroke' and command['trial'] == 1
-    samples = np.asarray(command['samples'])
-    assert samples.shape[1] == 14 and len(samples) > 100
-    assert np.all(np.diff(samples[:, 0]) > 0)
-    assert samples[0, 0] > 10.2
-    assert np.max(np.linalg.norm(samples[:, 8:11], axis=1)) > 0.5
+    assert command['action'] == 'joint_trajectory' and command['trial'] == 1
+    assert command['joint_names'] == [f'joint_{index}' for index in range(1, 7)]
+    assert len(command['points']) > 80
+    times = np.array([point['time_from_start_s'] for point in command['points']])
+    assert np.all(np.diff(times) > 0)
+    assert command['start_time_s'] > 10.2
+    assert all(len(point['positions']) == 6 for point in command['points'])
     report = controller.status()
     assert report['motion']['contact_position'] == pytest.approx([0.826, 0, 1.2])
     controller.try_plan()
@@ -183,7 +196,9 @@ def test_scoring_requires_contact_before_landing_and_keeps_errors_separate():
 
     contact(10.1, ['ball', 'table::top'], [0.6, 0, 0.76])
     assert evaluation.landing is None
-    contact(10.3, ['ball', 'racket::face'], [0.8, 0, 1.2])
+    contact(
+        10.3, ['ping_pong_return::ball::ball', 'fanuc_lrmate200id::racket::face'], [0.8, 0, 1.2]
+    )
     contact(10.8, ['ball', 'table::top'], [-0.7, 0.2, 0.76])
     assert evaluation.landing['opponent_side']
     assert evaluation.landing['xy_error_m'] == pytest.approx(0.1)
@@ -199,8 +214,9 @@ def test_scoring_requires_contact_before_landing_and_keeps_errors_separate():
 
 
 class FakeTransport:
-    def __init__(self, frame, clock, telemetry, contacts, error):
+    def __init__(self, frame, clock, telemetry, contacts, error, joint_state):
         self.frame, self.clock, self.telemetry = frame, clock, telemetry
+        self.joint_state = joint_state
         self.commands = []
 
     def publish(self, value):
@@ -214,9 +230,11 @@ def test_launch_waits_for_ack_and_world_launch_state_is_not_controller_input():
     app = GazeboReturnApplication(FakeTransport)
     try:
         app.clock.update(10, False)
+        app._joint_state(dict(positions=[0.0] * 6, velocities=[0.0] * 6))
         app.launch(0)
         assert app.controller.origin is None
-        sent = app.transport.commands[0]
+        assert app.transport.commands[0]['action'] == 'joint_trajectory'
+        sent = app.transport.commands[-1]
         app._telemetry(
             dict(
                 trial=sent['trial'],
@@ -234,6 +252,41 @@ def test_launch_waits_for_ack_and_world_launch_state_is_not_controller_input():
         assert app.transport.commands[-1] == dict(action='reset')
     finally:
         app.close()
+
+
+def test_robot_check_uses_same_joint_trajectory_without_ball_launch():
+    app = GazeboReturnApplication(FakeTransport)
+    try:
+        app.clock.update(10, False)
+        app._joint_state(dict(positions=[0.0] * 6, velocities=[0.0] * 6))
+        result = app.robot_check()
+        command = app.transport.commands[-1]
+        assert result['stage'] == 'robot_check_sent'
+        assert command['action'] == 'joint_trajectory'
+        assert len(command['points']) == 3
+        assert all(len(point['positions']) == 6 for point in command['points'])
+        assert all(row['action'] != 'launch' for row in app.transport.commands)
+        app.clock.update(11.2, False)
+        app._joint_state(dict(positions=[0.0] * 6, velocities=[0.1] * 6))
+        tracking = app.status()['joint_tracking']
+        assert tracking['stage'] == 'measured_joint_tracking_error_not_controller_progress'
+        assert tracking['max_abs_error_rad'] > 0
+    finally:
+        app.close()
+
+
+def test_live_controller_rejects_missing_joint_feedback_and_unreachable_pose():
+    commands = []
+    controller = populated_controller(lambda: 10.2, commands)
+    controller.joint_state = lambda: None
+    controller.try_plan()
+    assert not commands
+    assert 'joint state unavailable' in controller.status()['error']
+
+    controller = populated_controller(lambda: 10.2, commands)
+    controller.try_plan()
+    assert not commands
+    assert 'infeasible' in controller.status()['error']
 
 
 def test_http_launch_reset_and_bad_requests():

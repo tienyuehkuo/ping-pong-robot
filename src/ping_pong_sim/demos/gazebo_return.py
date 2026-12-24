@@ -66,6 +66,11 @@ class GazeboReturnApplication:
         self.clock = SimulationClock()
         self.frames = Queue()
         self.images = {}
+        self.joint_positions = None
+        self.joint_velocities = None
+        self.joint_state_time = None
+        self.active_joint_command = None
+        self.hold_required = False
         self.errors = deque(maxlen=12)
         self.trial = 0
         self.pending_trial = None
@@ -75,16 +80,27 @@ class GazeboReturnApplication:
         self.cancelled_frames = 0
         self.evaluation = GazeboReturnEvaluation()
         self.controller = CameraReturnController(
-            return_camera_calibrations(), self.clock.now, self._command
+            return_camera_calibrations(),
+            self.clock.now,
+            self._command,
+            joint_state=self._measured_joint_positions,
         )
         self.transport = transport_factory(
-            self._frame, self.clock.update, self._telemetry, self._contacts, self._error
+            self._frame,
+            self.clock.update,
+            self._telemetry,
+            self._contacts,
+            self._error,
+            self._joint_state,
         )
         self.worker = Thread(target=self._process_frames, name='gazebo-camera-fifo', daemon=True)
         self.worker.start()
 
     def _command(self, command):
         self.transport.publish(command)
+        if command.get('action') == 'joint_trajectory':
+            with self.lock:
+                self.active_joint_command = command
 
     def _error(self, error):
         with self.lock:
@@ -157,6 +173,7 @@ class GazeboReturnApplication:
         if self.clock.status()['paused']:
             raise RuntimeError('unpause Gazebo before launching a trial')
         self.controller.cancel()
+        self._hold_arm()
         rng = np.random.default_rng(seed)
         with self.lock:
             self.trial += 1
@@ -175,11 +192,114 @@ class GazeboReturnApplication:
 
     def reset(self):
         self.controller.cancel()
+        self._hold_arm()
         with self.lock:
             self.pending_trial, self.ready_trial = None, None
             self.evaluation = GazeboReturnEvaluation()
         self._command(dict(action='reset'))
         return dict(stage='reset_sent')
+
+    def _joint_state(self, value):
+        with self.lock:
+            self.joint_positions = list(value['positions'])
+            self.joint_velocities = list(value['velocities'])
+            self.joint_state_time = self.clock.now()
+            needs_hold = self.hold_required
+            self.hold_required = False
+        if needs_hold:
+            self._hold_arm()
+
+    def _measured_joint_positions(self):
+        with self.lock:
+            if self.joint_positions is None or self.joint_state_time is None:
+                return None
+            now = self.clock.now()
+            if now is None or now - self.joint_state_time > 0.25:
+                return None
+            return list(self.joint_positions)
+
+    def _hold_arm(self):
+        measured = self._measured_joint_positions()
+        if measured is None:
+            with self.lock:
+                self.native_status = 'joint_hold_unavailable_no_feedback'
+                self.hold_required = True
+            return False
+        now = self.clock.now()
+        if now is None:
+            return False
+        self._command(
+            dict(
+                action='joint_trajectory',
+                trial=self.trial,
+                start_time_s=float(now + 0.1),
+                joint_names=[f'joint_{index}' for index in range(1, 7)],
+                points=[
+                    dict(
+                        positions=measured,
+                        velocities=[0.0] * 6,
+                        effort=[0.0] * 6,
+                        time_from_start_s=0.001,
+                    )
+                ],
+            )
+        )
+        return True
+
+    def robot_check(self):
+        if self.clock.status()['paused']:
+            raise RuntimeError('unpause Gazebo before the robot-only check')
+        measured = self._measured_joint_positions()
+        if measured is None:
+            raise RuntimeError('measured FANUC joint state unavailable or stale')
+        start = self.clock.now()
+        targets = [
+            [0.12, -0.18, 0.20, 0.08, -0.18, 0.12],
+            [-0.12, 0.12, -0.10, -0.08, 0.12, -0.12],
+            [0.0] * 6,
+        ]
+        points = []
+        for index, positions in enumerate(targets, 1):
+            points.append(dict(positions=positions, time_from_start_s=float(index)))
+        command = dict(
+            action='joint_trajectory',
+            trial=self.trial,
+            start_time_s=float(start + 0.1),
+            joint_names=[f'joint_{index}' for index in range(1, 7)],
+            points=points,
+        )
+        self._command(command)
+        with self.lock:
+            self.native_status = 'robot_check_sent'
+        return dict(
+            stage='robot_check_sent', measured_joints=measured, commanded_joints=targets[-1]
+        )
+
+    def _joint_tracking_status(self):
+        with self.lock:
+            command = self.active_joint_command
+            measured = self.joint_positions
+            state_time = self.joint_state_time
+        now = self.clock.now()
+        if command is None or measured is None or state_time is None or now is None:
+            return None
+        elapsed = max(0.0, now - command['start_time_s'])
+        rows = command['points']
+        target = rows[0]['positions']
+        for point in rows:
+            if point['time_from_start_s'] <= elapsed:
+                target = point['positions']
+            else:
+                break
+        errors = np.asarray(measured) - np.asarray(target)
+        return dict(
+            target_joints_rad=list(map(float, target)),
+            measured_joints_rad=list(map(float, measured)),
+            signed_error_rad=errors.tolist(),
+            max_abs_error_rad=float(np.max(np.abs(errors))),
+            sample_time_s=state_time,
+            stage='measured_joint_tracking_error_not_controller_progress',
+        )
 
     def status(self):
         controller = self.controller.status()
@@ -194,6 +314,10 @@ class GazeboReturnApplication:
                 cancelled_pending_frames=self.cancelled_frames,
                 errors=list(self.errors),
                 camera_frames=list(self.images),
+                joint_positions=self.joint_positions,
+                joint_velocities=self.joint_velocities,
+                joint_state_time_s=self.joint_state_time,
+                joint_tracking=self._joint_tracking_status(),
             )
 
     def close(self):
@@ -241,7 +365,7 @@ def handler(application):
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ('/api/launch', '/api/reset'):
+            if path not in ('/api/launch', '/api/reset', '/api/robot-check'):
                 self._send(404, b'not found', 'text/plain')
                 return
             try:
@@ -258,6 +382,8 @@ def handler(application):
                     application.launch(request.get('seed', 0))
                     if path == '/api/launch'
                     else application.reset()
+                    if path == '/api/reset'
+                    else application.robot_check()
                 )
                 self._send(200, json.dumps(value).encode(), 'application/json')
             except (ValueError, RuntimeError) as exc:

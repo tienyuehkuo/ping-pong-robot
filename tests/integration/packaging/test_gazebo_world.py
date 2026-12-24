@@ -8,7 +8,7 @@ WORLD_PATH = ROOT / 'src/ping_pong_sim/data/gazebo/return.sdf'
 PLUGIN_PATH = ROOT / 'src/ping_pong_sim/simulation/gazebo_native/gazebo_return_system.cc'
 
 
-def test_return_world_bodies_and_ball_inertia_are_explicit():
+def test_return_world_uses_articulated_fanuc_and_ball_inertia_is_explicit():
     world = ET.parse(WORLD_PATH).find('world')
     assert world is not None
     assert world.findtext('physics/max_step_size') == '0.001'
@@ -17,13 +17,23 @@ def test_return_world_bodies_and_ball_inertia_are_explicit():
         'table',
         'net',
         'ball',
-        'racket',
         'camera_0',
         'camera_1',
     }
+    assert world.find('include/uri').text == 'model://fanuc_lrmate200id'
+    assert world.find("model[@name='racket']") is None
+    assert world.find("plugin[@name='gz::sim::systems::JointTrajectoryController']") is not None
+    assert world.find("plugin[@name='gz::sim::systems::JointStatePublisher']") is not None
     ball = world.find("model[@name='ball']/link")
     assert float(ball.findtext('inertial/mass')) == 0.0027
     assert float(ball.findtext('inertial/inertia/ixx')) == 7.2e-7
+    model = ET.parse(ROOT / 'src/ping_pong_sim/data/models/fanuc_lrmate200id/model.sdf').find(
+        'model'
+    )
+    actuated = [joint.attrib['name'] for joint in model.findall("joint[@type='revolute']")]
+    assert actuated == [f'joint_{index}' for index in range(1, 7)]
+    assert model.find("joint[@name='racket_fixed']/child").text == 'racket'
+    assert model.find("joint[@name='world_base_fixed']/parent").text == 'world'
     assert 'not calibrated' in WORLD_PATH.read_text()
 
 
@@ -44,31 +54,21 @@ def test_camera_contract_and_sensor_render_system():
     assert world.find("plugin[@name='gz::sim::systems::Sensors']/render_engine").text == 'ogre2'
 
 
-def test_native_plugin_command_and_telemetry_contract():
+def test_native_plugin_owns_ball_only_and_never_commands_arm():
     source = PLUGIN_PATH.read_text()
     for contract in (
         '/ping_pong/command',
         '/ping_pong/telemetry',
         'launch',
         'reset',
-        'stroke',
-        'trial mismatch',
-        'stale/out-of-range timestamp',
         'ball_position',
         'ball_velocity',
-        'racket_position',
-        'plugin_status',
-        'SetLinearVelocity',
-        'SetAngularVelocity',
     ):
         assert contract in source
-    assert 'SetWorldPoseCmd(_ecm, s.pose)' not in source
-
-
-def test_quaternion_validation_uses_components_not_vector_length_api():
-    # Static API regression guard, not a substitute for the native Docker build.
-    source = PLUGIN_PATH.read_text()
-    assert 'q.Length()' not in source
-    assert 'std::hypot(q.W(), q.X()), std::hypot(q.Y(), q.Z())' in source
-    assert 'quaternionNorm < 0.9 || quaternionNorm > 1.1' in source
-    assert 'q.Normalize();' in source
+    for obsolete in (
+        'racketModel',
+        'racket_position',
+        'stroke',
+    ):
+        assert obsolete not in source
+    assert 'only ball launch and reset are accepted here' in source

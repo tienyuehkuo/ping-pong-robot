@@ -1,8 +1,8 @@
 # Gazebo camera-driven single return
 
 The opt-in Gazebo Jetty Docker demo now has a live camera/controller integration.
-It attempts one return with a directly driven racket; the robot arms are not
-connected. The default MuJoCo application is unchanged.
+It attempts one return using a six-revolute-joint FANUC LR Mate 200iD trial model
+in Gazebo. The default MuJoCo application is unchanged.
 
 ## Launch on Apple Silicon or AMD64
 
@@ -13,6 +13,8 @@ Start Docker Desktop with Linux containers, then from the repository root:
 Open **<http://localhost:8778>**. The page includes:
 
 - Launch/relaunch with a reproducible seed, plus reset.
+- A robot-only joint check that moves the arm through the same Gazebo actuators without launching a ball.
+- Six measured joint positions/velocities, separate from commanded joint targets.
 - The native Gazebo desktop embedded through noVNC.
 - Both live rendered camera inputs.
 - Controller stage, frame counts, FIFO backlog and measured real-time factor.
@@ -56,9 +58,12 @@ Official references: [release support](https://gazebosim.org/docs/latest/release
 
 ## Controller and physical-execution boundary
 
-The controller receives **only RGB captures, supplied camera calibration, and
-simulation timestamps**. It does not receive the launch position, velocity,
-spin, world ball pose, contact events or measured outcome. Launch configuration
+The estimator and planner receive **RGB-derived bearings, supplied camera
+calibration, and simulation timestamps**. The motion executor additionally
+receives measured six-joint positions/velocities from Gazebo to seed and report
+arm motion. This joint feedback is not ball truth. The controller does not
+receive launch position, velocity, spin, world ball pose, contact events or
+measured ball outcome as estimator/planner inputs. Launch configuration
 belongs to the external world owner. Native plugin acknowledgement opens a
 finite four-second capture window for that trial.
 
@@ -81,16 +86,32 @@ work. The seed varies the incoming lateral launch, without screening outcomes.
 Measured computation consumes actual wall time while Gazebo continues running;
 there is no hidden virtual-time allowance or automatic pause during solving.
 The final dispatch checks the current simulation clock and rejects late plans.
-The full preparation/strike/brake/recovery trajectory is published once with
-absolute timestamps and executed in Gazebo physics steps, independent of Python
-message-loop jitter. The native executor rejects stale/trial-mismatched data.
+The bounded IK trajectory is published as `gz.msgs.JointTrajectory` to
+`/model/fanuc_lrmate200id/joint_trajectory`; Gazebo Jetty's standard
+`JointTrajectoryController` actuates the six joints. `JointStatePublisher`
+publishes measured positions, velocities and effort on
+`/ping_pong/fanuc/joint_state`. Commands use absolute simulation start times.
+The Jetty controller applies successive waypoint targets (it does not spline
+interpolate), so the adapter sends dense, ordered points and rejects IK/limit
+failures instead of clamping or stretching links. Controller progress is not
+physical tracking completion; the page reports measured joint state separately.
 
-Racket motion uses a massive gravity-free cylinder driven by velocity commands
-and bounded pose feedback. It is not a robot-arm or motor model. Contact-point
-geometry includes the ball-radius/racket-thickness offset. During a stroke,
-**no outgoing ball velocity is injected and neither the racket nor ball is
-teleported per timestep**. Reset and launch are explicit state initialization.
-Tracking clipping is reported by the native status field.
+The racket is rigidly fixed to link 6; no standalone or floating racket is
+commanded. Reset/relaunch replaces any active trajectory with a measured-state
+hold when feedback is available. Ball launch/reset and aerodynamics remain owned
+by the native plugin. During a stroke, **no outgoing ball velocity is injected
+and neither the ball nor arm joint positions are teleported per timestep**.
+
+The selected ROS-Industrial LR Mate geometry and joint position/speed limits
+are sourced from revision
+`d8f42bd73584b255df87098395512538882caea1`. The community model
+`LICENSE` and `PROVENANCE.txt` ship with the model. It is a trial candidate; the
+exact photo model is unconfirmed. Vendor dynamic data was unavailable, so
+positive link masses, diagonal inertias and bounded efforts are an explicitly
+approximate simulation profile, not FANUC specifications or certified limits.
+This is a Gazebo joint-command/feedback integration, **not** a FANUC hardware
+driver and not a ROS 2 control implementation. No hardware or safety validation
+is implied.
 
 ## Physics scope and interpretation
 
@@ -107,8 +128,7 @@ MuJoCo world profile:
   imports the controller or uses its proposed outgoing state.
 - Gazebo contact is not fitted to the frozen controller law. Their mismatch
   can cause misses, different outgoing trajectories, net hits or large errors.
-- The racket has an 85 mm radius and 6 mm half-thickness; there are no hardware
-  reach/joint/motor limits or collision-free planning guarantees.
+- The fixed racket face has an 85 mm radius and 6 mm half-thickness. Joint position and speed bounds follow the sourced URDF; effort limits, inertias and link masses are approximate. Collision-free planning and hardware feasibility are not certified.
 
 A sent plan is not a hit. The evaluator uses the 1 kHz contact stream and sampled
 world telemetry separately from control. Landing is the first observed table
@@ -157,12 +177,12 @@ stopped normal container, run
 ## Verification status
 
 Functional tests exercise RGB decoding, supplied calibration, frame history,
-controller dispatch and late rejection, lifecycle isolation, independent scoring
+joint-trajectory conversion, feedback gating, lifecycle isolation, independent scoring
 and HTTP behavior. Static tests cover SDF/plugin/container contracts. These
 checks do not establish a successful native build or physical single return.
 
 Docker, the Gazebo SDK and a native compiler are absent in the authoring
-runtime. The new plugin compilation, installed-image import, GUI/camera
+runtime. The new plugin compilation, installed-image import, JTC model loading, GUI/camera
 rendering, physical strike/outgoing flight and real-time factor therefore
 remain **unverified runtime gates**. The earlier smoke desktop was reported
 working on the user's Apple Silicon Mac; that does not validate this new load.

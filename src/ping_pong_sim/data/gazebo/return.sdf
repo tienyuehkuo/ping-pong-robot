@@ -8,6 +8,24 @@
     <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+    <plugin filename="gz-sim-joint-trajectory-controller-system" name="gz::sim::systems::JointTrajectoryController">
+      <joint_name>joint_1</joint_name><joint_name>joint_2</joint_name><joint_name>joint_3</joint_name>
+      <joint_name>joint_4</joint_name><joint_name>joint_5</joint_name><joint_name>joint_6</joint_name>
+      <initial_position>0</initial_position><initial_position>0</initial_position><initial_position>0</initial_position>
+      <initial_position>0</initial_position><initial_position>0</initial_position><initial_position>0</initial_position>
+      <position_p_gain>45</position_p_gain><position_p_gain>45</position_p_gain><position_p_gain>40</position_p_gain>
+      <position_p_gain>25</position_p_gain><position_p_gain>20</position_p_gain><position_p_gain>15</position_p_gain>
+      <position_d_gain>4</position_d_gain><position_d_gain>4</position_d_gain><position_d_gain>3</position_d_gain>
+      <position_d_gain>2</position_d_gain><position_d_gain>1.5</position_d_gain><position_d_gain>1</position_d_gain>
+      <use_header_start_time>true</use_header_start_time>
+      <topic>/model/fanuc_lrmate200id/joint_trajectory</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>/ping_pong/fanuc/joint_state</topic>
+      <joint_name>joint_1</joint_name><joint_name>joint_2</joint_name><joint_name>joint_3</joint_name>
+      <joint_name>joint_4</joint_name><joint_name>joint_5</joint_name><joint_name>joint_6</joint_name>
+      <update_rate>50</update_rate>
+    </plugin>
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"><render_engine>ogre2</render_engine></plugin>
     <plugin filename="libping_pong_gazebo_native.so" name="ping_pong_sim::GazeboReturnSystem"/>
     <scene><ambient>0.5 0.5 0.5 1</ambient><background>0.8 0.85 0.9 1</background></scene>
@@ -16,7 +34,7 @@
     <model name="table"><static>true</static><pose>0 0 0.74 0 0 0</pose><link name="top"><collision name="top"><geometry><box><size>2.74 1.525 0.04</size></box></geometry><surface><contact><ode><kp>100000</kp><kd>100</kd></ode></contact><friction><ode><mu>0.35</mu><mu2>0.35</mu2></ode></friction><bounce><restitution_coefficient>0.85</restitution_coefficient><threshold>0.01</threshold></bounce></surface></collision><visual name="top"><geometry><box><size>2.74 1.525 0.04</size></box></geometry><material><ambient>0.02 0.2 0.35 1</ambient><diffuse>0.02 0.3 0.5 1</diffuse></material></visual></link></model>
     <model name="net"><static>true</static><pose>0 0 0.83625 0 0 0</pose><link name="net"><collision name="net"><geometry><box><size>0.01 1.83 0.1525</size></box></geometry></collision><visual name="net"><geometry><box><size>0.01 1.83 0.1525</size></box></geometry></visual></link></model>
     <model name="ball"><pose>-1.1 0 0.02 0 0 0</pose><link name="ball"><inertial><mass>0.0027</mass><inertia><ixx>7.2e-7</ixx><iyy>7.2e-7</iyy><izz>7.2e-7</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial><collision name="ball"><geometry><sphere><radius>0.02</radius></sphere></geometry><surface><contact><ode><kp>100000</kp><kd>10</kd></ode></contact><friction><ode><mu>0.25</mu><mu2>0.25</mu2></ode></friction></surface></collision><visual name="ball"><geometry><sphere><radius>0.02</radius></sphere></geometry><material><ambient>1 0.4 0.02 1</ambient><diffuse>1 0.4 0.02 1</diffuse></material></visual><sensor name="contact_sensor" type="contact"><always_on>true</always_on><update_rate>1000</update_rate><topic>/ping_pong/contacts</topic><contact><collision>ball</collision></contact></sensor></link></model>
-    <model name="racket"><pose>1.9 -0.55 0.55 0 -1.57079632679 0</pose><link name="racket"><gravity>false</gravity><inertial><mass>1000</mass><inertia><ixx>1.81825</ixx><iyy>1.81825</iyy><izz>3.6125</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial><collision name="face"><geometry><cylinder><radius>0.085</radius><length>0.012</length></cylinder></geometry><surface><contact><ode><kp>100000</kp><kd>20</kd></ode></contact><friction><ode><mu>0.5</mu><mu2>0.5</mu2></ode></friction></surface></collision><visual name="face"><geometry><cylinder><radius>0.085</radius><length>0.012</length></cylinder></geometry><material><ambient>0.6 0.02 0.8 1</ambient><diffuse>0.7 0.02 0.9 1</diffuse></material></visual></link></model>
+    <include><uri>model://fanuc_lrmate200id</uri></include>
     <model name="camera_0"><static>true</static><pose>-0.2 -2.6 2.2 0 0.456424318438533 1.380808</pose><link name="camera"><sensor name="rgb" type="camera"><always_on>true</always_on><update_rate>30</update_rate><topic>/ping_pong/camera/0/image</topic><camera><horizontal_fov>1.396263401595464</horizontal_fov><image><width>320</width><height>240</height><format>R8G8B8</format></image><clip><near>0.05</near><far>30</far></clip></camera></sensor></link></model>
     <model name="camera_1"><static>true</static><pose>-0.2 2.6 2.2 0 0.456424318438533 -1.380808</pose><link name="camera"><sensor name="rgb" type="camera"><always_on>true</always_on><update_rate>30</update_rate><topic>/ping_pong/camera/1/image</topic><camera><horizontal_fov>1.396263401595464</horizontal_fov><image><width>320</width><height>240</height><format>R8G8B8</format></image><clip><near>0.05</near><far>30</far></clip></camera></sensor></link></model>
   </world>

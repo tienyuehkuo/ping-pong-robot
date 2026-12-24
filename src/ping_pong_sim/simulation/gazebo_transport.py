@@ -77,7 +77,7 @@ def contact_rows(message):
 
 
 class GazeboTransport:
-    def __init__(self, on_frame, on_clock, on_telemetry, on_contacts, on_error):
+    def __init__(self, on_frame, on_clock, on_telemetry, on_contacts, on_error, on_joint_state):
         # Apt supplies bindings for system Python; the Docker venv includes its site packages.
         transport = importlib.import_module('gz.transport')
         self.types = {
@@ -87,10 +87,16 @@ class GazeboTransport:
                 ('StringMsg', 'stringmsg'),
                 ('Contacts', 'contacts'),
                 ('WorldStatistics', 'world_stats'),
+                ('Model', 'model'),
+                ('JointTrajectory', 'joint_trajectory'),
+                ('JointTrajectoryPoint', 'joint_trajectory_point'),
             ]
         }
         self.node = transport.Node()
         self.publisher = self.node.advertise('/ping_pong/command', self.types['StringMsg'])
+        self.trajectory_publisher = self.node.advertise(
+            '/model/fanuc_lrmate200id/joint_trajectory', self.types['JointTrajectory']
+        )
         if not self.publisher:
             raise RuntimeError('cannot advertise Gazebo command topic')
         self.callbacks = []
@@ -128,8 +134,14 @@ class GazeboTransport:
 
         self._subscribe('StringMsg', '/ping_pong/telemetry', guard(telemetry))
         self._subscribe(
+            'Model',
+            '/ping_pong/fanuc/joint_state',
+            guard(lambda message: on_joint_state(self._joint_state(message))),
+        )
+        self._subscribe(
             'Contacts',
             '/ping_pong/contacts',
+            '/ping_pong/fanuc/joint_state',
             guard(lambda message: on_contacts(contact_rows(message))),
         )
 
@@ -137,7 +149,44 @@ class GazeboTransport:
         if not self.node.subscribe(self.types[message_type], topic, callback):
             raise RuntimeError(f'cannot subscribe to {topic}')
 
+    @staticmethod
+    def _joint_state(message):
+        state = {}
+        for joint in message.joint:
+            if joint.name and joint.axis1.HasField('position'):
+                state[joint.name] = (float(joint.axis1.position), float(joint.axis1.velocity))
+        names = [f'joint_{index}' for index in range(1, 7)]
+        if any(name not in state for name in names):
+            raise ValueError('Gazebo joint-state message is missing one or more FANUC joints')
+        return dict(
+            positions=[state[name][0] for name in names],
+            velocities=[state[name][1] for name in names],
+        )
+
+    def _publish_trajectory(self, command):
+        message = self.types['JointTrajectory']()
+        message.joint_names.extend(command['joint_names'])
+        whole = int(command['start_time_s'])
+        nanos = round((command['start_time_s'] - whole) * 1e9)
+        if nanos >= 1_000_000_000:
+            whole += 1
+            nanos -= 1_000_000_000
+        message.header.stamp.sec = whole
+        message.header.stamp.nsec = nanos
+        for row in command['points']:
+            point = message.points.add()
+            point.positions.extend(row['positions'])
+            point.time_from_start.sec = int(row['time_from_start_s'])
+            point.time_from_start.nsec = int((row['time_from_start_s'] % 1) * 1e9)
+            point.velocities.extend(row.get('velocities', [0.0] * 6))
+            point.effort.extend(row.get('effort', [0.0] * 6))
+        if not self.trajectory_publisher.publish(message):
+            raise RuntimeError('Gazebo joint trajectory publication failed')
+
     def publish(self, command):
+        if command.get('action') == 'joint_trajectory':
+            self._publish_trajectory(command)
+            return
         message = self.types['StringMsg']()
         message.data = json.dumps(command, allow_nan=False)
         if not self.publisher.publish(message):
@@ -150,5 +199,6 @@ class GazeboTransport:
             '/world/ping_pong_return/stats',
             '/ping_pong/telemetry',
             '/ping_pong/contacts',
+            '/ping_pong/fanuc/joint_state',
         ]:
             self.node.unsubscribe(topic)
