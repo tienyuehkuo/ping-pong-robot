@@ -1,0 +1,11 @@
+{
+  "profile": "simulation-only-approximation",
+  "vendor_dynamic_data_available": false,
+  "claim": "Positive link masses, diagonal inertias and effort caps selected for stable bounded simulation; not FANUC specifications or hardware limits.",
+  "joint_names": ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"],
+  "link_mass_kg": [8.0, 3.0, 4.2, 2.0, 1.5, 0.8, 0.25, 0.18],
+  "joint_inertia_kg_m2": [0.18, 0.16, 0.12, 0.045, 0.035, 0.018],
+  "joint_effort_limit_nm": [35, 30, 25, 12, 10, 6],
+  "joint_speed_limit_rad_s": [7.853981633974483, 6.632251157578452, 9.075712110370514, 9.599310885968812, 9.512144532173705, 17.453292519943297],
+  "collision_geometry": "simple conservative link proxies; self/table/net collision avoidance not certified"
+}

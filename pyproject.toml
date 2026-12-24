@@ -26,7 +26,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-"ping_pong_sim.data" = ["models/*.json", "web/*.html", "replay/*.jsonl.gz", "reference/*.json", "gazebo/*.sdf", "gazebo/*.conf"]
+"ping_pong_sim.data" = ["models/*.json", "models/fanuc_lrmate200id/*", "models/fanuc_lrmate200id/visual/*.stl", "web/*.html", "replay/*.jsonl.gz", "reference/*.json", "gazebo/*.sdf", "gazebo/*.conf"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
