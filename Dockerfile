@@ -7,6 +7,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
        gz-jetty libgl1-mesa-dri novnc websockify x11vnc xvfb openbox supervisor \
        python3-venv python3-pip python3-gz-transport15 cmake g++ nlohmann-json3-dev \
     && rm -rf /var/lib/apt/lists/*
+# Keep the large Gazebo dependency layer reusable when adding the missing build tool.
+RUN apt-get update && apt-get install -y --no-install-recommends make \
+    && rm -rf /var/lib/apt/lists/* \
+    && make --version && g++ --version
 COPY pyproject.toml /opt/ping-pong-source/
 COPY src /opt/ping-pong-source/src
 RUN python3 -m venv --system-site-packages /opt/venv \

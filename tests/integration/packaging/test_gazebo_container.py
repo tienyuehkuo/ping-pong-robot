@@ -50,3 +50,12 @@ def test_container_is_opt_in_native_architecture_and_preserves_default():
     assert 'target: gazebo' in compose
     assert '"127.0.0.1:8777:6080"' in compose
     assert '"127.0.0.1:8776:8080"' in compose
+
+
+def test_gazebo_native_build_has_make_and_checks_tools_before_python_install():
+    gazebo = (ROOT / 'Dockerfile').read_text().split('FROM python:3.13-slim')[0]
+    make_install = gazebo.index('apt-get install -y --no-install-recommends make')
+    tool_check = gazebo.index('make --version && g++ --version')
+    python_install = gazebo.index('/opt/venv/bin/pip install')
+    configure = gazebo.index('&& cmake -S')
+    assert make_install < tool_check < python_install < configure
