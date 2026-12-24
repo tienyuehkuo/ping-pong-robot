@@ -76,7 +76,9 @@ class GazeboReturnSystem final : public gz::sim::System,
   public: void PostUpdate(const gz::sim::UpdateInfo &_info,
       const gz::sim::EntityComponentManager &_ecm) override
   {
-    if (_info.iterations % 16 != 0) return;
+    const double now = std::chrono::duration<double>(_info.simTime).count();
+    if (now >= lastTelemetryTime && now - lastTelemetryTime < 0.016 - 1e-9) return;
+    lastTelemetryTime = now;
     const auto ballPose = gz::sim::Link(ball).WorldPose(_ecm);
     if (!ballPose) return;
     Json out;
@@ -182,6 +184,7 @@ class GazeboReturnSystem final : public gz::sim::System,
   private: gz::sim::Entity ball{gz::sim::kNullEntity};
   private: std::mutex mutex;
   private: double simTime{0};
+  private: double lastTelemetryTime{-1};
   private: int trial{-1};
   private: bool pendingLaunch{false}, pendingReset{false}, launched{false};
   private: std::string status{"starting"};

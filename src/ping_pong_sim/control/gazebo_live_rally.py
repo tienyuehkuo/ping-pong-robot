@@ -10,7 +10,7 @@ from ping_pong_sim.control.autonomous_return import AutonomousReturnPeer
 from ping_pong_sim.control.gazebo_rally_arm import FEEDBACK_MAX_AGE_S
 from ping_pong_sim.control.timing_config import TimingConfig
 
-SIMULATOR_TICK_S = 0.016  # native ball telemetry is emitted every 16 physics iterations
+SIMULATOR_TICK_S = 0.016  # normal native ball telemetry cadence, independent of physics step
 ROBOT_CHECK_MOTION_THRESHOLD_RAD = 0.005
 
 

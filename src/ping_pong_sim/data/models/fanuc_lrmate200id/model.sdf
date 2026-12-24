@@ -377,10 +377,16 @@
           </contact>
           <friction>
             <ode>
-              <mu>0.5</mu>
-              <mu2>0.5</mu2>
+              <mu>0.3</mu>
+              <mu2>0.3</mu2>
             </ode>
           </friction>
+          <!-- Provisional rigid-contact reference, not measured rubber.
+               DART multiplies this value by the ball's restitution (1). -->
+          <bounce>
+            <restitution_coefficient>0.8544678930067565</restitution_coefficient>
+            <threshold>0.01</threshold>
+          </bounce>
         </surface>
       </collision>
       <visual name="face">

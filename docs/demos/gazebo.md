@@ -40,6 +40,23 @@ simulation-clock resets clear the previous diagnostic report.
 
 ## Launch on Apple Silicon or AMD64
 
+### Native collision configuration
+
+The world explicitly selects DART. Its default contact handler multiplies the
+two colliding materials' restitution coefficients; a table coefficient alone
+does not make a ball with default zero restitution bounce. The ball now has a
+unit material coefficient, and table/racket materials use the existing
+`WORLD_PROFILE` numerical reference (about 0.85447), giving that pair target
+rather than zero. Friction 0.3 remains a provisional rigid-contact baseline,
+not identified rubber. The physics step is 0.25 ms; normal ball telemetry stays
+on a 16 ms simulation-time cadence independent of iteration count.
+
+This corrects a source-confirmed configuration defect. SDF contract tests do
+not establish achieved native restitution, contact penetration, or real-time
+performance under the full robot/camera load.
+
+Source: [DART contact material combination](https://github.com/dartsim/dart/blob/v6.15.0/dart/constraint/ContactSurface.cpp).
+
 Start Docker Desktop with Linux containers, then from the repository root:
 
 	docker compose --profile gazebo up --build gazebo
