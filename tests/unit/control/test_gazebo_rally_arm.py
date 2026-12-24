@@ -141,6 +141,40 @@ def test_fk_pose_used_by_executor_is_real_reachable_pose():
 
 
 @pytest.mark.parametrize('side', [1, -1])
+def test_robot_check_has_visible_slow_excursions_pauses_and_bounded_speeds(side):
+    from ping_pong_sim.planning.fanuc_lrmate import JOINT_SPEED_LIMIT_RAD_S
+
+    h = Harness(side=side)
+    h.q = np.array([0.1, 0.3, 0.8, 0.2, -0.5, 0.1])
+    command = h.executor.robot_check()
+    positions = np.array([p['positions'] for p in command['points']])
+    times = np.array([p['time_from_start_s'] for p in command['points']])
+    assert positions[:, 0].max() == pytest.approx(h.q[0] + np.deg2rad(15))
+    assert positions[:, 0].min() == pytest.approx(h.q[0] - np.deg2rad(15))
+    assert np.allclose(positions[:, 1:], h.q[1:])
+    assert np.all(np.diff(times) > 0)
+    assert np.all(
+        np.abs(np.diff(positions, axis=0)) / np.diff(times)[:, None] <= JOINT_SPEED_LIMIT_RAD_S
+    )
+    for arrival in (1.5, 3.5, 5.5):
+        i = np.flatnonzero(np.isclose(times, arrival))[0]
+        assert times[i + 1] - times[i] == pytest.approx(0.5)
+        assert positions[i + 1] == pytest.approx(positions[i])
+    assert times[-1] == pytest.approx(6.0)
+    assert positions[-1] == pytest.approx(h.q)
+
+
+def test_larger_robot_check_rejects_joint_limit_excursion_without_clamping():
+    from ping_pong_sim.planning.fanuc_lrmate import JOINT_UPPER_RAD
+
+    h = Harness()
+    h.q[0] = JOINT_UPPER_RAD[0] - 0.1
+    assert h.executor.robot_check() is None
+    assert not h.published
+    assert 'joint bounds' in h.executor.status()['latest_reason']
+
+
+@pytest.mark.parametrize('side', [1, -1])
 def test_real_fk_ik_preparation_then_commit_uses_the_staged_pose(side):
     h = Harness(side=side)
     h.q = np.array([0.1, 0.3, 0.8, 0.2, -0.5, 0.1])
