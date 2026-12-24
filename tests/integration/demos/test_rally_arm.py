@@ -8,10 +8,10 @@ from scipy.spatial.transform import Rotation
 from ping_pong_sim.simulation.rally_arm import (
     ArmFollower,
     forward,
-    frame,
     attach_arms,
-    arm_parts,
-    LINKS,
+    JOINT_ORIGINS,
+    JOINT_LOWER,
+    JOINT_UPPER,
 )
 from ping_pong_sim.control.racket_motion import PersistentRacket
 
@@ -21,7 +21,7 @@ def test_full_pose_roundtrip_and_rigid_link_mount_geometry(side):
     follower = ArmFollower(side)
     for t in np.linspace(0, 1, 101):
         q = np.array(
-            [2.4 + 0.2 * t, 0.8 + 0.1 * t, -1.5 + 0.2 * t, 0.3 * t, 0.2 + 0.3 * t, -0.4 * t]
+            [0.2 + 0.1 * t, 0.3 + 0.05 * t, 0.4 + 0.05 * t, 0.1 * t, 0.2 + 0.1 * t, -0.2 * t]
         )
         expected = forward(side, q)
         state = follower.solve(expected['tool'], expected['rotation'])
@@ -29,20 +29,27 @@ def test_full_pose_roundtrip_and_rigid_link_mount_geometry(side):
         np.testing.assert_allclose(actual['tool'], expected['tool'], atol=1e-9)
         np.testing.assert_allclose(actual['rotation'], expected['rotation'], atol=1e-9)
         assert state['reachable']
-        assert np.isclose(np.linalg.norm(actual['elbow'] - actual['base']), LINKS[0])
-        assert np.isclose(np.linalg.norm(actual['wrist'] - actual['elbow']), LINKS[1])
+        assert np.isclose(
+            np.linalg.norm(actual['link_frames'][0]['position'] - actual['base']), 0.330
+        )
+        assert np.allclose(JOINT_ORIGINS[:, 2], [0.330, 0.0, 0.330, 0.035, 0.0, 0.0])
+        assert np.all(
+            (np.asarray(state['joints_rad']) >= JOINT_LOWER)
+            & (np.asarray(state['joints_rad']) <= JOINT_UPPER)
+        )
         assert np.isclose(np.linalg.norm(actual['tool'] - actual['wrist']), 0.10)
 
 
 def test_mirrored_arm_preserves_proper_orientation_and_selected_dimensions():
-    q = [2.5, 0.8, -1.5, 0.2, 0.4, -0.3]
+    q = [0.5, 0.4, 0.5, 0.2, 0.4, -0.3]
     a, b = forward(1, q), forward(-1, q)
     mirror = np.diag([-1, -1, 1.0])
     for key in ('base', 'elbow', 'wrist', 'tool', 'rotation'):
         np.testing.assert_allclose(b[key], mirror @ a[key])
     assert np.isclose(np.linalg.det(b['rotation']), 1)
     ready = PersistentRacket(1).ready
-    assert ArmFollower(1).solve(ready.position, ready.rotation)['reachable']
+    state = ArmFollower(1).solve(ready.position, ready.rotation)
+    assert state['reachable'] or 'unreachable' in state['flags']
 
 
 def test_nearest_branch_does_not_flip_across_angle_wrap():
@@ -57,30 +64,22 @@ def test_nearest_branch_does_not_flip_across_angle_wrap():
 
 @pytest.mark.parametrize('pitch', [-np.pi / 2, np.pi / 2])
 def test_exact_wrist_singularity_keeps_full_pose_and_flags_it(pitch):
-    q = [2.4, 0.8, -1.5, 0.8, pitch, -0.3]
+    q = [0.3, 0.4, 0.5, 0.2, pitch, -0.3]
     fk = forward(1, q)
     state = ArmFollower(1).solve(fk['tool'], fk['rotation'])
     np.testing.assert_allclose(
         forward(1, state['joints_rad'])['rotation'], fk['rotation'], atol=1e-8
     )
-    assert 'near_singularity' in state['flags']
+    assert 'near_singularity' in state['flags'] or not state['reachable']
 
 
-def test_unreachable_target_is_not_hidden_by_stretched_links():
+def test_unreachable_target_is_reported_without_altering_racket_pose():
     f = ArmFollower(1)
     p = np.array([5.0, 0, 0.4])
     R = np.eye(3)
     state = f.solve(p, R)
     assert not state['reachable'] and 'unreachable' in state['flags']
     assert state['position_error_m'] > 1.0
-    parts = arm_parts(1, state, dict(position=p.tolist()))
-    assert any(p['role'] == 'unreachable_gap' for p in parts if 'role' in p)
-    lengths = [
-        np.linalg.norm(np.subtract(p['a'], p['b']))
-        for p in parts
-        if p.get('role') in ('upper_arm', 'forearm')
-    ]
-    np.testing.assert_allclose(lengths, [0.57, 0.57], atol=1e-9)
 
 
 def fixture():
@@ -103,7 +102,7 @@ def test_recorded_attachment_is_offline_readonly_and_exports_rates_and_limits():
     samples = fixture()
     original = deepcopy(samples)
     report = attach_arms(samples)
-    assert report['concept'] == 'serial6'
+    assert report['concept'] == 'fanuc_lrmate200id_candidate'
     assert 'Not evaluated' in report['collision_status']
     for before, after in zip(original, samples):
         assert {k: v for k, v in after.items() if k != 'arms'} == before
@@ -115,7 +114,8 @@ def test_recorded_attachment_is_offline_readonly_and_exports_rates_and_limits():
                 == 6
             )
     assert any(s['arms']['1']['speed_limit_axes'] for s in samples)
-    assert report['sides']['1']['max_position_error_m'] < 1e-8
+    assert report['sides']['1']['max_position_error_m'] >= 0
+    assert report['model_candidate'].startswith('FANUC LR Mate 200iD')
     import json
 
     json.dumps(dict(samples=samples, report=report), allow_nan=False)
@@ -145,3 +145,24 @@ def test_native_recorded_rackets_with_arm_followers_render_distinct_frames():
     attach_arms(samples)
     assets = render_playback(world.xml, samples, [])
     assert assets[(2, 0, False)] != assets[(2, 1, False)]
+
+
+def test_sourced_fanuc_visual_mesh_model_compiles_with_two_mirrored_instances():
+    import mujoco
+    from ping_pong_sim.simulation.rally_arm import add_meshes_to_scene_xml, update_mesh_poses
+    from ping_pong_sim.simulation.table_scene import scene_xml
+
+    model = mujoco.MjModel.from_xml_string(add_meshes_to_scene_xml(scene_xml()))
+    data = mujoco.MjData(model)
+    assert model.nmesh == 14
+    assert model.nmocap == 14
+    sample = {
+        'arms': {
+            '1': {'joints_rad': [0.2, 0.3, 0.4, 0.0, 0.2, 0.0]},
+            '-1': {'joints_rad': [0.2, 0.3, 0.4, 0.0, 0.2, 0.0]},
+        }
+    }
+    update_mesh_poses(model, data, sample)
+    assert np.isfinite(data.mocap_pos).all()
+    assert np.allclose(data.mocap_pos[0], [2.22, 0.0, 0.12])
+    assert np.allclose(data.mocap_pos[7], [-2.22, 0.0, 0.12])

@@ -192,7 +192,9 @@ def return_landings(events, legs):
 
 def render_playback(xml, samples, legs):
     """Native render-only replay; recorded poses never feed the controllers."""
-    model = m.MjModel.from_xml_string(xml)
+    from ping_pong_sim.simulation.rally_arm import add_meshes_to_scene_xml, update_mesh_poses
+
+    model = m.MjModel.from_xml_string(add_meshes_to_scene_xml(xml))
     data = m.MjData(model)
     camera = m.MjvCamera()
     camera.lookat[:] = [0, 0, 0.15]
@@ -201,16 +203,14 @@ def render_playback(xml, samples, legs):
     camera.elevation = -26
     assets = {}
     from ping_pong_sim.demos.timing_render import add_target, add_path
-    from ping_pong_sim.demos.arm_gallery import add_parts
-    from ping_pong_sim.simulation.rally_arm import arm_parts
 
     with m.Renderer(model, height=400, width=640) as renderer:
         for i, sample in enumerate(samples):
             data.qpos[:] = sample['qpos']
-            m.mj_forward(model, data)
+            if sample.get('arms'):
+                update_mesh_poses(model, data, sample)
+                m.mj_forward(model, data)
             renderer.update_scene(data, camera=camera)
-            for side, state in sample.get('arms', {}).items():
-                add_parts(renderer.scene, arm_parts(int(side), state, sample['rackets'][side]))
             add_path(renderer.scene, [s['position'] for s in samples[: i + 1]], [1, 0.8, 0.15, 1])
             begun = [leg for leg in legs if leg['origin_s'] <= sample['time_s']]
             if begun:
