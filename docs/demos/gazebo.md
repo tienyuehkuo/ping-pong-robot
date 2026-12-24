@@ -45,9 +45,11 @@ simulation-clock resets clear the previous diagnostic report.
 The world explicitly selects DART. Its default contact handler multiplies the
 two colliding materials' restitution coefficients; a table coefficient alone
 does not make a ball with default zero restitution bounce. The ball now has a
-unit material coefficient, and table/racket materials use the existing
-`WORLD_PROFILE` numerical reference (about 0.85447), giving that pair target
-rather than zero. Friction 0.3 remains a provisional rigid-contact baseline,
+unit material coefficient, and table/racket materials use fixed SDF restitution
+(about 0.85447), giving that pair target rather than zero. These numbers were
+carried over from the earlier provisional simulation baseline; they are not
+measured ball/table/rubber properties. The bounce diagnostic now reads its
+reference directly from the Gazebo SDF, without importing the MuJoCo world profile. Friction 0.3 remains a provisional rigid-contact baseline,
 not identified rubber. The physics step is 0.25 ms; normal ball telemetry stays
 on a 16 ms simulation-time cadence independent of iteration count.
 
@@ -57,41 +59,41 @@ performance under the full robot/camera load.
 
 Source: [DART contact material combination](https://github.com/dartsim/dart/blob/v6.15.0/dart/constraint/ContactSurface.cpp).
 
-### Source-backed ball physics
+### Native-only physics
 
-The native flight plugin defaults to the existing unscaled Conti 2026 coefficient
-tables and Magnus convention, embedded at build time from the same packaged
-reference JSON used by `PublishedAerodynamics`. The rally launcher accepts
-`PING_PONG_GAZEBO_AERODYNAMICS=conti2026|spindoe|baseline|off`; `spindoe` is the
-existing dataset-specific effective fit, not a universally better ball model.
-Set the environment for the container process; the source SDF also has an
-explicit `aerodynamics_profile` element for direct native launches.
+All simulated dynamics in this Gazebo demo use native Gazebo systems: DART for
+gravity, rigid-body motion and contacts, and the bundled JointTrajectoryController
+for arm actuation. Restitution and friction come from static SDF materials. There
+is no custom contact-surface callback, per-impact coefficient law, or external
+force/torque calculation. The small project plugin only accepts explicit initial
+launch/reset commands and publishes evaluator telemetry; it does not modify
+ongoing flight or outgoing collision velocities.
 
-The native published profile uses the existing `published` boundary policy:
-low-speed coefficient endpoints and declared drag extrapolation up to 30 m/s.
-Zero-speed states, speed above 30 m/s, spin above 1000 rad/s, or spin ratio above
-2 use an **explicit provisional continuation** so the world can keep running.
-Telemetry exports the active regime, continuation flag and count. This extension
-is not attributed to the source experiment. Source tables are parsed once at
-configuration, not on every physics step.
+**Ball flight is ballistic: no air drag, Magnus lift or aerodynamic spin decay.**
+Jetty's built-in LiftDrag/AdvancedLiftDrag systems are aircraft/airfoil models;
+no verified native spin-aware sphere model is configured. They are not forced
+into a sphere approximation. This deliberately trades aerodynamic fidelity for
+the requested native-only world. Native contact friction can still couple ball
+translation and rotation at impacts; there is no modeled rubber deformation.
 
-Ball/table contacts use Jetty's native `CollectContactSurfaceProperties` event
-before the DART solver step. The existing Inaba plastic-ball normal restitution
-and friction fits apply only to supported planar backspin impacts (including
-horizontal rotations), with the same normal/slip-speed bounds and km/h
-conversion as `InabaTableContact`. Other impacts use the labeled provisional
-`WORLD_PROFILE` reference; no source fit is silently extrapolated. Parameters
-are held for each contact episode. Racket contacts remain an **uncalibrated rigid
-reference** because blade rigidity and oblique rubber spin transfer are unresolved.
-No contact callback overwrites ball velocity or injects a planned rebound.
+The former custom Conti/SpinDOE force implementation, Inaba contact callback,
+generated C++ data headers and their build targets have been removed. The retired
+`PING_PONG_GAZEBO_AERODYNAMICS` environment variable must be unset; launch rejects
+it instead of silently selecting a different model. Published source artifacts
+and the independent Python literature models remain available for offline work,
+but are not active Gazebo dynamics.
 
-Native telemetry exposes callback counts, the last contact regime and its
-restitution/friction. These are evaluator-only, never peer inputs. The existing
-camera estimator/return predictor retains its provisional model; this change
-does not establish successful camera-driven rallies or predictor/world parity.
-The Docker build runs compiled CTest parity checks against fixtures verified
-from the existing Python models. Native compilation and runtime must still pass
-on the deployment host; local Python fixtures are not native physics acceptance.
+Telemetry reports `engine=dartsim`, `contact_profile=sdf-materials`, and
+`aerodynamics_profile=none-native-only`. World telemetry/contact data remains
+evaluator-only, never peer input. Camera estimation and return planning still
+use their existing controller-owned predictor; they are not a second world
+physics engine. Predictor/world parity and successful rallies remain unproved.
+
+Native compilation, the isolated native gate and full robot/camera performance
+must be checked on the deployment host. Local Python tests are not native
+execution evidence. Sources: Jetty 10.8.0
+[LiftDrag implementation](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.8.0/src/systems/lift_drag/LiftDrag.cc)
+and [AdvancedLiftDrag parameters](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.8.0/src/systems/advanced_lift_drag/AdvancedLiftDrag.hh).
 
 ### Measured ball-bounce checks
 
@@ -115,14 +117,17 @@ This commands exactly one drop and always resets afterward. Numeric gates are
 absolute restitution error ≤0.03 from the provisional reference, peak-height
 error ≤max(1 cm, 5% of the ideal ballistic rebound), and penetration ≤4 mm. The
 ideal peak is a numerical sanity reference; it does not calibrate a real ball
-or table and does not remove drag from the live world. Missing/late evidence,
+or table. The live native-only world has no aerodynamic forces. Missing/late evidence,
 timeout, or a failed gate returns a nonzero exit; no successful-shot retry.
 
-In addition to formula parity, the Docker build runs an isolated native DART
-gate with the same ball/table/plugin assets and no robot/camera rendering load:
-fixed 10/30/60 cm drops, nonzero solver-contact callback evidence, and at least
-100 ms of contact-free published-model flight compared against the independent
-Python force law/RK4 integration (2 mm position, 0.02 m/s velocity limits). Its
+The Docker build runs an isolated native DART gate with the same ball/table
+assets and no robot/camera rendering load: fixed 10/30/60 cm drops with separate
+native Contact-system evidence and all existing numeric bounce gates, plus at
+least 100 ms of contact-free native flight compared against independent
+closed-form gravity-only motion (2 mm position, 0.02 m/s velocity limits).
+Free-flight spin must remain constant within 0.02 rad/s. No custom callback count
+is required because no custom contact callback exists. Native-only physics
+metadata is required for every tested trial. Its
 transport partition is private, its child server is bounded and cleaned up, and
 failure includes the server log tail. This reduced gate does not establish
 full-scene real-time performance, racket accuracy, or a successful rally.
@@ -269,8 +274,9 @@ The racket is rigidly fixed to link 6; no standalone or floating racket is
 commanded. Reset/relaunch replaces any active trajectory with a measured-state
 hold when fresh feedback is available. A launch is refused until that hold can
 be published; reset reports a pending hold and sends it on the next fresh
-feedback sample when state was unavailable. Ball launch/reset and aerodynamics remain owned
-by the native plugin. During a stroke, **no outgoing ball velocity is injected
+feedback sample when state was unavailable. Explicit initial ball launch/reset
+commands and telemetry remain owned by the small lifecycle plugin. All subsequent
+dynamics are native DART; the plugin applies no aerodynamic forces. During a stroke, **no outgoing ball velocity is injected
 and neither the ball nor arm joint positions are teleported per timestep**.
 
 The selected ROS-Industrial LR Mate geometry and joint position/speed limits
@@ -291,17 +297,17 @@ src/ping_pong_sim/data/gazebo/return.sdf. It is not equivalent to the canonical
 MuJoCo world profile:
 
 - Table surface Z is **0.76 m**, versus the canonical MuJoCo table-origin frame.
-- A 1 ms physics step, 40 mm/2.7 g thin-shell ball, solid net and provisional
+- A 0.25 ms physics step, 40 mm/2.7 g thin-shell ball, solid net and provisional
   friction/restitution settings are used. Contact-engine support must be
   checked at runtime; specified SDF values are not measured restitution.
-- The native plugin independently applies drag, Magnus lift and spin decay
-  with the provisional aerodynamic coefficients used by the project. It never
-  imports the controller or uses its proposed outgoing state.
+- Flight is gravity-only. Air drag, Magnus lift and aerodynamic spin decay are
+  absent in the native-only world. The lifecycle plugin never imports the
+  controller or uses its proposed outgoing state.
 - Gazebo contact is not fitted to the frozen controller law. Their mismatch
   can cause misses, different outgoing trajectories, net hits or large errors.
 - The fixed racket face has an 85 mm radius and 6 mm half-thickness. Joint position and speed bounds follow the sourced URDF; effort limits, inertias and link masses are approximate. Collision-free planning and hardware feasibility are not certified.
 
-A sent plan is not a hit. The evaluator uses the 1 kHz contact stream and sampled
+A sent plan is not a hit. The evaluator uses native Contact-system reports and sampled
 world telemetry separately from control. Landing is the first observed table
 contact after a racket contact; its side and XY error are reported. The measured
 error at the planner's requested target time is a separate metric, linearly

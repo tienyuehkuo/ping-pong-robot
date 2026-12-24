@@ -23,6 +23,18 @@ contact-to-final-target accuracy; do not add net-clearance objectives or remove
 the net to improve metrics. Distinguish pure predicted flight from actual
 world contacts in reports.
 
+## Gazebo native-only dynamics (Joseph, 2026-12-24)
+
+Gazebo world physics must use native Gazebo systems and engine material settings.
+Do not add custom drag/Magnus/torque laws or contact-response callbacks to the
+Gazebo integration plugin. That plugin may only manage explicit initial
+launch/reset commands and evaluator telemetry. The current native-only scene
+is ballistic: aerodynamic drag, Magnus lift and aerodynamic spin decay are
+absent. Report these limitations; do not disguise an aircraft/airfoil model as
+validated sphere aerodynamics. Keep native bounce/contact/flight acceptance
+independent of controller predictions. This applies to Gazebo simulation,
+not a rewrite of offline MuJoCo models or controller-owned prediction math.
+
 ## Canonical table contact (Joseph, 2026-12-09)
 
 The explicit request to fix inconsistent demo physics authorizes replacing the
