@@ -142,3 +142,23 @@ def test_runtime_has_no_truth_handoff_and_continues_after_command_budget():
         assert min(c['capture_s'] for c in peer.frames) < 0.1
         assert max(c['capture_s'] for c in peer.frames) > 1.9
     assert execution['stop_reason'] == 'recording_duration_limit'
+
+
+def test_live_completion_scheduler_receives_due_time_and_callback():
+    scheduled = []
+    peer = AutonomousReturnPeer.__new__(AutonomousReturnPeer)
+    peer.busy = {'detection': False}
+    peer.trace = []
+    peer.completion_scheduler = lambda due, callback, detail: scheduled.append(
+        (due, callback, detail)
+    )
+    calls = []
+
+    peer._schedule('detection', 2.0, 0.125, lambda end: calls.append(end), {'id': 'frame'})
+
+    assert peer.busy['detection']
+    assert scheduled[0][0] == 2.125
+    assert scheduled[0][2] == {'stage': 'detection', 'id': 'frame'}
+    assert not calls
+    scheduled[0][1]()
+    assert calls == [2.125]

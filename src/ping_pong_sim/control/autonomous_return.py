@@ -34,6 +34,7 @@ class AutonomousReturnPeer:
         callback_factory=controller_callbacks,
         incoming_factory=IncomingFlightDetector,
         preparation_sink=None,
+        completion_scheduler=None,
     ):
         self.side, self.cameras = side, cameras
         self.config = replace(
@@ -48,6 +49,7 @@ class AutonomousReturnPeer:
         )
         self.post, self.command_sink = post, command_sink
         self.preparation_sink = preparation_sink
+        self.completion_scheduler = completion_scheduler
         self.preparation_commands = []
         self.seed, self.case, self.factory = seed, case, callback_factory
         self.detector = incoming_factory(dict(enumerate(cameras)), side)
@@ -69,7 +71,16 @@ class AutonomousReturnPeer:
         self.busy[stage] = True
         end = now + cost
         self.trace.append(dict(stage=stage, start_s=now, end_s=end, **detail))
-        self.post(end, 0, lambda: action(end))
+
+        def completion():
+            action(end)
+
+        if self.completion_scheduler is None:
+            self.post(end, 0, completion)
+        else:
+            # Live owners schedule against their simulator clock. Keep the
+            # offline heap contract as the default for existing callers.
+            self.completion_scheduler(end, completion, dict(stage=stage, **detail))
 
     def capture(self, capture, delivery_s):
         # Every acquired image delivers, even after commitment or segment reset.
