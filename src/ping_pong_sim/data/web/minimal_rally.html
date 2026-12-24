@@ -15,7 +15,6 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 .generation { width: min(960px, calc(100% - 32px)); margin-bottom: 16px; font-size: 14px; }
 .generation progress { display: block; width: 100%; height: 18px; margin-top: 6px; }
 .controllers { width: min(960px, calc(100% - 32px)); margin: 0 0 24px; font-size: 13px; }
-.controller-note { color: #555; margin: 6px 0 14px; }
 .controller-tracks { position: relative; margin-left: 94px; }
 .controller-name { font-weight: 600; margin: 12px 0 6px -94px; }
 .controller-lane { position: relative; height: 22px; margin: 5px 0; background: #f1f3f5; border-radius: 3px; cursor: ew-resize; touch-action: none; user-select: none; }
@@ -38,7 +37,6 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 </div>
 <div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
 <div>Controller processing · <span id="controllerTime">0.000 s</span></div>
-<div class="controller-note">Click or drag a lane to scrub. Hover over a block for timing. Simulation time · measured callback costs on modeled parallel lanes.</div>
 <div id="controllerTracks" class="controller-tracks"></div>
 <div class="controller-axis"><span>0 s</span><span id="controllerDuration"></span></div>
 </div>
