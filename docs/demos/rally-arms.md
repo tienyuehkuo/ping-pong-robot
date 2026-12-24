@@ -50,5 +50,8 @@ samples respectively. These are results for one saved recording and this local
 IK follower, not a workspace proof or a freshly generated rally. The trial is
 not a drop-in kinematic fit for the existing prescribed racket paths.
 
-Full browser playback, a fresh camera-driven rally and Docker build/run remain
-unverified. Rendering tests do not establish physical actuator feasibility.
+The broader native arm/rally suite passed 23 tests, including a freshly generated
+camera-driven rally and its native playback frames. The final focused arm suite
+passed 15 tests after the deterministic joint-bound fixture was added. These
+execution checks do not establish successful kinematic tracking or actuator
+feasibility. Full browser playback and Docker build/run remain unverified.
