@@ -1,7 +1,8 @@
 # Camera-only two-sided rally demo
 
-Start `docker compose up --build` and open
-http://localhost:8776/lab/rally/. Both peers watch continuously. Recording lasts
+The default `docker compose up --build` now provides the [current project demo](minimal-rally.md) at http://localhost:8776, with a generate button, viewport, Play/Pause button and time slider.
+
+For the full viewer described below, use the [explicit deprecated lab launcher](lab.md#running-the-retained-application) and open http://localhost:8776/lab/rally/. Both peers watch continuously. Recording lasts
 2–30 seconds (default six); the command budget is 1–24 (default eight).
 The initial ball uses the existing receive-gallery launch and is never reset.
 Pause, scrub, replay and speed controls display recorded native frames.

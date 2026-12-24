@@ -26,15 +26,15 @@ def rally_failure(events, side, begin, end):
     return None
 
 
-def make_batch(config):
+def make_batch(config, *, progress=None):
     from threadpoolctl import threadpool_limits
 
     # Match the existing process lanes' single-thread numerical libraries.
     with threadpool_limits(limits=1):
-        return _make_batch(config)
+        return _make_batch(config, progress=progress)
 
 
-def _make_batch(config):
+def _make_batch(config, *, progress=None):
     seed, case, mode = config['seed'], config['case'], config['mode']
     validate(seed, case, mode)
     if mode != 'clean':
@@ -43,10 +43,14 @@ def _make_batch(config):
     if not 1 <= turns <= 24:
         raise ValueError('rally_turns must be 1..24')
     started = perf_counter()
+    if progress is not None:
+        progress(dict(stage='initializing'))
     world = RallyWorld(seed, case)
     with m.Renderer(world.model, height=480, width=640) as renderer:
-        peers, execution = run_autonomous_world(world, renderer, config)
+        peers, execution = run_autonomous_world(world, renderer, config, progress=progress)
     # All controller work has ended. Truth below affects scoring/rendering only.
+    if progress is not None:
+        progress(dict(stage='outgoing'))
     playback_end = finish_outgoing_flight(world)
     world.record_final_sample()
     legs = sorted(
@@ -69,8 +73,10 @@ def _make_batch(config):
         failures.append(dict(time_s=returns[-1]['hit_time_s'], reason='outgoing_return_out'))
     from ping_pong_sim.simulation.rally_arm import attach_arms
 
+    if progress is not None:
+        progress(dict(stage='arms'))
     arm_kinematics = attach_arms(world.samples)
-    assets = render_playback(world.xml, world.samples, legs)
+    assets = render_playback(world.xml, world.samples, legs, progress=progress)
     continuous = {
         str(side): dict(
             acquisition=peer.acquisition,
@@ -190,7 +196,7 @@ def return_landings(events, legs):
     return result
 
 
-def render_playback(xml, samples, legs):
+def render_playback(xml, samples, legs, *, progress=None):
     """Native render-only replay; recorded poses never feed the controllers."""
     model = m.MjModel.from_xml_string(xml)
     data = m.MjData(model)
@@ -204,6 +210,8 @@ def render_playback(xml, samples, legs):
     from ping_pong_sim.demos.arm_gallery import add_parts
     from ping_pong_sim.simulation.rally_arm import arm_parts
 
+    if progress is not None:
+        progress(dict(stage='rendering', completed=0, total=len(samples)))
     with m.Renderer(model, height=400, width=640) as renderer:
         for i, sample in enumerate(samples):
             data.qpos[:] = sample['qpos']
@@ -220,4 +228,6 @@ def render_playback(xml, samples, legs):
                     [1, 0.2, 0.7, 1],
                 )
             assets[(2, i, False)] = png(renderer.render().copy())
+            if progress is not None:
+                progress(dict(stage='rendering', completed=i + 1, total=len(samples)))
     return assets

@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rally demo</title>
+<style>
+body { margin: 0; min-height: 100vh; background: #fff; display: flex; flex-direction: column; align-items: center; font: 16px system-ui; }
+button { margin: 16px; padding: 10px 18px; font: inherit; cursor: pointer; }
+button:disabled { cursor: wait; }
+canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; background: #fff; }
+.playback { display: flex; align-items: center; width: min(960px, calc(100% - 32px)); gap: 12px; margin: 16px 0; }
+.playback button { margin: 0; min-width: 90px; }
+.playback input { flex: 1; min-width: 0; }
+.generation { width: min(960px, calc(100% - 32px)); margin-bottom: 16px; font-size: 14px; }
+.generation progress { display: block; width: 100%; height: 18px; margin-top: 6px; }
+.controllers { width: min(960px, calc(100% - 32px)); margin: 0 0 24px; font-size: 13px; }
+.controller-tracks { position: relative; margin-left: 94px; }
+.controller-name { font-weight: 600; margin: 12px 0 6px -94px; }
+.controller-lane { position: relative; height: 22px; margin: 5px 0; background: #f1f3f5; border-radius: 3px; cursor: ew-resize; touch-action: none; user-select: none; }
+.lane-label { position: absolute; left: -94px; line-height: 22px; }
+.processing-interval { position: absolute; height: 100%; min-width: 1px; background: var(--stage-color); border-radius: 2px; }
+.controller-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #111; pointer-events: none; }
+.controller-axis { display: flex; justify-content: space-between; margin: 8px 0 0 94px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<button id="generate" type="button">Generate random demo</button>
+<div id="generationProgress" class="generation" hidden>
+<span id="progressLabel" role="status">Starting…</span>
+<progress id="progress" max="1" aria-labelledby="progressLabel"></progress>
+</div>
+<canvas id="view" width="640" height="400" aria-label="Rally viewport"></canvas>
+<div class="playback">
+<button id="playback" type="button" disabled>Play</button>
+<input id="timeline" type="range" min="0" max="0" step="0.001" value="0" aria-label="Demo time" disabled>
+</div>
+<div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
+<div>Controller processing · <span id="controllerTime">0.000 s</span></div>
+<div id="controllerTracks" class="controller-tracks"></div>
+<div class="controller-axis"><span>0 s</span><span id="controllerDuration"></span></div>
+</div>
+<script>
+'use strict';
+const button = document.getElementById('generate');
+const viewport = document.getElementById('view');
+const playback = document.getElementById('playback');
+const timeline = document.getElementById('timeline');
+const generationProgress = document.getElementById('generationProgress');
+const progressBar = document.getElementById('progress');
+const progressLabel = document.getElementById('progressLabel');
+const controllerTimelines = document.getElementById('controllerTimelines');
+const controllerTracks = document.getElementById('controllerTracks');
+const controllerTime = document.getElementById('controllerTime');
+const controllerDuration = document.getElementById('controllerDuration');
+let controllerPlayhead = null;
+let controllerScrubPointer = null;
+const context = viewport.getContext('2d');
+const demoStats = window.demoStats = {ready: false, playing: false, distinctFrames: 0};
+let recording = null, images = [], index = 0, elapsed = 0, last = null, animation = null;
+let generationId = 0;
+const seen = new Set();
+
+function buildControllerTimelines() {
+  controllerTracks.replaceChildren();
+  const stages = [
+    {id: 'detection', label: 'Detection', color: '#1976d2'},
+    {id: 'estimation', label: 'Estimation', color: '#7b1fa2'},
+    {id: 'planning', label: 'Planning', color: '#c45b00'},
+  ];
+  const controllers = recording.controller_timelines || [];
+  for (const controller of controllers) {
+    const name = document.createElement('div');
+    name.className = 'controller-name';
+    name.textContent = controller.label;
+    controllerTracks.appendChild(name);
+    for (const stage of stages) {
+      const lane = document.createElement('div');
+      lane.className = 'controller-lane';
+      lane.dataset.side = controller.side;
+      lane.dataset.stage = stage.id;
+      lane.style.setProperty('--stage-color', stage.color);
+      const label = document.createElement('span');
+      label.className = 'lane-label';
+      label.textContent = stage.label;
+      lane.appendChild(label);
+      const intervals = controller.intervals.filter(interval => interval.stage === stage.id);
+      lane.setAttribute('aria-label', controller.label + ' ' + stage.label + ': ' + intervals.length + ' recorded jobs');
+      for (const interval of intervals) {
+        const start = Math.max(0, interval.start_s), end = Math.min(recording.duration_s, interval.end_s);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || start > recording.duration_s) continue;
+        const block = document.createElement('span');
+        block.className = 'processing-interval';
+        block.style.left = 100 * start / recording.duration_s + '%';
+        block.style.width = 100 * (end - start) / recording.duration_s + '%';
+        block.title = controller.label + ' · ' + stage.label + '\n' +
+          interval.start_s.toFixed(4) + '–' + interval.end_s.toFixed(4) + ' s (' +
+          ((interval.end_s - interval.start_s) * 1000).toFixed(2) + ' ms)' +
+          (interval.end_s > recording.duration_s ? ' · continues beyond playback' : '');
+        lane.appendChild(block);
+      }
+      controllerTracks.appendChild(lane);
+    }
+  }
+  controllerPlayhead = document.createElement('div');
+  controllerPlayhead.className = 'controller-playhead';
+  controllerTracks.appendChild(controllerPlayhead);
+  controllerDuration.textContent = recording.duration_s.toFixed(3) + ' s';
+  controllerTimelines.hidden = controllers.length === 0;
+}
+
+function updateControllerPlayhead(time) {
+  if (!controllerPlayhead) return;
+  controllerPlayhead.style.left = Math.min(100, Math.max(0, 100 * time / recording.duration_s)) + '%';
+  controllerTime.textContent = time.toFixed(3) + ' s';
+}
+
+function showProgress(state) {
+  const labels = {starting: 'Starting generation', initializing: 'Initializing simulation',
+    camera: 'Processing camera frames', finishing: 'Finishing controller jobs',
+    outgoing: 'Recording outgoing flight', arms: 'Preparing robot arms',
+    rendering: 'Rendering frames', loading: 'Loading frames', ready: 'Ready', error: 'Generation failed'};
+  generationProgress.hidden = false;
+  generationProgress.setAttribute('aria-busy', !['ready', 'error'].includes(state.stage));
+  const counted = Number.isFinite(state.completed) && Number.isFinite(state.total) && state.total > 0;
+  progressLabel.textContent = labels[state.stage] || state.stage;
+  if (counted) {
+    progressBar.max = state.total;
+    progressBar.value = state.completed;
+    progressLabel.textContent += ' — ' + state.completed + ' / ' + state.total + ' (' + Math.floor(100 * state.completed / state.total) + '%)';
+  } else if (state.stage === 'error') {
+    progressBar.max = 1; progressBar.value = 0;
+  } else {
+    progressBar.removeAttribute('value');
+  }
+  demoStats.generation = {...state};
+}
+
+async function requestRecording() {
+  const response = await fetch('/generate', {method: 'POST', headers: {Accept: 'application/x-ndjson'}});
+  if (!response.ok) {
+    const failure = await response.json();
+    throw new Error(failure.error || 'Generation failed');
+  }
+  if (!response.headers.get('Content-Type')?.includes('application/x-ndjson')) return response.json();
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let pending = '', result = null;
+  function consume(line) {
+    if (!line.trim()) return;
+    const message = JSON.parse(line);
+    if (message.event === 'progress') showProgress(message);
+    else if (message.event === 'complete') result = message.recording;
+    else if (message.event === 'error') throw new Error(message.error || 'Generation failed');
+  }
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      pending += decoder.decode(chunk.value, {stream: true});
+      let newline;
+      while ((newline = pending.indexOf('\n')) >= 0) {
+        consume(pending.slice(0, newline));
+        pending = pending.slice(newline + 1);
+      }
+    }
+    pending += decoder.decode();
+    consume(pending);
+  } finally {
+    reader.releaseLock();
+  }
+  if (!result) throw new Error('Generation ended before the recording was ready');
+  return result;
+}
+
+function updateControls() {
+  playback.disabled = timeline.disabled = !demoStats.ready;
+  playback.textContent = demoStats.playing ? 'Pause' : 'Play';
+}
+
+function pause() {
+  cancelAnimationFrame(animation);
+  animation = null;
+  last = null;
+  demoStats.playing = false;
+  updateControls();
+}
+
+function draw() {
+  context.drawImage(images[index], 0, 0);
+  seen.add(index);
+  const time = recording.frame_times[index];
+  const cursor = index === images.length - 1 ? time : Math.min(elapsed, recording.duration_s);
+  timeline.value = cursor;
+  updateControllerPlayhead(cursor);
+  timeline.setAttribute('aria-valuetext', cursor.toFixed(3) + ' of ' + recording.duration_s.toFixed(3) + ' seconds');
+  Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size});
+}
+
+function play() {
+  if (!demoStats.ready || demoStats.playing) return;
+  if (index === images.length - 1) {
+    index = 0; elapsed = recording.frame_times[0]; seen.clear(); draw();
+  }
+  last = null;
+  demoStats.playing = true;
+  updateControls();
+  animation = requestAnimationFrame(tick);
+}
+
+function seek() {
+  if (!demoStats.ready) return;
+  const time = Math.min(Math.max(Number(timeline.value), recording.frame_times[0]), recording.duration_s);
+  pause();
+  elapsed = time;
+  index = 0;
+  while (index + 1 < recording.frame_times.length && recording.frame_times[index + 1] <= time + 1e-9) index++;
+  draw();
+}
+
+function scrubControllerTimeline(event) {
+  const bounds = controllerTracks.getBoundingClientRect();
+  if (!demoStats.ready || bounds.width <= 0) return;
+  const fraction = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+  timeline.value = fraction * recording.duration_s;
+  seek();
+}
+
+function stopControllerScrub() {
+  const pointer = controllerScrubPointer;
+  controllerScrubPointer = null;
+  if (pointer !== null && controllerTracks.hasPointerCapture(pointer)) controllerTracks.releasePointerCapture(pointer);
+}
+
+function tick(now) {
+  if (!demoStats.playing) return;
+  const dt = last === null ? 0 : Math.min(Math.max((now - last) / 1000, 0), 0.1);
+  last = now;
+  elapsed += dt;
+  let next = index;
+  while (next + 1 < recording.frame_times.length && recording.frame_times[next + 1] <= elapsed + 1e-9) next++;
+  if (next !== index) { index = next; draw(); }
+  if (index === images.length - 1) { pause(); return; }
+  animation = requestAnimationFrame(tick);
+}
+
+async function generate() {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Generating…';
+  button.removeAttribute('title');
+  pause();
+  stopControllerScrub();
+  Object.assign(demoStats, {ready: false, playing: false});
+  controllerTimelines.hidden = true;
+  updateControls();
+  delete demoStats.error;
+  const generation = ++generationId;
+  showProgress({stage: 'starting'});
+  try {
+    const result = await requestRecording();
+    if (!result.frame_times.length) throw new Error('The recording has no frames');
+    let loaded = 0;
+    showProgress({stage: 'loading', completed: loaded, total: result.frame_times.length});
+    const frames = await Promise.all(result.frame_times.map(async (_, frame) => {
+      const image = new Image();
+      image.src = '/frame?' + new URLSearchParams({revision: result.revision, index: frame});
+      await image.decode();
+      loaded++;
+      if (generation === generationId) showProgress({stage: 'loading', completed: loaded, total: result.frame_times.length});
+      return image;
+    }));
+    recording = result;
+    images = frames;
+    index = 0; elapsed = result.frame_times[0]; last = null; seen.clear();
+    timeline.max = result.duration_s;
+    buildControllerTimelines();
+    Object.assign(demoStats, {ready: true, playing: false, totalFrames: images.length, revision: result.revision, settings: result.settings});
+    draw();
+    button.textContent = 'Generate random demo';
+    showProgress({stage: 'ready', completed: images.length, total: images.length});
+    play();
+  } catch (error) {
+    generationId++;
+    showProgress({stage: 'error'});
+    demoStats.error = error.message;
+    button.textContent = 'Generation failed — try again';
+    button.title = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+button.addEventListener('click', generate);
+playback.addEventListener('click', () => { if (demoStats.playing) pause(); else play(); });
+timeline.addEventListener('input', seek);
+controllerTracks.addEventListener('pointerdown', event => {
+  if (!demoStats.ready || event.button !== 0 || event.isPrimary === false || controllerScrubPointer !== null) return;
+  const bounds = controllerTracks.getBoundingClientRect();
+  if (!event.target.closest('.controller-lane') || event.clientX < bounds.left || event.clientX > bounds.right) return;
+  event.preventDefault();
+  controllerScrubPointer = event.pointerId;
+  controllerTracks.setPointerCapture(event.pointerId);
+  scrubControllerTimeline(event);
+});
+controllerTracks.addEventListener('pointermove', event => {
+  if (event.pointerId === controllerScrubPointer) scrubControllerTimeline(event);
+});
+controllerTracks.addEventListener('pointerup', event => {
+  if (event.pointerId !== controllerScrubPointer) return;
+  scrubControllerTimeline(event);
+  stopControllerScrub();
+});
+controllerTracks.addEventListener('pointercancel', event => {
+  if (event.pointerId === controllerScrubPointer) stopControllerScrub();
+});
+controllerTracks.addEventListener('lostpointercapture', event => {
+  if (event.pointerId === controllerScrubPointer) controllerScrubPointer = null;
+});
+document.addEventListener('visibilitychange', () => { last = null; });
+</script>
+</body>
+</html>

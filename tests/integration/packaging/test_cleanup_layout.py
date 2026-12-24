@@ -22,7 +22,8 @@ def test_only_one_supported_container_recipe_and_launch():
     assert re.search(r'dockerfile: (.+)', config).group(1) == DOCKERFILE
     assert '"127.0.0.1:8776:8080"' in config
     recipe = (ROOT / DOCKERFILE).read_text()
-    assert 'ENTRYPOINT ["ping-pong-lab"]' in recipe
+    assert 'ENTRYPOINT ["ping-pong-app"]' in recipe
+    assert re.search(r'^  ping-pong-app:$', config, re.MULTILINE)
     assert 'pip wheel' in recipe
     assert 'cd /tmp && TEST_NATIVE_RENDER=1' in recipe
     assert 'USER demo' in recipe

@@ -1,0 +1,123 @@
+# Current project demo
+
+From the repository root:
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:8776. The white page contains **Generate random demo**,
+a generation progress bar (hidden until generation starts), one native-rendered viewport, a **Play/Pause** button and a time slider. It starts idle. Click the button to generate a
+new random rally; playback starts automatically and stops on the final recorded
+frame. Click Generate again for another random run. Drag the slider to seek
+backward or forward; scrubbing pauses playback. Play resumes from the selected
+time, or restarts from the beginning after the final frame. Pause holds the
+current frame. Both controls are disabled before a recording is ready and while
+generating. The slider supports keyboard adjustment. There are no settings
+panels or lab navigation. Two controller-processing timelines appear below the
+playback controls once a recording is ready.
+
+Generation can take several minutes. The button shows `Generating…` and stays
+disabled until the simulation and all frames are ready. The progress bar displays
+live stage labels and completed/total counts streamed from the server (camera
+frames, arms, rendering frames) followed by browser frame loading. If generation or image
+loading fails, the same button shows a retry label; its tooltip gives the error.
+No automatic retries select a more successful outcome.
+
+## Controller processing timelines
+
+Controller +X and Controller −X each have three lanes: detection (blue),
+estimation (purple) and planning (orange). Blocks use the existing continuous
+peer trace’s absolute simulation start/end times, preserving overlap across
+lanes and controllers. Empty space indicates no recorded job in that lane;
+no arm-motion or command-execution stage is inferred. Hover over a block for
+its start, end and duration in milliseconds.
+
+Click or drag directly on any processing lane to scrub with a mouse or touch.
+Scrubbing pauses playback and updates the video, time slider and shared playhead
+together. Dragging beyond either end clamps to the start or final frame; releasing
+keeps playback paused. Use Play to resume. The existing time slider retains
+keyboard adjustment.
+
+One shared playhead follows both lane scrubbing and the playback slider, including
+pause, forward/backward scrubbing, resume and endpoint restart. These are recorded simulation-clock
+intervals using measured callback costs on modeled parallel lanes, not
+OS-thread timings or generation progress. Jobs extending beyond the recording
+are clipped visually and identified in their tooltips; their original timings
+remain in metadata. A new generation hides the previous traces until the new
+recording is ready.
+
+## Reused simulation
+
+The page calls the existing camera-only rally backend unchanged, with a fresh
+random seed and a random receive-gallery case (all twelve families and both
+directions). It uses clean RGB, a six-second controller window (plus the existing
+outgoing-flight recording tail) and the existing eight-command budget. Controller timing, physics, persistent rackets and offline
+six-axis arm rendering remain the existing implementation. Random scenarios can
+miss or stop exchanging; continuous multi-round success and 50 mm return accuracy
+remain unresolved. See the [rally scope and evidence](rally.md).
+
+Rendered frames are buffered before playback and displayed with
+`requestAnimationFrame` at recorded timestamps. Generation runs on the server's
+single native graphics thread. The latest successful run is retained in memory;
+the next successful generation replaces it. Restarting the server clears it.
+This is a local demo, not a multi-user service.
+
+## Launchers and routes
+
+The active demo uses `ping-pong-app --port 8776` or
+`python -m ping_pong_sim.demos.demo_app --port 8776`. The Compose service is
+`ping-pong-app`. The old Lab alone is deprecated. Native Linux execution
+requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
+
+- `GET /`: button and viewport, without automatic generation.
+- `POST /generate`: one random existing-backend rally; returns its run ID,
+  settings, duration, frame timestamps and `controller_timelines` (side, label and
+  recorded stage/start_s/end_s intervals for each controller). When the client sends
+  `Accept: application/x-ndjson`, the server streams newline-delimited JSON
+  `progress` events followed by `complete` (or `error`).
+- `GET /frame?revision=<run-id>&index=<frame-index>`: immutable recorded PNG.
+- `GET /health`: `ok`, preserving the container health check.
+
+The default server does not mount `/lab/` or the full Lab API. The deprecated lab
+and its full rally viewer remain available through the
+[explicit lab launcher](lab.md#running-the-retained-application). Stop the default
+server first to free port 8776.
+
+## Verification
+
+```sh
+python -m pytest -q tests/integration/demos/test_demo_app.py tests/integration/demos/test_generation_progress.py
+npm --prefix tools/validation run test:unit
+DEMO_URL=http://127.0.0.1:8776 node tools/validation/browser/verify_minimal_rally.cjs
+```
+
+The browser check requires Playwright/Chromium (see
+[browser setup](../architecture/repository-layout.md#optional-browser-validation)).
+It clicks once, checks the minimal interface, verifies live streamed progress
+during native generation, and checks pause, forward/backward and keyboard scrubbing, resume, end-of-recording
+restart, distinct displayed frames through the exact final frame, image changes,
+no page errors and narrow-screen layout. It also checks both controllers’
+recorded interval counts, six processing lanes, direct mouse/touch scrubbing,
+outside-lane drag release and playhead synchronization. It saves metadata and screenshots under
+ignored `results/minimal-rally-acceptance/`. It checks playback, not sustained
+physical rally success. Existing physical rally gates are unchanged.
+
+To recheck UI playback without generating another outcome, keep the same server
+and its retained run alive and set
+`RECORDED_RUN=results/minimal-rally-acceptance/recording.json`; use a different
+`OUTPUT_DIR` to preserve earlier evidence. This intercepts only generation in the
+browser and reuses that run's original native frames. Alternatively, set
+`RECORDED_RUN` to a full exported rally recording and `RECORDED_FRAMES` to its
+saved native PNG directory (`0000.png`, `0001.png`, …); no retained server run is
+needed in that mode. Neither replay mode establishes fresh generation or a new
+physical result.
+
+Verification on 2026-12-22: focused rally tests passed (32 passed, two native
+opt-in skips); minimal/Lab/packaging checks passed (75 passed, one native skip);
+installed-wheel minimal HTTP tests passed (15 passed). A fresh random native run
+produced 361 frames over six seconds. Final-page playback of that unchanged run
+displayed 331 distinct frames and the exact final frame, with no page errors;
+desktop and narrow screenshots were inspected. The clock/regeneration/error
+checks and existing shared-control JavaScript checks passed. Docker build/run
+was not verified.

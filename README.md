@@ -1,11 +1,26 @@
 # Ping-Pong Robot
 
-Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The recommended demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. The rally keeps both rackets persistent, smoothly prepositioning from early eligible solver updates and waiting behind the strike before final commitment, then striking, braking and recovering; [two mirrored six-axis arms](docs/demos/rally-arms.md) follow the recorded racket poses with full-pose IK and visible reach/singularity/joint-limit warnings. Arms are offline kinematic playback geometry; actuator dynamics and collision checks are not modeled. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.
+The current project demo is actively being developed and launched with `docker compose up --build`. The old Ping-Pong Lab is deprecated and preserved.
 
-## Start here: unified experiment lab
+Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The retained deprecated demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. The rally keeps both rackets persistent, smoothly prepositioning from early eligible solver updates and waiting behind the strike before final commitment, then striking, braking and recovering; [two mirrored six-axis arms](docs/demos/rally-arms.md) follow the recorded racket poses with full-pose IK and visible reach/singularity/joint-limit warnings. Arms are offline kinematic playback geometry; actuator dynamics and collision checks are not modeled. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.
+
+## Current demo
 
 ```sh
 docker compose up --build
+```
+
+Open http://localhost:8776. The page contains **Generate random demo**, a generation progress bar, a viewport, a **Play/Pause** button and a time slider. Below playback, two controller timelines show recorded detection, estimation and planning intervals with a shared playhead. Click once to generate a random camera-driven rally and automatically play its native MuJoCo frames. Nothing runs on page load. While generating, the progress bar streams live stage and frame counts from the server. Use the slider to scrub and pause, then Play to continue from that time. The controller timelines follow playback, pause and scrubbing. There are no settings or lab navigation. Generation can take several minutes. [Minimal demo guide](docs/demos/minimal-rally.md). The existing rally physics and accuracy limitations remain unchanged.
+
+## Deprecated demo: unified experiment lab
+
+**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch opens the current project demo, which is actively being developed. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
+
+To run the retained lab instead, stop the default demo first so port 8776 is free, then run:
+
+```sh
+docker compose build
+docker compose run --rm --service-ports --entrypoint ping-pong-lab ping-pong-app --host 0.0.0.0 --port 8080
 ```
 
 Open http://localhost:8776. One application runs table-contact measurements, RGB camera estimation, timing diagnostics, physical return, and historical simultaneous solver comparison. Switch experiments without losing seed/case/stress/timing/target settings. Each recorded run exports configuration, world-profile hashes and diagnostics. The default pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
@@ -53,4 +68,4 @@ Open **[/lab/arms/](http://localhost:8776/lab/arms/)** for [ten distinct ping-po
 
 ## Research and older demos
 
-Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for the recommended pipeline. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/research/project-overview.md).
+Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for a recommended project demo. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/research/project-overview.md).

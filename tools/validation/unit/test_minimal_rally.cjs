@@ -1,0 +1,245 @@
+/* Run the actual minimal page script with deterministic frames and clock. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const html = fs.readFileSync(path.join(__dirname, '../../../src/ping_pong_sim/data/web/minimal_rally.html'), 'utf8');
+const script = html.split('<script>')[1].split('</script>')[0];
+
+(async () => {
+  let calls = 0, fail = false, imageFailure = false, nextAnimation = 0;
+  let streaming = false, streamFailure = false, truncated = false, streamGate = null, progressObserved = null;
+  const animations = new Map(), draws = [];
+  const element = properties => ({...properties, events: {}, attributes: {}, children: [], dataset: {},
+    pointers: new Set(),
+    getBoundingClientRect() {return {left: 100, right: 500, width: 400};},
+    setPointerCapture(id) {this.pointers.add(id);},
+    hasPointerCapture(id) {return this.pointers.has(id);},
+    releasePointerCapture(id) {this.pointers.delete(id);},
+    style: {setProperty(name, value) {this[name] = value;}},
+    appendChild(child) {this.children.push(child);},
+    replaceChildren() {this.children = [];},
+    addEventListener(name, callback) {this.events[name] = callback;},
+    removeAttribute(name) {delete this.attributes[name]; if (name === 'value') delete this.value;},
+    setAttribute(name, value) {this.attributes[name] = value;},
+  });
+  const button = element({disabled: false, textContent: 'Generate random demo'});
+  const playback = element({disabled: true, textContent: 'Play'});
+  const timeline = element({disabled: true, value: 0, max: 0});
+  const generationProgress = element({hidden: true});
+  const progress = element({max: 1});
+  const progressLabel = element({textContent: 'Starting…'});
+  const controllerTimelines = element({hidden: true}), controllerTracks = element({});
+  const controllerTime = element({}), controllerDuration = element({});
+  const viewport = {getContext: () => ({drawImage: image => draws.push(image.src)})};
+  const elements = {generate: button, view: viewport, playback, timeline, generationProgress, progress, progressLabel,
+    controllerTimelines, controllerTracks, controllerTime, controllerDuration};
+  const sandbox = {
+    document: {getElementById: id => elements[id], createElement: () => element({}), addEventListener() {}},
+    requestAnimationFrame: callback => {animations.set(++nextAnimation, callback); return nextAnimation;},
+    cancelAnimationFrame: id => animations.delete(id),
+    URLSearchParams,
+    TextDecoder,
+    Image: class {async decode() {if (imageFailure) throw Error('frame decode failed');}},
+    fetch: async (url, options) => {
+      calls++; assert.equal(url, '/generate'); assert.equal(options.method, 'POST');
+      assert.equal(options.headers.Accept, 'application/x-ndjson');
+      const recording = {
+        revision: 'run-' + calls, settings: {seed: calls, case: calls}, duration_s: 1,
+        frame_times: Array.from({length: 61}, (_, index) => index / 60),
+        controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
+          {stage: 'detection', start_s: 0.1, end_s: 0.2},
+          {stage: 'estimation', start_s: 0.15, end_s: 0.4},
+          {stage: 'planning', start_s: 0.8, end_s: 1.2},
+          {stage: 'planning', start_s: 1.3, end_s: 1.5},
+        ]})),
+      };
+      if (!streaming) return {ok: !fail, headers: {get: () => 'application/json'},
+        json: async () => fail ? {error: 'generation failed'} : recording};
+      const encoder = new TextEncoder();
+      const first = encoder.encode(JSON.stringify({event: 'progress', stage: 'camera', completed: 1, total: 2}) + '\n');
+      const tail = truncated ? '' : JSON.stringify(streamFailure ?
+        {event: 'error', error: 'stream failure…'} : {event: 'complete', recording});
+      const bytes = encoder.encode(tail), chunks = [first];
+      for (let index = 0; index < bytes.length; index += 7) chunks.push(bytes.slice(index, index + 7));
+      let read = 0;
+      return {ok: true, headers: {get: () => 'application/x-ndjson'}, body: {getReader: () => ({
+        async read() {
+          if (read === 1 && streamGate) {progressObserved(); await streamGate; streamGate = null;}
+          return read < chunks.length ? {done: false, value: chunks[read++]} : {done: true};
+        },
+        releaseLock() {},
+      })}};
+    },
+  };
+  sandbox.window = sandbox; vm.createContext(sandbox); vm.runInContext(script, sandbox);
+  assert.equal(calls, 0); assert.equal(animations.size, 0);
+  assert.equal(generationProgress.hidden, true);
+  assert.equal(controllerTimelines.hidden, true);
+  assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
+  playback.events.click(); timeline.events.input();
+  controllerTracks.events.pointerdown({button: 0});
+  assert.equal(controllerTracks.pointers.size, 0, 'Idle timelines cannot capture pointers');
+  assert.equal(animations.size, 0, 'Idle controls must not start playback');
+  const pending = vm.runInContext('generate()', sandbox);
+  assert.equal(generationProgress.hidden, false);
+  assert.equal(sandbox.demoStats.generation.stage, 'starting');
+  assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
+  await vm.runInContext('generate()', sandbox);
+  assert.equal(calls, 1, 'Repeated clicks during loading must not queue another run');
+  await pending;
+  assert.equal(sandbox.demoStats.ready, true);
+  assert.equal(controllerTimelines.hidden, false);
+  const lanes = () => controllerTracks.children.filter(child => child.className === 'controller-lane');
+  const playhead = () => controllerTracks.children.find(child => child.className === 'controller-playhead');
+  assert.equal(lanes().length, 6);
+  assert.equal(controllerTracks.children.filter(child => child.className === 'controller-name').length, 2);
+  assert.equal(lanes()[0].children[1].style.left, '10%');
+  assert.equal(lanes()[0].children[1].style.width, '10%');
+  assert.equal(lanes()[1].children[1].style.left, '15%', 'Overlapping stages must retain their own intervals');
+  assert.equal(lanes()[2].children.length, 2, 'Jobs outside playback must not be drawn');
+  assert(Math.abs(parseFloat(lanes()[2].children[1].style.width) - 20) < 1e-9);
+  assert(lanes()[2].children[1].title.includes('continues beyond playback'));
+  assert.equal(controllerDuration.textContent, '1.000 s');
+  assert.equal(playhead().style.left, '0%');
+  assert.equal(playback.disabled, false); assert.equal(timeline.disabled, false);
+  assert.equal(playback.textContent, 'Pause'); assert.equal(timeline.max, 1);
+  assert.equal(animations.size, 1);
+  function frame(time) {
+    const callbacks = [...animations.values()]; animations.clear();
+    for (const callback of callbacks) callback(time);
+  }
+  frame(1000); frame(61000);
+  assert(sandbox.demoStats.currentFrame <= 6, 'A long browser stall must not skip to the end');
+  await vm.runInContext('generate()', sandbox);
+  assert.equal(animations.size, 1, 'Regeneration must cancel the previous playback clock');
+  assert.equal(lanes().length, 6, 'Regeneration must replace old lanes');
+  frame(121000); assert.equal(sandbox.demoStats.currentFrame, 0);
+  for (let i = 1; i <= 70; i++) frame(121000 + i * 1000 / 60);
+  assert.equal(sandbox.demoStats.currentFrame, 60);
+  assert.equal(sandbox.demoStats.playing, false);
+  assert(sandbox.demoStats.distinctFrames >= 50);
+  assert.equal(animations.size, 0);
+  assert.equal(timeline.value, 1); assert.equal(playback.textContent, 'Play');
+  assert.equal(playhead().style.left, '100%');
+  playback.events.click();
+  assert.equal(sandbox.demoStats.currentFrame, 0, 'Play at the end must restart');
+  assert.equal(playhead().style.left, '0%');
+  assert.equal(playback.textContent, 'Pause');
+  frame(200000); frame(200100);
+  const pausedFrame = sandbox.demoStats.currentFrame;
+  const pausedPlayhead = playhead().style.left;
+  playback.events.click(); frame(900000);
+  assert.equal(sandbox.demoStats.currentFrame, pausedFrame);
+  assert.equal(playhead().style.left, pausedPlayhead);
+  assert.equal(playback.textContent, 'Play'); assert.equal(animations.size, 0);
+  timeline.value = 0.5; timeline.events.input();
+  assert.equal(sandbox.demoStats.currentFrame, 30);
+  assert.equal(sandbox.demoStats.currentTime, 0.5);
+  assert.equal(playhead().style.left, '50%');
+  assert.equal(controllerTime.textContent, '0.500 s');
+  assert.equal(sandbox.demoStats.playing, false);
+  assert.equal(timeline.attributes['aria-valuetext'], '0.500 of 1.000 seconds');
+  timeline.value = 0.501; timeline.events.input();
+  assert.equal(sandbox.demoStats.currentFrame, 30);
+  assert.equal(timeline.value, 0.501, 'Sub-frame slider changes must not snap back');
+  assert.equal(playhead().style.left, '50.1%');
+  timeline.value = 0.5; timeline.events.input();
+  playback.events.click(); frame(1000000);
+  assert.equal(sandbox.demoStats.currentFrame, 30, 'Resume must reset the wall clock');
+  frame(1000100); assert.equal(sandbox.demoStats.currentFrame, 36);
+  timeline.value = 0.25; timeline.events.input();
+  assert.equal(sandbox.demoStats.currentFrame, 15, 'Scrubbing must seek backward and pause');
+  assert.equal(sandbox.demoStats.playing, false); assert.equal(animations.size, 0);
+  timeline.value = 1; timeline.events.input();
+  assert.equal(sandbox.demoStats.currentFrame, 60); assert.equal(playback.textContent, 'Play');
+  fail = true; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.error, 'generation failed');
+  assert.equal(controllerTimelines.hidden, true, 'Failed generation must not leave stale controller traces visible');
+  assert.equal(button.disabled, false); assert.equal(sandbox.demoStats.playing, false);
+  assert.equal(playback.disabled, true); assert.equal(timeline.disabled, true);
+  fail = false; imageFailure = true; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.error, 'frame decode failed'); assert.equal(button.disabled, false);
+  imageFailure = false; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.ready, true); assert.equal(sandbox.demoStats.error, undefined);
+  assert.equal(button.textContent, 'Generate random demo');
+  assert(draws.length > 50);
+  assert.equal(playback.disabled, false); assert.equal(timeline.disabled, false);
+  assert.equal(sandbox.demoStats.generation.stage, 'ready');
+  assert.equal(progress.value, 61); assert.equal(progress.max, 61);
+  streaming = true;
+  let release;
+  streamGate = new Promise(resolve => {release = resolve;});
+  const observed = new Promise(resolve => {progressObserved = resolve;});
+  const pendingStream = vm.runInContext('generate()', sandbox);
+  await observed;
+  assert.equal(sandbox.demoStats.ready, false);
+  assert.equal(sandbox.demoStats.generation.stage, 'camera');
+  assert.equal(progress.value, 1); assert.equal(progress.max, 2);
+  assert(progressLabel.textContent.includes('1 / 2 (50%)'));
+  assert.equal(button.disabled, true);
+  release(); await pendingStream;
+  assert.equal(sandbox.demoStats.ready, true);
+  assert.equal(sandbox.demoStats.generation.stage, 'ready');
+  assert.equal(progress.value, 61); assert.equal(progress.max, 61);
+  streamFailure = true; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.error, 'stream failure…');
+  assert.equal(sandbox.demoStats.generation.stage, 'error');
+  assert.equal(progress.value, 0); assert.equal(button.disabled, false);
+  assert.equal(generationProgress.attributes['aria-busy'], false);
+  streamFailure = false; truncated = true; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.error, 'Generation ended before the recording was ready');
+  truncated = false; await vm.runInContext('generate()', sandbox);
+  assert.equal(sandbox.demoStats.ready, true);
+  assert.equal(sandbox.demoStats.error, undefined);
+  function pointer(name, clientX, extra = {}) {
+    const event = {pointerId: 7, button: 0, isPrimary: true, clientX,
+      target: {closest: () => lanes()[0]}, preventDefault() {}, ...extra};
+    controllerTracks.events[name](event);
+  }
+  pointer('pointerdown', 400, {button: 2});
+  pointer('pointerdown', 400, {isPrimary: false});
+  pointer('pointerdown', 400, {target: {closest: () => null}});
+  pointer('pointerdown', 90);
+  assert.equal(controllerTracks.pointers.size, 0, 'Only primary presses on lane tracks initiate scrubbing');
+  pointer('pointerdown', 400);
+  assert.equal(sandbox.demoStats.playing, false, 'Scrubbing pauses playback');
+  assert.equal(sandbox.demoStats.currentFrame, 45);
+  assert.equal(playhead().style.left, '75%');
+  assert(controllerTracks.hasPointerCapture(7));
+  pointer('pointermove', 200, {pointerId: 8});
+  assert.equal(sandbox.demoStats.currentFrame, 45, 'Other pointers cannot interfere');
+  pointer('pointermove', 200);
+  assert.equal(sandbox.demoStats.currentFrame, 15);
+  assert.equal(Number(timeline.value), 0.25);
+  assert.equal(playhead().style.left, '25%');
+  pointer('pointermove', 0);
+  assert.equal(sandbox.demoStats.currentFrame, 0);
+  pointer('pointerup', 600);
+  assert.equal(sandbox.demoStats.currentFrame, 60);
+  assert.equal(playhead().style.left, '100%');
+  assert.equal(controllerTracks.pointers.size, 0);
+  pointer('pointermove', 200);
+  assert.equal(sandbox.demoStats.currentFrame, 60, 'Released drag must stop seeking');
+  pointer('pointerdown', 300, {target: {closest: () => lanes()[4]}, pointerType: 'touch'});
+  assert.equal(sandbox.demoStats.currentFrame, 30, 'Both controllers and touch pointers support seeking');
+  pointer('pointercancel', 300);
+  pointer('pointermove', 100);
+  assert.equal(sandbox.demoStats.currentFrame, 30);
+  pointer('pointerdown', 200);
+  pointer('lostpointercapture', 200);
+  pointer('pointermove', 400);
+  assert.equal(sandbox.demoStats.currentFrame, 15);
+  controllerTracks.pointers.clear();
+  playback.events.click();
+  assert.equal(sandbox.demoStats.playing, true, 'Play resumes after controller scrubbing');
+  pointer('pointerdown', 200);
+  const regeneration = vm.runInContext('generate()', sandbox);
+  assert.equal(controllerTracks.pointers.size, 0, 'Regeneration releases an active drag');
+  assert.equal(controllerTimelines.hidden, true);
+  await regeneration;
+  vm.runInContext("showProgress({stage: 'arms'})", sandbox);
+  assert.equal(Object.hasOwn(progress, 'value'), false, 'Unknown totals must remain indeterminate');
+  assert.equal(progressLabel.textContent, 'Preparing robot arms');
+  console.log('Minimal rally idle, loading, clock, pause, scrub, resume, endpoint, regeneration and error recovery checks passed');
+})().catch(error => {console.error(error); process.exitCode = 1;});

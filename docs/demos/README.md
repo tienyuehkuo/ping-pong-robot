@@ -1,9 +1,16 @@
-# Experiment application
+# Demo catalog
 
-**Use [Ping-Pong Lab](lab.md): one process, port and Compose launch.**
+The current project demo is the active application launched by Compose. The old Ping-Pong Lab is deprecated and preserved.
+
+`docker compose up --build` opens the [current project demo](minimal-rally.md) at http://localhost:8776: **Generate random demo**, a live generation progress bar, a viewport, a **Play/Pause** button and a time slider, with automatic native playback and two synchronized controller-processing timelines below the playback controls.
+
+## Deprecated lab
+
+Retained [Ping-Pong Lab](lab.md): stop the default demo to free port 8776, then launch the lab explicitly:
 
 ```sh
-docker compose up --build
+docker compose build
+docker compose run --rm --service-ports --entrypoint ping-pong-lab ping-pong-app --host 0.0.0.0 --port 8080
 ```
 
 Open http://localhost:8776 and select physical camera return, RGB estimation, timing diagnostic, table contact, or historical simultaneous solver comparison in the common navigation.

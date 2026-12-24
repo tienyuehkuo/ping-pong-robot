@@ -25,8 +25,8 @@ Lab pages expose a `<!-- lab-shell -->` mount point and invoke an optional resto
 - `src/ping_pong_sim/experiments/`: offline acquisition/evaluation/report commands. Use canonical grouped module paths with `python -m`.
 - `src/ping_pong_sim/data/`: wheel-bundled runtime assets and frozen models. Never move these into generated report directories.
 - `Dockerfile`: the single supported image recipe. For example, `docker build -t ping-pong-lab .`. The actual recipe lives in the repository root, not a wrapper or symlink.
-- `compose.yaml`: the single Compose definition, with build context `.`. Launch directly: `docker compose up --build`. Root include wrappers were removed, so no Compose `include` feature is needed. The unified Lab is the primary application; standalone component recipes have been removed (recoverable in Git history); their Python study modules remain.
-- `docs/demos/`: maintained launch guides. Former root demo READMEs have been removed rather than retained as redirects. [README](../../README.md) is the single project entrypoint; [demo catalog](../demos/README.md) distinguishes diagnostic baselines from the recommended physical return.
+- `compose.yaml`: the single Compose definition, with build context `.`. Launch directly: `docker compose up --build`. Root include wrappers were removed, so no Compose `include` feature is needed. The active application is the current project demo (generate button, viewport, Play/Pause button and time slider); the deprecated unified Lab is retained through the explicit launcher documented in `docs/demos/lab.md`; standalone component recipes have been removed (recoverable in Git history); their Python study modules remain.
+- `docs/demos/`: maintained launch guides. Former root demo READMEs have been removed rather than retained as redirects. [README](../../README.md) is the single project entrypoint; [demo catalog](../demos/README.md) distinguishes the minimal default from deprecated lab experiments and diagnostic baselines.
 - `tests/fixtures/`: versioned reproducibility inputs, including contact calibration/validation data.
 - `tools/validation/`: optional browser acceptance and report export, not runtime dependencies.
 - `docs/reports/`, `docs/audits/`: retained curated evidence, indexed by the [research guide](../research-index.md).
@@ -34,7 +34,7 @@ Lab pages expose a `<!-- lab-shell -->` mount point and invoke an optional resto
 
 ## Canonical demo entrypoints
 
-Use `ping-pong-lab --port 8776` or `python -m ping_pong_sim.demos.lab_app --port 8776`; see [Lab architecture and run recording](../demos/lab.md). All demo modules follow this `ping_pong_sim.demos.<module>` form. Old flat demo paths intentionally no longer resolve. Historical console commands `ping-pong-demo` and `ping-pong-playground` remain valid; their installed targets point directly to canonical modules.
+The active project demo uses `ping-pong-app --port 8776` or `python -m ping_pong_sim.demos.demo_app --port 8776`; its Compose service is `ping-pong-app`. For the deprecated lab, use `ping-pong-lab --port 8776` or `python -m ping_pong_sim.demos.lab_app --port 8776`; see [Lab architecture and run recording](../demos/lab.md). All demo modules follow this `ping_pong_sim.demos.<module>` form. Old flat demo paths intentionally no longer resolve. Historical console commands `ping-pong-demo` and `ping-pong-playground` remain valid; their installed targets point directly to canonical modules.
 
 ## Verification
 

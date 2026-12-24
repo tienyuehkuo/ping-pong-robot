@@ -10,6 +10,7 @@ import sys
 import pytest
 
 DEMO_MODULES = [
+    'demo_app',
     'bearing_demo',
     'calibrated_comparison',
     'closed_loop_demo',
@@ -75,5 +76,8 @@ def test_installed_console_targets_are_canonical():
         for e in distribution('ping-pong-sim').entry_points
         if e.group == 'console_scripts'
     }
+    assert scripts['ping-pong-app'] == 'ping_pong_sim.demos.demo_app:main'
+    assert 'ping-pong-blank' not in scripts
+    assert importlib.util.find_spec('ping_pong_sim.demos.blank_app') is None
     assert scripts['ping-pong-demo'] == 'ping_pong_sim.demos.demo_server:main'
     assert scripts['ping-pong-playground'] == 'ping_pong_sim.demos.playground:main'

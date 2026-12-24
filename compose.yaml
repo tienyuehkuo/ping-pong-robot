@@ -1,5 +1,5 @@
 services:
-  ping-pong-lab:
+  ping-pong-app:
     build:
       context: .
       dockerfile: Dockerfile
