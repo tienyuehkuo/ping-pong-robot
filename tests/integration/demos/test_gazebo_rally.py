@@ -7,6 +7,96 @@ import pytest
 from ping_pong_sim.control.gazebo_live_rally import LivePeerScheduler
 
 
+@pytest.fixture
+def robot_check_app():
+    from ping_pong_sim.control.gazebo_live_rally import LiveGazeboRally
+    from ping_pong_sim.control.gazebo_rally_arm import GazeboRallyArmExecutor
+    from ping_pong_sim.simulation.gazebo_rally_transport import rally_camera_calibrations
+
+    class Transport:
+        def publish(self, command):
+            pass
+
+    app = LiveGazeboRally(Transport(), GazeboRallyArmExecutor, rally_camera_calibrations())
+    app.clock_update(1.0, False)
+    for side in (1, -1):
+        app.joint_state(side, dict(time_s=1.0, positions=[0] * 6, velocities=[0] * 6))
+    yield app
+    app.scheduler.close()
+
+
+def test_robot_check_publication_is_not_measured_movement(robot_check_app):
+    app = robot_check_app
+    assert app.robot_check()['stage'] == 'robot_check_sent'
+    for side in ('1', '-1'):
+        report = app.status()['arms'][side]['robot_check']
+        assert report['phase'] == 'running'
+        assert not report['movement_detected']
+        assert report['samples'] == 0
+    end = report['end_s']
+    app.clock_update(end, False)
+    for side in (1, -1):
+        app.joint_state(side, dict(time_s=end, positions=[0] * 6, velocities=[0] * 6))
+        report = app.status()['arms'][str(side)]['robot_check']
+        assert report['phase'] == 'finished'
+        assert not report['movement_detected']
+        assert report['max_excursion_rad'] == 0
+
+
+def test_robot_check_retains_measured_excursion_after_return_and_ignores_later_motion(
+    robot_check_app,
+):
+    import numpy as np
+
+    app = robot_check_app
+    app.robot_check()
+    app.clock_update(2.0, False)
+    for side in (1, -1):
+        app.joint_state(
+            side, dict(time_s=2.0, positions=[np.deg2rad(12)] + [0] * 5, velocities=[0] * 6)
+        )
+    # Returning to the seed before the next dashboard poll must not erase motion.
+    end = app.status()['arms']['1']['robot_check']['end_s']
+    app.clock_update(end, False)
+    for side in (1, -1):
+        app.joint_state(side, dict(time_s=end, positions=[0] * 6, velocities=[0] * 6))
+        report = app.status()['arms'][str(side)]['robot_check']
+        assert report['movement_detected']
+        assert report['max_excursion_rad'] == pytest.approx(np.deg2rad(12))
+        assert report['phase'] == 'finished'
+    app.clock_update(end + 1.0, False)
+    app.joint_state(1, dict(time_s=end + 1.0, positions=[1] + [0] * 5, velocities=[0] * 6))
+    report = app.status()['arms']['1']['robot_check']
+    assert report['max_excursion_rad'] == pytest.approx(np.deg2rad(12))
+    assert not report['feedback_fresh']
+
+
+def test_robot_check_missing_feedback_cannot_finish_and_new_generation_clears_report(
+    robot_check_app,
+):
+    app = robot_check_app
+    app.robot_check()
+    end = app.status()['arms']['1']['robot_check']['end_s']
+    app.clock_update(end + 1.0, False)
+    report = app.status()['arms']['1']['robot_check']
+    assert report['phase'] == 'feedback_stale'
+    assert not report['movement_detected']
+    app.stop()
+    assert app.status()['arms']['1']['robot_check'] is None
+
+
+def test_robot_check_requires_unpaused_clock_and_reports_arm_rejection(robot_check_app):
+    app = robot_check_app
+    app.clock_update(1.0, True)
+    with pytest.raises(RuntimeError, match='unpaused'):
+        app.robot_check()
+    app.clock_update(1.0, False)
+    app.joint_state(1, dict(time_s=1.0, positions=[2.9] + [0] * 5, velocities=[0] * 6))
+    assert app.robot_check()['arms']['1'] is None
+    assert app.status()['arms']['1']['robot_check'] is None
+    assert 'joint bounds' in app.status()['arms']['1']['executor']['latest_reason']
+
+
 def test_live_scheduler_waits_for_simulator_clock_and_freezes_while_paused():
     failures = []
     scheduler = LivePeerScheduler(failures.append)

@@ -18,6 +18,22 @@ a published trajectory is not proof of movement. `POST /api/launch` starts the f
 serve; no launch/reset is sent between hits. `POST /api/reset` stops it, requests
 measured-state holds, and explicitly resets the ball.
 
+**Check both arms** commands a slow base-joint swivel from each measured starting
+angle: +15°, −15°, then back to the starting angle. The other five joints hold
+their starting targets. Each leg takes 1.5 simulation seconds and each target
+has a 0.5-second pause, for 6 simulation seconds total; the ball stays parked.
+Unpause Gazebo before pressing it. Targets outside sourced joint limits are
+rejected rather than clamped.
+
+The **Measured arm check** panel retains each arm's largest measured base-joint
+excursion during the diagnostic, even after it returns to the start. Status
+exports this under `arms[side].robot_check`: `phase`, `max_excursion_rad`,
+`movement_detected` (threshold 0.005 rad), feedback timestamps and freshness,
+and sample count. A finished check with no detected motion is reported honestly;
+movement detection alone does not establish full ±15° tracking or a working rally.
+Missing end feedback cannot mark a check finished. Stop/reset, rally start, and
+simulation-clock resets clear the previous diagnostic report.
+
 
 ## Launch on Apple Silicon or AMD64
 

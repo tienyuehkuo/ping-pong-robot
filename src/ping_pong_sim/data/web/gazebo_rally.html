@@ -15,7 +15,9 @@ pre{white-space:pre-wrap;background:#1f2937;padding:1rem;overflow:auto}
 <button onclick="post('/api/robot-check')">Check both arms</button>
 <button onclick="post('/api/launch')">Start rally</button>
 <button onclick="post('/api/reset')">Stop / hold</button>
+<p>Arm check: both bases swivel +15°, then −15°, then return to their measured starting angles. Each move takes 1.5 simulation seconds, with a 0.5-second pause at each target (6 seconds total). Other joints hold position; the ball stays parked. Unpause Gazebo first.</p>
 <div id="message"></div>
+<h2>Measured arm check</h2><pre id="arm-check">No check requested.</pre>
 <h2>Independent RGB feeds</h2><div class="grid" id="cams"></div>
 <h2>Live status</h2><pre id="status">Connecting…</pre>
 <script>
@@ -30,6 +32,18 @@ for(const side of sides)for(let camera=0;camera<2;camera++){
  refresh();
 }
 async function post(path){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.querySelector('#message').textContent=JSON.stringify(await r.json())}catch(e){document.querySelector('#message').textContent=String(e)}}
-async function poll(){try{const r=await fetch('/api/status',{cache:'no-store'}),s=await r.json();document.querySelector('#status').textContent=JSON.stringify(s,null,2)}catch(e){document.querySelector('#status').textContent=String(e)}setTimeout(poll,750)}
+function armCheckSummary(s){
+ const lines=s.clock?.paused?['Gazebo is paused; unpause to move.']:[];
+ for(const side of sides){
+  const arm=s.arms?.[String(side)],check=arm?.robot_check;
+  if(!check){lines.push('Arm '+side+': '+(arm?.executor?.latest_reason?'Rejected: '+arm.executor.latest_reason:'No check requested.'));continue}
+  const degrees=(check.max_excursion_rad*180/Math.PI).toFixed(2);
+  const motion=check.movement_detected?'Movement detected':check.phase==='finished'?'No movement detected':'No movement detected yet';
+  lines.push('Arm '+side+': '+check.phase+' · '+motion+' · peak measured base excursion '+degrees+'° · '+check.samples+' samples'+(check.feedback_fresh?'':' · check feedback is stale'));
+ }
+ lines.push('Detection threshold: 0.005 rad (about 0.29°). Detected movement does not prove full ±15° tracking.');
+ return lines.join('\n');
+}
+async function poll(){try{const r=await fetch('/api/status',{cache:'no-store'}),s=await r.json();document.querySelector('#status').textContent=JSON.stringify(s,null,2);document.querySelector('#arm-check').textContent=armCheckSummary(s)}catch(e){document.querySelector('#status').textContent=String(e);document.querySelector('#arm-check').textContent='Status unavailable: '+String(e)}setTimeout(poll,750)}
 poll();
 </script></html>

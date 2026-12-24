@@ -2,6 +2,6 @@
   "name": "ping-pong-validation-tools",
   "private": true,
   "description": "Optional browser acceptance and PDF export tooling",
-  "scripts": {"test:unit": "node unit/test_shared_restoration.cjs && node unit/test_minimal_rally.cjs"},
+  "scripts": {"test:unit": "node unit/test_shared_restoration.cjs && node unit/test_minimal_rally.cjs && node unit/test_gazebo_arm_check.cjs"},
   "devDependencies": {"playwright": "1.64.1"}
 }

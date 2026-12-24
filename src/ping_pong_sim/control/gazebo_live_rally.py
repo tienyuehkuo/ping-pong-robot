@@ -7,9 +7,11 @@ from threading import Condition, RLock, Thread
 import numpy as np
 
 from ping_pong_sim.control.autonomous_return import AutonomousReturnPeer
+from ping_pong_sim.control.gazebo_rally_arm import FEEDBACK_MAX_AGE_S
 from ping_pong_sim.control.timing_config import TimingConfig
 
 SIMULATOR_TICK_S = 0.016  # native ball telemetry is emitted every 16 physics iterations
+ROBOT_CHECK_MOTION_THRESHOLD_RAD = 0.005
 
 
 def quantize_live_cutoff(absolute_s):
@@ -172,6 +174,7 @@ class LiveGazeboRally:
         self.stop_reason = 'not_started'
         self.errors = deque(maxlen=32)
         self.joint_states = {1: None, -1: None}
+        self.robot_checks = {}
         self.camera_stats = {
             f'{s}:{c}': dict(capture_s=None, frames=0) for s in (1, -1) for c in (0, 1)
         }
@@ -212,6 +215,7 @@ class LiveGazeboRally:
     def _new_generation(self):
         with self.lock:
             self.generation += 1
+            self.robot_checks.clear()
             generation = self.generation
             self.scheduler.reset(self.clock_s)
         for side in (1, -1):
@@ -459,11 +463,59 @@ class LiveGazeboRally:
             if self.clock_s is not None and state['time_s'] > self.clock_s + 0.02:
                 return
             self.joint_states[side] = state
+            self._observe_robot_check(side, state)
             hold = side in self.hold_after_reset
             self.hold_after_reset.discard(side)
             arm = self.arms[side]
         if hold:
             arm.hold()
+
+    def _observe_robot_check(self, side, state):
+        """Accumulate measured base motion only within this diagnostic's window."""
+        check = self.robot_checks.get(side)
+        if check is None:
+            return
+        try:
+            q = np.asarray(state['positions'], float)
+            when = float(state['time_s'])
+            if (
+                q.shape != (6,)
+                or not np.isfinite(q).all()
+                or not np.isfinite(when)
+                or when < check['last_feedback_s']
+                or when < check['start_s']
+                or when > check['end_s'] + FEEDBACK_MAX_AGE_S
+            ):
+                return
+            check['max_excursion_rad'] = max(
+                check['max_excursion_rad'], abs(float(q[0]) - check['start_position_rad'])
+            )
+            check['last_feedback_s'] = when
+            check['samples'] += 1
+        except (KeyError, TypeError, ValueError):
+            return
+
+    def _robot_check_status(self, side):
+        check = self.robot_checks.get(side)
+        if check is None:
+            return None
+        result = dict(check)
+        now = self.clock_s
+        fresh = now is not None and 0 <= now - check['last_feedback_s'] <= FEEDBACK_MAX_AGE_S
+        completed = check['last_feedback_s'] >= check['end_s']
+        result.update(
+            phase='finished'
+            if completed
+            else 'feedback_stale'
+            if not fresh
+            else 'awaiting_end_feedback'
+            if now >= check['end_s']
+            else 'running',
+            feedback_fresh=fresh,
+            movement_detected=check['max_excursion_rad'] >= ROBOT_CHECK_MOTION_THRESHOLD_RAD,
+            motion_threshold_rad=ROBOT_CHECK_MOTION_THRESHOLD_RAD,
+        )
+        return result
 
     def telemetry(self, value):
         self.evaluator['telemetry_count'] = self.evaluator.get('telemetry_count', 0) + 1
@@ -532,10 +584,29 @@ class LiveGazeboRally:
                 self._bounces_since_hit += 1
 
     def robot_check(self):
-        if self.running:
-            raise RuntimeError('stop rally before robot-only check')
-        results = {str(side): self.arms[side].robot_check() for side in (1, -1)}
-        return dict(stage='robot_check_sent', arms=results)
+        with self.lifecycle_lock:
+            with self.lock:
+                if self.running:
+                    raise RuntimeError('stop rally before robot-only check')
+                if self.clock_s is None or self.paused:
+                    raise RuntimeError('Gazebo clock must be connected and unpaused')
+                self.robot_checks.clear()
+            results = {}
+            for side in (1, -1):
+                command = self.arms[side].robot_check()
+                results[str(side)] = command
+                if isinstance(command, dict) and command.get('action') == 'joint_trajectory':
+                    with self.lock:
+                        self.robot_checks[side] = dict(
+                            start_s=command['start_time_s'],
+                            end_s=command['start_time_s']
+                            + command['points'][-1]['time_from_start_s'],
+                            start_position_rad=command['points'][0]['positions'][0],
+                            max_excursion_rad=0.0,
+                            last_feedback_s=self.joint_states[side]['time_s'],
+                            samples=0,
+                        )
+            return dict(stage='robot_check_sent', arms=results)
 
     def status(self):
         # Executor work reads feedback and uses generation-guarded publishers.
@@ -549,7 +620,11 @@ class LiveGazeboRally:
             )
             arms = {}
             for side in (1, -1):
-                arms[str(side)] = dict(feedback=self._feedback(side), executor=arm_statuses[side])
+                arms[str(side)] = dict(
+                    feedback=self._feedback(side),
+                    executor=arm_statuses[side],
+                    robot_check=self._robot_check_status(side),
+                )
             peers = {key: dict(value) for key, value in self.peer_stats.items()}
             for side, peer in self.peers.items():
                 peers[str(side)]['processed_frames'] = len(peer.observations)
