@@ -147,12 +147,14 @@ class PersistentRacket:
                 return segment.evaluate(time), segment.phase
         return self.hold, self.hold_phase
 
-    def prepare(self, now, hit, position, normal, velocity):
+    def prepare(self, now, hit, position, normal, velocity, *, arrival_s=None):
         """Move to a rest pose behind the nominal final strike, then wait.
 
         The offset matches half the nominal 30 ms acceleration travel plus the
         10 ms constant-velocity lead, assuming the existing 40 ms commit buffer.
         This is an engineering staging heuristic, not obstacle avoidance.
+        An explicit arrival may use more approach time but cannot pass the
+        original strike cutoff. Omitting it preserves the 180 ms offline default.
         """
         from ping_pong_sim.control.bounce_receive import STROKE_BUFFER_S
         from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
@@ -160,6 +162,16 @@ class PersistentRacket:
         cutoff = hit - STROKE_BUFFER_S
         if cutoff <= now + 0.01:
             return None
+        if arrival_s is None:
+            end = min(now + 0.18, cutoff)
+        elif (
+            isinstance(arrival_s, bool)
+            or not np.isfinite(arrival_s)
+            or not now < arrival_s <= cutoff
+        ):
+            raise ValueError('arrival must follow now and not exceed the strike cutoff')
+        else:
+            end = float(arrival_s)
         lead = min(0.015, 0.25 * STROKE_BUFFER_S)
         position = np.asarray(position, float) - (0.5 * (STROKE_BUFFER_S + lead)) * np.asarray(
             velocity, float
@@ -167,7 +179,6 @@ class PersistentRacket:
         R = Rotation.from_quat(np.roll(_quat_from_z(normal), -1)).as_matrix()
         target = rest(position, R)
         initial, _ = self.evaluate(now)
-        end = min(now + 0.18, cutoff)
         segment = PoseSegment(now, end, initial, target, 'preposition')
         self.segments = [segment]
         self.hold = target

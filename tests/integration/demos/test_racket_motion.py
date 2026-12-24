@@ -77,6 +77,30 @@ def test_persistent_motion_contact_joins_and_replanning_from_moving_state():
         motion.install(0.6, 0.5, [1, 0, 0], [-1, 0, 0], [0, 0, 0])
 
 
+def test_preparation_explicit_arrival_preserves_cutoff_and_legacy_default():
+    from ping_pong_sim.control.bounce_receive import STROKE_BUFFER_S
+
+    args = (0.1, 1.0, [1.5, 0, 0.8], [-1, 0, 0], [-0.1, 0, 0])
+    default = PersistentRacket(1)
+    assert default.prepare(*args)['arrival_s'] == pytest.approx(0.28)
+    extended = PersistentRacket(1)
+    arrival = 1.0 - STROKE_BUFFER_S
+    initial = extended.evaluate(0.1)[0]
+    result = extended.prepare(*args, arrival_s=arrival)
+    assert result['arrival_s'] == arrival
+    assert result['hit_time_s'] == 1.0
+    compare(extended.evaluate(0.1)[0], initial)
+    compare(extended.evaluate(arrival)[0], extended.hold)
+
+
+@pytest.mark.parametrize('arrival', [0.1, 0.0, 0.97, float('nan'), float('inf'), True])
+def test_preparation_rejects_invalid_arrival_without_mutation(arrival):
+    motion = PersistentRacket(1)
+    with pytest.raises(ValueError, match='arrival'):
+        motion.prepare(0.1, 1.0, [1.5, 0, 0.8], [-1, 0, 0], [0, 0, 0], arrival_s=arrival)
+    assert not motion.segments and not motion.preparations
+
+
 def test_native_rackets_present_without_commands_and_idle_contact_is_real():
     world = RallyWorld(20261207, 0)
     for side, (q, v) in world.rackets.items():

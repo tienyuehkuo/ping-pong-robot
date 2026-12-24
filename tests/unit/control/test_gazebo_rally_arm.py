@@ -140,6 +140,57 @@ def test_fk_pose_used_by_executor_is_real_reachable_pose():
     ) == pytest.approx(h.q)
 
 
+def reachable_swivel_command(h, deadline_s):
+    h.q = np.array([0.1, 0.3, 0.8, 0.2, -0.5, 0.1])
+    target = h.q.copy()
+    target[0] += 0.9
+    fk = forward_kinematics(target)
+    from ping_pong_sim.control.gazebo_rally_arm import RACKET_CENTER_OFFSET_M
+
+    normal = h.executor.base_rotation @ fk['rotation'][:, 2]
+    center = h.executor.base_position + h.executor.base_rotation @ fk['tool']
+    command = h.prepare_command()
+    command['update']['result']['return_plan'].update(
+        deadline_s=deadline_s,
+        contact_position=(center + RACKET_CENTER_OFFSET_M * normal).tolist(),
+        normal=normal.tolist(),
+        surface_velocity=[0, 0, 0],
+    )
+    return command
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_reachable_approach_uses_available_time_instead_of_forced_180ms(side):
+    from ping_pong_sim.control.bounce_receive import STROKE_BUFFER_S
+    from ping_pong_sim.planning.fanuc_lrmate import JOINT_SPEED_LIMIT_RAD_S
+
+    h = Harness(side)
+    command = reachable_swivel_command(h, deadline_s=2.0)
+    assert h.executor.prepare(command), h.executor.status()['latest_reason']
+    assert len(h.published) == 1
+    staging = h.published[0]
+    assert staging['kind'] == 'preposition'
+    assert staging['start_time_s'] + staging['points'][-1]['time_from_start_s'] == pytest.approx(
+        2.0 - STROKE_BUFFER_S
+    )
+    for points in (staging['points'], h.executor.cache['u1']['full']):
+        positions = np.asarray([point['positions'] for point in points])
+        times = np.asarray([point['time_from_start_s'] for point in points])
+        speeds = np.abs(np.diff(positions, axis=0)) / np.diff(times)[:, None]
+        assert np.all(speeds <= JOINT_SPEED_LIMIT_RAD_S)
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_same_reachable_pose_with_too_little_approach_time_still_rejects(side):
+    h = Harness(side)
+    command = reachable_swivel_command(h, deadline_s=1.22)
+    assert not h.executor.prepare(command)
+    assert not h.published
+    reason = h.executor.status()['latest_reason']
+    assert 'speed bound' in reason
+    assert 'joint_' in reason and 'rad/s' in reason and 'preposition' in reason
+
+
 @pytest.mark.parametrize('side', [1, -1])
 def test_robot_check_has_visible_slow_excursions_pauses_and_bounded_speeds(side):
     from ping_pong_sim.planning.fanuc_lrmate import JOINT_SPEED_LIMIT_RAD_S

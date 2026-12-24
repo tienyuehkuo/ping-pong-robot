@@ -207,7 +207,15 @@ policy and preparation channels. The arm executor validates measured-state-seede
 FK/IK paths against sourced joint position/speed bounds. It publishes staging
 only before commitment; the final strike requires the same update, segment and
 plan. Axially equivalent racket roll is retained to avoid unnecessary wrist motion.
-Approximate dynamics do not establish hardware feasibility or collision clearance.
+Gazebo arm prepositioning uses the available interval up to the original 40 ms
+strike cutoff, rather than compressing every approach into the floating-racket
+180 ms default. Neither the hit time nor the sourced joint-speed limits are
+extended. The full approach/strike/brake/recovery path and publication-time
+measured-state transition must still pass those limits. A speed rejection now
+identifies the offending joint, required/allowed rad/s, and motion phase.
+This avoids an unnecessary staging speed spike; it does not establish that a
+camera-selected target or deadline is reachable. The offline motion default is
+unchanged. Approximate dynamics do not establish hardware feasibility or collision clearance.
 
 The live peer rounds its absolute commitment cutoff down to the 16 ms native
 telemetry clock grid (16 iterations at the world asset's 1 ms step). This can

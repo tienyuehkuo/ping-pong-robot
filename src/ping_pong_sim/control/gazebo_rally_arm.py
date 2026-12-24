@@ -132,7 +132,7 @@ class GazeboRallyArmExecutor:
         times = np.unique(np.r_[times, boundaries])
         points, previous, previous_time = [], q0.copy(), now
         for index, sample_time in enumerate(times):
-            state, _ = racket.evaluate(float(sample_time))
+            state, phase = racket.evaluate(float(sample_time))
             # A JTC command begins from measured joints; solving the same pose at
             # t=0 can select an equivalent but physically distant IK branch.
             q = (
@@ -145,8 +145,14 @@ class GazeboRallyArmExecutor:
                 )
             )
             dt = float(sample_time - previous_time)
-            if dt > 0 and np.any(np.abs(q - previous) / dt > JOINT_SPEED_LIMIT_RAD_S):
-                raise ValueError('trajectory exceeds sourced joint speed bound')
+            if dt > 0:
+                speeds = np.abs(q - previous) / dt
+                joint = int(np.argmax(speeds / JOINT_SPEED_LIMIT_RAD_S))
+                if speeds[joint] > JOINT_SPEED_LIMIT_RAD_S[joint]:
+                    raise ValueError(
+                        f'joint speed bound: {JOINT_NAMES[joint]} {speeds[joint]:.2f} > '
+                        f'{JOINT_SPEED_LIMIT_RAD_S[joint]:.2f} rad/s ({phase})'
+                    )
             points.append(
                 dict(
                     positions=q.tolist(),
@@ -233,7 +239,11 @@ class GazeboRallyArmExecutor:
                         measured_rotation @ tool_roll.T,
                     ),
                 )
-                staging = racket.prepare(now, hit, center, normal, velocity)
+                # Use the available approach time instead of forcing the
+                # floating-racket default 180 ms motion onto a bounded arm.
+                staging = racket.prepare(
+                    now, hit, center, normal, velocity, arrival_s=hit - STROKE_BUFFER_S
+                )
                 if staging is None:
                     raise ValueError('no staging time remains')
                 # Candidate is cached in full but only preposition motion is sent.
