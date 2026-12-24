@@ -57,6 +57,42 @@ performance under the full robot/camera load.
 
 Source: [DART contact material combination](https://github.com/dartsim/dart/blob/v6.15.0/dart/constraint/ContactSurface.cpp).
 
+### Source-backed ball physics
+
+The native flight plugin defaults to the existing unscaled Conti 2026 coefficient
+tables and Magnus convention, embedded at build time from the same packaged
+reference JSON used by `PublishedAerodynamics`. The rally launcher accepts
+`PING_PONG_GAZEBO_AERODYNAMICS=conti2026|spindoe|baseline|off`; `spindoe` is the
+existing dataset-specific effective fit, not a universally better ball model.
+Set the environment for the container process; the source SDF also has an
+explicit `aerodynamics_profile` element for direct native launches.
+
+The native published profile uses the existing `published` boundary policy:
+low-speed coefficient endpoints and declared drag extrapolation up to 30 m/s.
+Zero-speed states, speed above 30 m/s, spin above 1000 rad/s, or spin ratio above
+2 use an **explicit provisional continuation** so the world can keep running.
+Telemetry exports the active regime, continuation flag and count. This extension
+is not attributed to the source experiment. Source tables are parsed once at
+configuration, not on every physics step.
+
+Ball/table contacts use Jetty's native `CollectContactSurfaceProperties` event
+before the DART solver step. The existing Inaba plastic-ball normal restitution
+and friction fits apply only to supported planar backspin impacts (including
+horizontal rotations), with the same normal/slip-speed bounds and km/h
+conversion as `InabaTableContact`. Other impacts use the labeled provisional
+`WORLD_PROFILE` reference; no source fit is silently extrapolated. Parameters
+are held for each contact episode. Racket contacts remain an **uncalibrated rigid
+reference** because blade rigidity and oblique rubber spin transfer are unresolved.
+No contact callback overwrites ball velocity or injects a planned rebound.
+
+Native telemetry exposes callback counts, the last contact regime and its
+restitution/friction. These are evaluator-only, never peer inputs. The existing
+camera estimator/return predictor retains its provisional model; this change
+does not establish successful camera-driven rallies or predictor/world parity.
+The Docker build runs compiled CTest parity checks against fixtures verified
+from the existing Python models. Native compilation and runtime must still pass
+on the deployment host; local Python fixtures are not native physics acceptance.
+
 Start Docker Desktop with Linux containers, then from the repository root:
 
 	docker compose --profile gazebo up --build gazebo

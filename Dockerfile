@@ -16,8 +16,9 @@ COPY src /opt/ping-pong-source/src
 RUN python3 -m venv --system-site-packages /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir /opt/ping-pong-source \
     && /opt/venv/bin/python -c "from gz.transport import Node; from gz.msgs.image_pb2 import Image; from ping_pong_sim.demos.gazebo_return import main" \
-    && cmake -S /opt/ping-pong-source/src/ping_pong_sim/simulation/gazebo_native -B /tmp/gazebo-build -DCMAKE_INSTALL_PREFIX=/opt/ping-pong-gazebo \
+    && cmake -S /opt/ping-pong-source/src/ping_pong_sim/simulation/gazebo_native -B /tmp/gazebo-build -DCMAKE_INSTALL_PREFIX=/opt/ping-pong-gazebo -DPython3_EXECUTABLE=/opt/venv/bin/python \
     && cmake --build /tmp/gazebo-build --parallel 2 \
+    && ctest --test-dir /tmp/gazebo-build --output-on-failure \
     && cmake --install /tmp/gazebo-build \
     && rm -rf /tmp/gazebo-build /opt/ping-pong-source
 RUN useradd --create-home --uid 10001 demo

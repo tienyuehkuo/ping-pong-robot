@@ -55,13 +55,18 @@ def _arm_model(side):
     return model
 
 
-def rally_world_sdf():
+def rally_world_sdf(*, aerodynamics_profile='conti2026'):
     """Assemble two independent arm instances while preserving the source world."""
+    if aerodynamics_profile not in ('conti2026', 'spindoe', 'baseline', 'off'):
+        raise ValueError('unknown native aerodynamic profile')
     source = _asset_xml('gazebo/return.sdf')
     world = source.find("world[@name='ping_pong_return']")
     if world is None:
         raise ValueError('return world asset has no ping_pong_return world')
     world.set('name', WORLD_NAME)
+    world.find(
+        "plugin[@name='ping_pong_sim::GazeboReturnSystem']/aerodynamics_profile"
+    ).text = aerodynamics_profile
     for element in list(world):
         if element.tag == 'include' and element.findtext('uri') == 'model://fanuc_lrmate200id':
             world.remove(element)
@@ -317,7 +322,11 @@ def main():
             'usage: python -m ping_pong_sim.simulation.gazebo_rally_transport --run-world /tmp/ping-pong-rally.sdf'
         )
     path = Path('/tmp/ping-pong-rally.sdf')
-    path.write_text(rally_world_sdf())
+    path.write_text(
+        rally_world_sdf(
+            aerodynamics_profile=os.environ.get('PING_PONG_GAZEBO_AERODYNAMICS', 'conti2026')
+        )
+    )
     env = os.environ.copy()
     model_path = str(files('ping_pong_sim.data').joinpath('models'))
     env['GZ_SIM_RESOURCE_PATH'] = model_path + os.pathsep + env.get('GZ_SIM_RESOURCE_PATH', '')

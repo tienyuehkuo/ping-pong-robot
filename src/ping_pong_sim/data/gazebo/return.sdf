@@ -9,7 +9,7 @@
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
     <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"><render_engine>ogre2</render_engine></plugin>
-    <plugin filename="libping_pong_gazebo_native.so" name="ping_pong_sim::GazeboReturnSystem"/>
+    <plugin filename="libping_pong_gazebo_native.so" name="ping_pong_sim::GazeboReturnSystem"><aerodynamics_profile>conti2026</aerodynamics_profile></plugin>
     <scene><ambient>0.5 0.5 0.5 1</ambient><background>0.8 0.85 0.9 1</background></scene>
     <light name="sun" type="directional"><pose>0 0 5 0 0 0</pose><direction>-0.5 -0.5 -1</direction><diffuse>0.8 0.8 0.8 1</diffuse></light>
     <model name="floor"><static>true</static><link name="floor"><collision name="floor"><geometry><plane><normal>0 0 1</normal><size>12 12</size></plane></geometry></collision><visual name="floor"><geometry><plane><normal>0 0 1</normal><size>12 12</size></plane></geometry></visual></link></model>

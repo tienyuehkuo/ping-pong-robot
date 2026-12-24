@@ -1,0 +1,5 @@
+#pragma once
+namespace ping_pong_sim
+{
+inline constexpr char kBallContactData[] = R"contact(@BALL_CONTACT_JSON@)contact";
+}

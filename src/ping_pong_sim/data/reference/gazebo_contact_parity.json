@@ -1,0 +1,187 @@
+{
+  "source": "InabaTableContact and WORLD_PROFILE",
+  "cases": [
+    {
+      "name": "backspin",
+      "velocity": [
+        8,
+        0,
+        -3
+      ],
+      "spin": [
+        0,
+        -50,
+        0
+      ],
+      "reference_velocity": [
+        8,
+        0,
+        -3
+      ],
+      "reference_spin": [
+        0,
+        -50,
+        0
+      ],
+      "restitution": 0.93756,
+      "friction": 0.28824,
+      "empirical": true
+    },
+    {
+      "name": "fast_backspin",
+      "velocity": [
+        20,
+        0,
+        -8
+      ],
+      "spin": [
+        0,
+        -200,
+        0
+      ],
+      "reference_velocity": [
+        20,
+        0,
+        -8
+      ],
+      "reference_spin": [
+        0,
+        -200,
+        0
+      ],
+      "restitution": 0.83316,
+      "friction": 0.34764,
+      "empirical": true
+    },
+    {
+      "name": "drop",
+      "velocity": [
+        0,
+        0,
+        -3
+      ],
+      "spin": [
+        0,
+        0,
+        0
+      ],
+      "reference_velocity": [
+        0,
+        0,
+        -3
+      ],
+      "reference_spin": [
+        0,
+        0,
+        0
+      ],
+      "restitution": 0.8544678930067565,
+      "friction": 0.3,
+      "empirical": false
+    },
+    {
+      "name": "topspin",
+      "velocity": [
+        8,
+        0,
+        -3
+      ],
+      "spin": [
+        0,
+        50,
+        0
+      ],
+      "reference_velocity": [
+        8,
+        0,
+        -3
+      ],
+      "reference_spin": [
+        0,
+        50,
+        0
+      ],
+      "restitution": 0.8544678930067565,
+      "friction": 0.3,
+      "empirical": false
+    },
+    {
+      "name": "sidespin",
+      "velocity": [
+        8,
+        0,
+        -3
+      ],
+      "spin": [
+        0,
+        0,
+        50
+      ],
+      "reference_velocity": [
+        8,
+        0,
+        -3
+      ],
+      "reference_spin": [
+        0,
+        0,
+        50
+      ],
+      "restitution": 0.8544678930067565,
+      "friction": 0.3,
+      "empirical": false
+    },
+    {
+      "name": "low_speed",
+      "velocity": [
+        1,
+        0,
+        -1
+      ],
+      "spin": [
+        0,
+        -10,
+        0
+      ],
+      "reference_velocity": [
+        1,
+        0,
+        -1
+      ],
+      "reference_spin": [
+        0,
+        -10,
+        0
+      ],
+      "restitution": 0.8544678930067565,
+      "friction": 0.3,
+      "empirical": false
+    },
+    {
+      "name": "rotated_backspin",
+      "velocity": [
+        0,
+        8,
+        -3
+      ],
+      "spin": [
+        50,
+        0,
+        0
+      ],
+      "reference_velocity": [
+        8,
+        0,
+        -3
+      ],
+      "reference_spin": [
+        0,
+        -50,
+        0
+      ],
+      "restitution": 0.93756,
+      "friction": 0.28824,
+      "empirical": true
+    }
+  ]
+}

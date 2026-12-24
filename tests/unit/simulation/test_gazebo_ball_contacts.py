@@ -1,11 +1,15 @@
 """World/material contracts; these do not establish native rebound behavior."""
 
 from importlib.resources import files
+import json
 import xml.etree.ElementTree as ET
 
 import pytest
 
 from ping_pong_sim.physics.world_profile import WORLD_PROFILE
+from ping_pong_sim.physics.contact_models import InabaTableContact
+from ping_pong_sim.physics.literature_models import UnsupportedRegime
+from ping_pong_sim.simulation.gazebo_physics_profile import native_contact_profile
 from ping_pong_sim.simulation.gazebo_rally_transport import rally_world_sdf
 
 
@@ -41,3 +45,34 @@ def test_both_materials_supply_nonzero_dart_pair_restitution(rally):
         racket_e = float(racket.findtext('surface/bounce/restitution_coefficient'))
         assert ball_e * racket_e == pytest.approx(WORLD_PROFILE.reference_restitution)
         assert float(racket.findtext('surface/friction/ode/mu')) == 0.3
+
+
+def test_native_contact_source_profile_and_fixtures_match_existing_python_models():
+    profile = native_contact_profile()
+    assert profile['reference_restitution'] == WORLD_PROFILE.reference_restitution
+    fixture = json.loads(
+        files('ping_pong_sim.data').joinpath('reference/gazebo_contact_parity.json').read_text()
+    )
+    for case in fixture['cases']:
+        try:
+            expected = InabaTableContact().parameters(
+                case['reference_velocity'], case['reference_spin']
+            )
+            assert case['empirical']
+            assert case['restitution'] == pytest.approx(expected['restitution'])
+            assert case['friction'] == pytest.approx(expected['friction'])
+        except UnsupportedRegime:
+            assert not case['empirical']
+            assert case['restitution'] == profile['reference_restitution']
+            assert case['friction'] == profile['reference_friction']
+
+
+@pytest.mark.parametrize('profile', ['conti2026', 'spindoe', 'baseline', 'off'])
+def test_native_flight_profile_is_explicit_and_unknown_profiles_reject(profile):
+    world = ET.fromstring(rally_world_sdf(aerodynamics_profile=profile)).find('world')
+    assert (
+        world.findtext("plugin[@name='ping_pong_sim::GazeboReturnSystem']/aerodynamics_profile")
+        == profile
+    )
+    with pytest.raises(ValueError, match='unknown'):
+        rally_world_sdf(aerodynamics_profile='invented')

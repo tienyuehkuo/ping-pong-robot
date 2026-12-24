@@ -1,0 +1,6 @@
+#pragma once
+// CMake configure_file substitution: @PPS_CONTI_JSON@ and @PPS_SPINDOE_JSON@.
+namespace ping_pong_sim::gazebo_native_data {
+inline constexpr char kConti2026Json[] = R"PPS_CONTI(@PPS_CONTI_JSON@)PPS_CONTI";
+inline constexpr char kSpinDoeFitJson[] = R"PPS_SPIN(@PPS_SPINDOE_JSON@)PPS_SPIN";
+}  // namespace ping_pong_sim::gazebo_native_data
