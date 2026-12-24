@@ -481,7 +481,7 @@ def handler(application):
     return Handler
 
 
-def main():
+def legacy_main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8081)
@@ -496,6 +496,28 @@ def main():
     finally:
         server.server_close()
         application.close()
+
+
+def run_server(host='127.0.0.1', port=8081):
+    application = GazeboReturnApplication()
+    server = ThreadingHTTPServer((host, port), handler(application))
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        application.close()
+
+
+def main():
+    import sys
+
+    if '--single-return' in sys.argv:
+        sys.argv.remove('--single-return')
+        legacy_main()
+    else:
+        from ping_pong_sim.demos.gazebo_rally import main as rally_main
+
+        rally_main()
 
 
 if __name__ == '__main__':

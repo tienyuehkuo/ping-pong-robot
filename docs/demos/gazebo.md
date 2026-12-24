@@ -1,8 +1,23 @@
-# Gazebo camera-driven single return
+# Gazebo live rally
 
-The opt-in Gazebo Jetty Docker demo now has a live camera/controller integration.
-It attempts one return using a six-revolute-joint FANUC LR Mate 200iD trial model
-in Gazebo. The default MuJoCo application is unchanged.
+The opt-in Gazebo Jetty Docker profile now defaults to a live, two-sided rally
+with two independent RGB-only `AutonomousReturnPeer` controllers and two
+feedback-driven FANUC LR Mate 200iD arms. Launch is bounded (30 simulation
+seconds and 24 accepted commands by default); no contact or ball telemetry is
+used to trigger controller handoffs or retries. The MuJoCo application remains
+unchanged. The previous one-sided app remains available with
+`ping-pong-gazebo --single-return` with the matching legacy `return.sdf` world;
+its camera/joint topics differ from the default two-arm rally world.
+
+The page provides **Check both arms**, **Start rally**, and **Stop / hold**.
+`GET /api/status` reports `clock`, `arms` keyed by `1` and `-1` (including
+fresh measured feedback), four independent camera counters keyed by `side:camera`,
+peer frame/command counters, and evaluator-only contact/telemetry records.
+`POST /api/robot-check` requests a bounded movement diagnostic on each arm;
+a published trajectory is not proof of movement. `POST /api/launch` starts the finite rally and issues one initial world-owned
+serve; no launch/reset is sent between hits. `POST /api/reset` stops it, requests
+measured-state holds, and explicitly resets the ball.
+
 
 ## Launch on Apple Silicon or AMD64
 
@@ -12,23 +27,22 @@ Start Docker Desktop with Linux containers, then from the repository root:
 
 Open **<http://localhost:8778>**. The page includes:
 
-- Launch/relaunch with a reproducible seed, plus reset.
-- A robot-only joint check that moves the arm through the same Gazebo actuators without launching a ball.
-- Six measured joint positions/velocities, separate from commanded joint targets.
-- The native Gazebo desktop embedded through noVNC.
-- Both live rendered camera inputs.
-- Controller stage, frame counts, FIFO backlog and measured real-time factor.
-- Camera-estimated incoming flight, predicted contact/outgoing path and measured
-  Gazebo trajectory in separate labelled top/side plots.
-- Actual racket contact, outgoing X velocity, first post-strike table contact,
-  measured landing XY error and a separate target-time position error.
+- A finite rally start, stop/reset, and bounded two-arm movement check.
+- Four live rendered RGB feeds, two for each independent peer.
+- Timestamped six-joint feedback and executor state for each arm.
+- Camera/peer progress, actual clock, deadline rejection and lifecycle diagnostics.
+- Evaluator-only physical hit, legal receive and opponent-table landing counts.
+- A direct link to the native Gazebo desktop through noVNC.
+
+The launch API accepts a reproducible seed; the page uses seed zero. The new
+page does not include the legacy single-return trajectory/error plots.
 
 The native desktop is also available at
 <http://localhost:8777/vnc.html?autoconnect=true&resize=remote>.
 Unpause in Gazebo before launching. The ball is parked until a launch is
 acknowledged by the native plugin. Use the page's reset button between trials;
-resetting Gazebo's entire simulation clock through its native GUI is outside
-this finite-trial adapter's lifecycle.
+resetting Gazebo's entire simulation clock stops the rally, invalidates queued
+work and old joint feedback, and requests holds when fresh feedback arrives.
 
 The first build installs Gazebo, builds a C++ system plugin, and installs the
 project into a system-site-packages Python 3.12 venv. It can take several
@@ -46,7 +60,7 @@ publish it or the command page on a public interface.
   No forced architecture emulation, privileged container or host X mount.
 - Xvfb/Openbox/x11vnc/noVNC provide the native desktop in a browser.
 - Mesa software rendering is selected for portability. This setup does not
-  pass through the Apple GPU. Two rendered cameras add load; acceptable speed
+  pass through the Apple GPU. Four rendered cameras and two arms add load; acceptable speed
   in the original smoke scene does not establish real-time performance here.
 - ROS is not installed. Jetty's recommended ROS pairing is Lyrical/Ubuntu 26.04;
   Jazzy pairs with Harmonic instead.
@@ -55,6 +69,45 @@ Official references: [release support](https://gazebosim.org/docs/latest/release
 [Jetty packages](https://gazebosim.org/docs/jetty/install_ubuntu/),
 [ROS compatibility](https://gazebosim.org/docs/latest/ros_installation/),
 [Python transport](https://gazebosim.org/api/transport/15/python.html).
+
+## Live timing and runtime acceptance
+
+Both peers reuse the existing camera-only incoming-flight, estimation, receive
+policy and preparation channels. The arm executor validates measured-state-seeded
+FK/IK paths against sourced joint position/speed bounds. It publishes staging
+only before commitment; the final strike requires the same update, segment and
+plan. Axially equivalent racket roll is retained to avoid unnecessary wrist motion.
+Approximate dynamics do not establish hardware feasibility or collision clearance.
+
+The live peer rounds its absolute commitment cutoff down to the 16 ms native
+telemetry clock grid (16 iterations at the world asset's 1 ms step). This can
+commit earlier and preserves at least the original 40 ms strike buffer. Events
+are never dispatched before their selected cutoff. Measured computation is not
+charged again as synthetic simulator time. Missed clock ticks, stale feedback,
+speed violations or expired publication headroom reject the stroke. Native
+trajectory headers have 2 ms transport headroom while absolute hit deadlines
+remain unchanged; this margin is not a measured transport-latency guarantee.
+
+Run the bounded motion gate inside the running container:
+
+```sh
+docker compose --profile gazebo exec gazebo /opt/venv/bin/python -m ping_pong_sim.experiments.gazebo_live_acceptance --url http://127.0.0.1:8081
+```
+
+It requires advancing clock/cameras/feedback and actual measured joint changes
+on both arms. A publication acknowledgement alone cannot pass. Add `--rally`
+for the separate physical-count gate: four alternating hits, four legal
+single-bounce receives, and three opponent-table landings in one continuous
+launch. Timeout or insufficient evidence exits nonzero; cleanup resets/holds
+the demo. These counts do not establish target accuracy or material calibration.
+Neither gate has been executed against native Gazebo in the authoring environment.
+
+## Legacy one-sided profile details
+
+The remaining controller, physics, performance and verification notes below
+were written for the retained single-return profile. They do not describe a
+verified two-sided native rally; native rally acceptance is still a separate
+runtime gate.
 
 ## Controller and physical-execution boundary
 
