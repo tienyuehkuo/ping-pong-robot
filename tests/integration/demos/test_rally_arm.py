@@ -97,12 +97,17 @@ def test_unreachable_target_is_reported_without_altering_racket_pose():
     state = f.solve(p, R)
     assert not state['reachable'] and 'unreachable' in state['flags']
     assert state['position_error_m'] > 1.0
-    q = np.asarray(state['joints_rad'])
-    expected = np.flatnonzero(
-        np.minimum(q - JOINT_LOWER, JOINT_UPPER - q) < np.deg2rad(0.5)
-    ).tolist()
-    assert expected
-    assert state['joint_limit_axes'] == expected
+
+
+def test_known_near_bound_pose_reports_its_joint_axis():
+    q = np.array([JOINT_UPPER[0] - 0.002, 0.3, 0.4, 0.1, 0.4, -0.1])
+    pose = forward(1, q)
+    follower = ArmFollower(1)
+    follower.previous = q.copy()
+    state = follower.solve(pose['tool'], pose['rotation'])
+    assert state['reachable']
+    np.testing.assert_allclose(state['joints_rad'], q, atol=1e-8)
+    assert state['joint_limit_axes'] == [0]
     assert 'joint_limit' in state['flags']
 
 
