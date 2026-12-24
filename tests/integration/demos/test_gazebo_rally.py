@@ -444,7 +444,8 @@ def test_http_launch_reset_status_contract_is_bounded(seed):
         assert command['spin'] == [0, 0, 0]
 
         # Independent pre-impact ballistic geometry, NOT native execution or
-        # controller prediction: the old 4 m/s lob lands beyond the far edge.
+        # controller prediction. Reject both an overshooting lob and a feed
+        # that bounces on the launching half before reaching the net.
         world = ET.fromstring(rally_world_sdf()).find('world')
         table = world.find("model[@name='table']")
         table_center = np.fromstring(table.findtext('pose'), sep=' ')[:3]
@@ -466,8 +467,19 @@ def test_http_launch_reset_status_contract_is_bounded(seed):
         impact[2] -= gravity * impact_s**2 / 2
         assert impact[2] == pytest.approx(contact_z)
         assert velocity[2] - gravity * impact_s < 0
-        net_x = float(world.findtext("model[@name='net']/pose").split()[0])
-        assert table_center[0] - table_size[0] / 2 + radius < impact[0] < net_x - 0.1
+        net = world.find("model[@name='net']")
+        net_center = np.fromstring(net.findtext('pose'), sep=' ')[:3]
+        net_size = np.fromstring(net.findtext('link/collision/geometry/box/size'), sep=' ')
+        net_top = net_center[2] + net_size[2] / 2
+        # Include the sphere radius and net thickness, not just its center plane.
+        # A concave-down ballistic arc has its minimum at one of these endpoints.
+        for net_edge in (-1, 1):
+            edge_x = net_center[0] + net_edge * (net_size[0] / 2 + radius)
+            crossing_s = (edge_x - position[0]) / velocity[0]
+            assert 0 < crossing_s < impact_s
+            crossing_z = position[2] + velocity[2] * crossing_s - gravity * crossing_s**2 / 2
+            assert crossing_z - radius > net_top + 0.03
+        assert net_center[0] + 0.1 < impact[0] < table_center[0] + table_size[0] / 2 - radius
         assert abs(impact[1] - table_center[1]) < table_size[1] / 2 - radius
         with urlopen(base + '/api/status') as response:
             raw = response.read()

@@ -114,13 +114,13 @@ class GazeboRallyApplication:
         rng = np.random.default_rng(seed)
         try:
             # One initial feed; native DART owns all subsequent motion and contacts.
-            # Release horizontally over the near half, not the former high lob.
+            # Clear the net before the first table bounce, without a high lob.
             self.transport.publish(
                 dict(
                     action='launch',
                     trial=started['generation'],
                     position=[-1.1, float(rng.uniform(-0.15, 0.15)), 1.10],
-                    velocity=[2.8, float(rng.uniform(-0.1, 0.1)), 0.0],
+                    velocity=[4.0, float(rng.uniform(-0.1, 0.1)), 1.0],
                     spin=[0, 0, 0],
                 )
             )
