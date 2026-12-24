@@ -8,6 +8,7 @@ from scipy.spatial.transform import Rotation
 from ping_pong_sim.simulation.rally_arm import (
     ArmFollower,
     forward,
+    frame,
     attach_arms,
     JOINT_ORIGINS,
     JOINT_LOWER,
@@ -62,7 +63,7 @@ def test_nearest_branch_does_not_flip_across_angle_wrap():
     assert np.max(abs(np.diff(states, axis=0))) < 0.01
 
 
-@pytest.mark.parametrize('pitch', [-np.pi / 2, np.pi / 2])
+@pytest.mark.parametrize('pitch', [0.0])
 def test_exact_wrist_singularity_keeps_full_pose_and_flags_it(pitch):
     q = [0.3, 0.4, 0.5, 0.2, pitch, -0.3]
     fk = forward(1, q)
@@ -70,7 +71,23 @@ def test_exact_wrist_singularity_keeps_full_pose_and_flags_it(pitch):
     np.testing.assert_allclose(
         forward(1, state['joints_rad'])['rotation'], fk['rotation'], atol=1e-8
     )
-    assert 'near_singularity' in state['flags'] or not state['reachable']
+    assert state['reachable']
+    assert 'near_singularity' in state['flags']
+
+
+@pytest.mark.parametrize('pitch', [-np.pi / 2, np.pi / 2])
+def test_fanuc_right_angle_wrist_is_not_flagged_as_singular(pitch):
+    q = [0.3, 0.4, 0.5, 0.2, pitch, -0.3]
+    fk = forward(1, q)
+    state = ArmFollower(1).solve(fk['tool'], fk['rotation'])
+    assert state['reachable']
+    assert 'near_singularity' not in state['flags']
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_neutral_manufacturer_arm_extends_toward_table(side):
+    pose = forward(side, np.zeros(6))
+    assert side * (pose['wrist'][0] - pose['base'][0]) < 0
 
 
 def test_unreachable_target_is_reported_without_altering_racket_pose():
@@ -80,6 +97,13 @@ def test_unreachable_target_is_reported_without_altering_racket_pose():
     state = f.solve(p, R)
     assert not state['reachable'] and 'unreachable' in state['flags']
     assert state['position_error_m'] > 1.0
+    q = np.asarray(state['joints_rad'])
+    expected = np.flatnonzero(
+        np.minimum(q - JOINT_LOWER, JOINT_UPPER - q) < np.deg2rad(0.5)
+    ).tolist()
+    assert expected
+    assert state['joint_limit_axes'] == expected
+    assert 'joint_limit' in state['flags']
 
 
 def fixture():
@@ -166,3 +190,6 @@ def test_sourced_fanuc_visual_mesh_model_compiles_with_two_mirrored_instances():
     assert np.isfinite(data.mocap_pos).all()
     assert np.allclose(data.mocap_pos[0], [2.22, 0.0, 0.12])
     assert np.allclose(data.mocap_pos[7], [-2.22, 0.0, 0.12])
+    for side, index in ((1, 0), (-1, 7)):
+        rotation = Rotation.from_quat(data.mocap_quat[index][[1, 2, 3, 0]]).as_matrix()
+        np.testing.assert_allclose(rotation, frame(side)[0], atol=1e-12)

@@ -1,7 +1,7 @@
 """Offline FANUC LR Mate 200iD candidate followers; never controller inputs.
 
-6R convention: Rz(q0), elevation q1, elbow q2, spherical ZYX wrist.
-Illustrative limits are diagnostics only, not a motor specification or constraints.
+Joint geometry and position bounds follow the sourced ROS-Industrial chain.
+Speed bounds follow the URDF; acceleration thresholds are illustrative only.
 """
 
 import numpy as np
@@ -30,7 +30,7 @@ SCOPE = (
     'Offline prescribed kinematic followers of recorded racket poses, selected '
     'FANUC LR Mate 200iD candidate. Arms do not affect ball physics or controller RGB. No actuator '
     'dynamics, collision avoidance, certified bounds or hardware validation. '
-    'Joint/rate limits are illustrative diagnostic thresholds, not hardware specs. '
+    'Position and speed bounds follow the sourced URDF; acceleration thresholds are illustrative. '
     'Sampled derivatives do not certify between-frame continuity or extrema.'
 )
 
@@ -38,7 +38,8 @@ SCOPE = (
 def frame(side):
     if side not in (-1, 1):
         raise ValueError('side must be +/-1')
-    return np.diag([side, side, 1.0]), np.array([side * 2.22, 0.0, 0.12])
+    # The manufacturer's neutral arm extends along local +X, toward the table.
+    return np.diag([-side, -side, 1.0]), np.array([side * 2.22, 0.0, 0.12])
 
 
 def _axis_rotation(axis, angle):
@@ -131,24 +132,27 @@ class ArmFollower:
         margins = dict(
             base_radius_m=float(np.linalg.norm(fk['tool'][:2] - fk['base'][:2])),
             elbow_sine=float(abs(np.sin(q[2]))),
-            wrist_cosine=float(abs(np.cos(q[4]))),
+            wrist_sine=float(abs(np.sin(q[4]))),
         )
         flags = []
         if error > 1e-3 or orientation_error > 1e-2:
             flags.append('unreachable')
-        if (
-            margins['base_radius_m'] < 0.02
-            or margins['elbow_sine'] < 0.05
-            or margins['wrist_cosine'] < 0.05
-        ):
+        # J4 and J6 become parallel when the FANUC's middle wrist joint is zero.
+        # These margins are warnings only, not a complete Jacobian rank test.
+        if margins['wrist_sine'] < 0.05:
             flags.append('near_singularity')
+        joint_limit_axes = np.flatnonzero(
+            np.minimum(q - JOINT_LOWER, JOINT_UPPER - q) < np.deg2rad(0.5)
+        ).tolist()
+        if joint_limit_axes:
+            flags.append('joint_limit')
         return dict(
             joints_rad=q.tolist(),
             position_error_m=error,
             orientation_error_rad=orientation_error,
             reachable=not any(flag == 'unreachable' for flag in flags),
             singularity_margins=margins,
-            joint_limit_axes=[],
+            joint_limit_axes=joint_limit_axes,
             flags=flags,
         )
 
@@ -255,7 +259,7 @@ def update_mesh_poses(model, data, sample):
     for side in (1, -1):
         state = sample['arms'][str(side)]
         frames = forward(side, state['joints_rad'])['link_frames']
-        poses = [dict(position=frame(side)[1], rotation=np.diag([side, side, 1.0]))] + frames
+        poses = [dict(position=frame(side)[1], rotation=frame(side)[0])] + frames
         for link_name, pose in zip(links, poses, strict=True):
             body_id = model.body(f'fanuc_{side}_{link_name}_body').id
             mocap_id = model.body_mocapid[body_id]

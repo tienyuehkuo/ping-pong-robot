@@ -209,7 +209,7 @@ def render_playback(xml, samples, legs):
             data.qpos[:] = sample['qpos']
             if sample.get('arms'):
                 update_mesh_poses(model, data, sample)
-                m.mj_forward(model, data)
+            m.mj_forward(model, data)
             renderer.update_scene(data, camera=camera)
             add_path(renderer.scene, [s['position'] for s in samples[: i + 1]], [1, 0.8, 0.15, 1])
             begun = [leg for leg in legs if leg['origin_s'] <= sample['time_s']]
