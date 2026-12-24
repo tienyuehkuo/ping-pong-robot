@@ -1,10 +1,20 @@
 import os
+from importlib.resources import files
 import threading
 import xml.etree.ElementTree as ET
 
 import pytest
 
 from ping_pong_sim.experiments import gazebo_native_physics_test as gate
+
+
+def test_native_world_preserves_contact_system_publication_topic():
+    source = files('ping_pong_sim.data').joinpath('gazebo/return.sdf').read_text()
+    world = ET.fromstring(gate.assemble_native_world(source)).find('world')
+    sensor = world.find("model[@name='ball']/link/sensor[@type='contact']")
+    assert sensor.findtext('contact/topic') == '/ping_pong/contacts'
+    assert sensor.findtext('contact/collision') == 'ball'
+    assert world.find("plugin[@name='gz::sim::systems::Contact']") is not None
 
 
 def test_world_keeps_native_physics_contact_ball_table_and_net_only():

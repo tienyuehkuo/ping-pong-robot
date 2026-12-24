@@ -14,6 +14,22 @@ from ping_pong_sim.simulation.gazebo_rally_transport import rally_world_sdf
 
 
 @pytest.mark.parametrize('rally', [False, True])
+def test_contact_system_topic_uses_jetty_contact_element(rally):
+    root = ET.fromstring(
+        rally_world_sdf()
+        if rally
+        else files('ping_pong_sim.data').joinpath('gazebo/return.sdf').read_text()
+    )
+    sensor = root.find("world/model[@name='ball']/link/sensor[@type='contact']")
+    # Jetty ContactSensor::Load reads contact/topic, not sensor/topic.
+    # Source: gz-sim10_10.8.0/src/systems/contact/Contact.cc.
+    assert sensor.findtext('contact/topic') == '/ping_pong/contacts'
+    assert sensor.findtext('contact/collision') == 'ball'
+    assert sensor.find('topic') is None
+    assert root.find("world/plugin[@name='gz::sim::systems::Contact']") is not None
+
+
+@pytest.mark.parametrize('rally', [False, True])
 def test_both_materials_supply_nonzero_dart_pair_restitution(rally):
     root = ET.fromstring(
         rally_world_sdf()
