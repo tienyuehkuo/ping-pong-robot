@@ -47,13 +47,10 @@ Three further checkboxes start disabled. The page draws them over the native
 frame from data saved with the recording, so they add no rendered variants, and
 nothing hides them: they can appear in front of an arm or the table.
 
-- **Show ball velocity and spin**: a solid arrow is velocity and a dashed arrow is
-  the spin axis; longer means faster. White is the simulated ball's actual motion.
-  Pink, at the target position, is how the current plan expects the ball to arrive
-  there. It updates with each new plan and stays as long as the target, so the two
-  can be compared at landing. The rally planner currently aims only for a position
-  and flight time. The pink velocity and spin are the predicted result of its
-  chosen stroke, not goals it tries to meet.
+- **Show ball velocity and spin** (white): the simulated ball's actual motion. A
+  solid arrow is velocity and a dashed arrow is the spin axis; longer means faster.
+  Targets carry no such arrows, because the rally planner is given only a target
+  position and flight time.
 - **Show estimated ball path** (green): the receiving controller's newest
   camera-based estimate, including its forecast bounce, up to the next surface.
   It changes when a new estimate finishes computing, not when its frames were
@@ -115,7 +112,7 @@ requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
 - `POST /generate`: one random existing-backend rally; returns its run ID,
   settings, duration, frame timestamps and `controller_timelines` (side, label and
   recorded stage/start_s/end_s intervals for each controller) and `overlays` (camera
-  projection, ball motion, and timed estimates, planned arrivals and racket paths). When the client sends
+  projection, ball motion, and timed estimates and racket paths). When the client sends
   `Accept: application/x-ndjson`, the server streams newline-delimited JSON
   `progress` events followed by `complete` (or `error`).
 - `GET /frame?revision=<run-id>&index=<frame-index>`: immutable recorded PNG.

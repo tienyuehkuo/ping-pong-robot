@@ -201,7 +201,7 @@ function pause() {
 }
 
 // Overlay colors, and arrow lengths in metres per m/s and per rad/s.
-const ACTUAL = '#ffffff', PLANNED = '#ff7ad9', ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff';
+const BALL_MOTION = '#ffffff', ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff';
 const VELOCITY_SCALE = 0.06, SPIN_SCALE = 0.004;
 
 function project(point) {
@@ -253,18 +253,11 @@ function drawTimedPath(path, time, color) {
   strokeLine([...now, ...path.slice(split).map(position)], color, {width: 2.5});
 }
 
-function drawMotion(position, velocity, spin, color) {
-  drawArrow(position, velocity, VELOCITY_SCALE, color, []);
-  drawArrow(position, spin, SPIN_SCALE, color, [4, 3]);
-}
-
-// White: the ball now. Pink: how the planned shot should arrive at its target.
-function drawBallState(time) {
-  for (const plan of currentEntries(recording.overlays.planned_arrivals, time)) {
-    drawMotion(plan.target, plan.velocity, plan.spin, PLANNED);
-  }
+function drawBallState() {
   const row = recording.overlays.ball[index];
-  drawMotion(row.slice(0, 3), row.slice(3, 6), row.slice(6, 9), ACTUAL);
+  const ball = row.slice(0, 3);
+  drawArrow(ball, row.slice(3, 6), VELOCITY_SCALE, BALL_MOTION, []);
+  drawArrow(ball, row.slice(6, 9), SPIN_SCALE, BALL_MOTION, [4, 3]);
 }
 
 function drawOverlays(time) {
@@ -275,7 +268,7 @@ function drawOverlays(time) {
   if (showRacketPlan.checked) {
     for (const entry of currentEntries(recording.overlays.planned_racket_paths, time)) drawTimedPath(entry.path, time, RACKET_PLAN);
   }
-  if (showBallState.checked) drawBallState(time);
+  if (showBallState.checked) drawBallState();
 }
 
 function draw() {

@@ -58,8 +58,6 @@ const script = html.split('<script>')[1].split('</script>')[0];
           estimated_paths: [
             {side: 1, from_s: 0.2, to_s: 0.4, path: [[0.1, 0, 0, 0], [0.6, 1, 0, 0]]},
             {side: 1, from_s: 0.4, to_s: 0.6, path: [[0.3, 0, 0, 0], [0.6, 1, 0, 0.2]]}],
-          planned_arrivals: [{side: 1, from_s: 0.3, to_s: 0.8, hit_time_s: 0.5, target: [-1, 0, 0],
-            velocity: [-4, 0, -3], spin: [0, -30, 0]}],
           planned_racket_paths: [{side: 1, from_s: 0.3, to_s: 0.5, path: [[0.3, 1, 0, 0], [0.5, 1, 0, 1]]}],
         },
         controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
@@ -287,9 +285,7 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.deepEqual(show(0.7, [false, true, true]), [], 'Expired estimates and plans disappear');
   assert.equal(vm.runInContext('currentEntries(recording.overlays.estimated_paths, 0.4).length', sandbox), 1,
     'A new estimate replaces the previous one');
-  assert.deepEqual(show(0.35, [true]), ['#ff7ad9', '#ffffff'], 'Target motion appears with the ball motion');
-  assert.deepEqual(show(0.75, [true]), ['#ff7ad9', '#ffffff'], 'Target motion stays while the ball is in flight');
-  assert.deepEqual(show(0.9, [true]), ['#ffffff'], 'Target motion disappears with its target');
+  assert.deepEqual(show(0.35, [true]), ['#ffffff'], 'Only the ball itself is marked with velocity and spin');
   assert.deepEqual([...vm.runInContext('project([1, 0, 0.5])', sandbox)], [400, 160]);
   assert.equal(sandbox.demoStats.showBallState, true);
   vm.runInContext("showProgress({stage: 'arms'})", sandbox);

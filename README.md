@@ -24,7 +24,7 @@ Open http://localhost:8776. The page contains **Generate random demo**, a genera
 
 **Show ball path** and **Show target position** independently toggle the yellow flight trail and pink aim marker. Each marker stays until its ball lands, plus up to 0.25 seconds, so two can show at once: where the ball in flight was aimed, and the other robot's next aim.
 
-Three more options start off: **Show ball velocity and spin** shows the ball's motion now and how the planned shot should arrive at its target, **Show estimated ball path** draws where the receiving robot currently believes the ball will go, and **Show planned racket path** draws the motion each racket has been told to follow. The last two update as new estimates and plans arrive. See the [display guide](docs/demos/minimal-rally.md#velocity-spin-estimates-and-plans). Both start enabled. Changes apply immediately while playing or paused, without regenerating the rally or changing its physics. The choices stay selected when generating another rally.
+Three more options start off: **Show ball velocity and spin** adds arrows for the ball's motion, **Show estimated ball path** draws where the receiving robot currently believes the ball will go, and **Show planned racket path** draws the motion each racket has been told to follow. The last two update as new estimates and plans arrive. See the [display guide](docs/demos/minimal-rally.md#velocity-spin-estimates-and-plans). Both start enabled. Changes apply immediately while playing or paused, without regenerating the rally or changing its physics. The choices stay selected when generating another rally.
 
 ## Deprecated demo: unified experiment lab
 

@@ -8,7 +8,6 @@ import pytest
 
 from ping_pong_sim.control.racket_motion import PersistentRacket
 from ping_pong_sim.demos import rally_overlays
-from ping_pong_sim.physics.forward_flight import BallState, predict_states
 from ping_pong_sim.demos.rally_demo import VIEW_HEIGHT, VIEW_WIDTH, playback_camera
 
 TIMES = [0.3, 0.4, 0.5]
@@ -28,27 +27,12 @@ def estimate(available_s, trusted=True):
     return dict(available_s=available_s, result=result)
 
 
-def update(name, speed):
-    plan = dict(
-        deadline_s=0.4,
-        contact_position=[1.4, 0, 0.2],
-        predicted_outgoing_velocity=[-speed, 0, 2],
-        predicted_outgoing_spin=[0, -30, 0],
-        target=dict(duration_s=0.45),
-        target_position=[-0.8, 0.1, 0.02],
-    )
-    return dict(id=name, result=dict(return_plan=plan))
-
-
 def leg(**changes):
     values = dict(
         side=1,
         turn=0,
         origin_s=1.0,
-        target=dict(x=-0.8, y=0.1, z=0.02),
         estimates=[],
-        updates=[update('plan:1', 4), update('plan:2', 5)],
-        commitment=dict(update_id='plan:2', cutoff_s=0.36),
     )
     return dict(values, **changes)
 
@@ -70,36 +54,6 @@ def test_estimates_replace_each_other_and_stop_at_the_hit():
     assert rows[0].tolist() == [1.1, 0, 0, 0.5]
     assert np.all(np.diff(rows[:, 0]) >= 0)
     assert rows[-1].tolist() == [1.45, 1.45, 0, 0.2]
-
-
-def test_plan_updates_live_then_stays_as_long_as_its_target():
-    execution = dict(
-        preparations=[
-            dict(side=1, segment=0, kind='prepare', update_id='plan:1', time_s=1.1),
-            dict(side=1, segment=0, kind='cancel_preparation', time_s=1.2),
-            dict(side=1, segment=0, kind='prepare', update_id='plan:2', time_s=1.3),
-        ],
-        accepted_commands=[dict(side=1, time_s=1.36)],
-    )
-    events = [event('racket_geom', 1.41), event('net', 1.5), event('table', 1.8)]
-    plans = rally_overlays.planned_arrivals([leg()], events, execution)
-    # The struck ball's plan lasts as long as its target: 0.25 s past the landing.
-    assert np.allclose(
-        [(p['from_s'], p['to_s']) for p in plans], [(1.1, 1.2), (1.3, 1.36), (1.36, 2.05)]
-    )
-    assert [p['target'] for p in plans] == [[-0.8, 0.1, 0.02]] * 3
-    launch = BallState([1.4, 0, 0.2], [-5, 0, 2], [0, -30, 0], 0.0)
-    expected = predict_states(launch, [0.45])[0]
-    assert np.allclose(plans[-1]['velocity'], expected.velocity, atol=1e-3)
-    assert np.allclose(plans[-1]['spin'], expected.spin, atol=1e-3)
-
-
-def test_missed_or_rejected_commitments_end_with_the_planned_hit():
-    accepted = dict(preparations=[], accepted_commands=[dict(side=1, time_s=1.36)])
-    plans = rally_overlays.planned_arrivals([leg()], [event('table', 1.5)], accepted)
-    assert [p['to_s'] for p in plans] == pytest.approx([1.4])
-    rejected = dict(preparations=[], accepted_commands=[])
-    assert rally_overlays.planned_arrivals([leg()], [], rejected) == []
 
 
 def test_planned_racket_paths_are_the_commands_the_racket_followed():

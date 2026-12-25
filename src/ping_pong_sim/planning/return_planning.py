@@ -114,7 +114,6 @@ def plan_return(
             estimated_incoming_spin=state.spin.tolist(),
             requested_outgoing_velocity=candidate.launch.velocity.tolist(),
             predicted_outgoing_velocity=candidate.launch.velocity.tolist(),
-            predicted_outgoing_spin=candidate.launch.spin.tolist(),
             target=asdict(target),
             target_position=target.position,
             target_time_s=deadline_s + target.duration_s,

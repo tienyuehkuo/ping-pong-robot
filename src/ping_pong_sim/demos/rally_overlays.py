@@ -1,25 +1,18 @@
 """Display-only data the demo page draws over native frames.
 
 Everything here is computed from a finished recording, so it can never reach a
-controller. Each estimate or plan carries the interval during which it was the
+controller. Each estimate or racket path carries the interval during which it was the
 newest one in effect; the page picks the entry that covers the frame it shows.
 """
 
 import numpy as np
 
-from ping_pong_sim.demos.rally_demo import (
-    VIEW_HEIGHT,
-    VIEW_WIDTH,
-    playback_camera,
-    targets_in_flight,
-)
+from ping_pong_sim.demos.rally_demo import VIEW_HEIGHT, VIEW_WIDTH, playback_camera
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
 
 RACKET_SIDES = {'racket_geom': 1, 'racket_negative_geom': -1}
 FIELD_OF_VIEW_DEG = 45.0
 PATH_STEP_S = 0.02
-# A racket contact this close to a committed hit time is the planned stroke.
-STROKE_MATCH_S = 0.1
 
 
 def _rounded(rows):
@@ -97,66 +90,6 @@ def estimated_paths(legs, events):
     return [entry for entry in _until_replaced(entries) if entry['path']]
 
 
-def _planned_arrival(plan, origin_s):
-    """The motion a plan expects the ball to have when it reaches the target."""
-    launch = BallState(
-        plan['contact_position'],
-        plan['predicted_outgoing_velocity'],
-        plan['predicted_outgoing_spin'],
-        0.0,
-    )
-    arrival = predict_states(launch, [plan['target']['duration_s']])[0]
-    return dict(
-        hit_time_s=origin_s + plan['deadline_s'],
-        target=_rounded(plan['target_position']),
-        velocity=_rounded(arrival.velocity),
-        spin=_rounded(arrival.spin),
-    )
-
-
-def planned_arrivals(legs, events, execution):
-    """Prepared plans until replaced or cancelled, then the committed one as long as its target."""
-    by_segment = {(leg['side'], leg['turn']): leg for leg in legs}
-    target_ends = {hit_s: end_s for hit_s, end_s, _ in targets_in_flight(events, legs)}
-    accepted = {(command['side'], command['time_s']) for command in execution['accepted_commands']}
-
-    def planned(leg, update_id):
-        update = next(u for u in leg['updates'] if u['id'] == update_id)
-        return _planned_arrival(update['result']['return_plan'], leg['origin_s'])
-
-    entries = []
-    for command in execution['preparations']:
-        leg = by_segment[(command['side'], command['segment'])]
-        entry = dict(side=command['side'], from_s=command['time_s'], to_s=np.inf)
-        if command['kind'] == 'prepare':
-            entry.update(planned(leg, command['update_id']))
-            entry['to_s'] = entry['hit_time_s']
-        entries.append(entry)
-    for leg in legs:
-        commitment = leg['commitment']
-        if commitment is None:
-            continue
-        begin_s = leg['origin_s'] + commitment['cutoff_s']
-        if not any(
-            side == leg['side'] and abs(time_s - begin_s) < 1e-6 for side, time_s in accepted
-        ):
-            continue
-        entry = dict(side=leg['side'], from_s=begin_s, **planned(leg, commitment['update_id']))
-        entry['to_s'] = entry['hit_time_s']
-        hit_s = next(
-            (
-                t
-                for t in _hits(events, leg['side'])
-                if t >= begin_s and abs(t - entry['hit_time_s']) <= STROKE_MATCH_S
-            ),
-            None,
-        )
-        if hit_s is not None:
-            entry['to_s'] = target_ends[hit_s]
-        entries.append(entry)
-    return [entry for entry in _until_replaced(entries) if 'velocity' in entry]
-
-
 def planned_racket_paths(racket_motion):
     return _until_replaced(
         [
@@ -177,6 +110,5 @@ def rally_overlays(batch):
         camera=camera_projection(),
         ball=[_rounded([*s['position'], *s['velocity'], *s['spin']]) for s in batch['samples']],
         estimated_paths=estimated_paths(batch['legs'], batch['events']),
-        planned_arrivals=planned_arrivals(batch['legs'], batch['events'], batch['execution']),
         planned_racket_paths=planned_racket_paths(batch['racket_motion']),
     )
