@@ -33,9 +33,9 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const controllerTimelines = element({hidden: true}), controllerTracks = element({});
   const controllerTime = element({}), controllerDuration = element({});
   const showBallState = element({checked: false}), showEstimate = element({checked: false});
-  const showRacketPlan = element({checked: false}), strokes = [], notes = [];
+  const showRacketPlan = element({checked: false}), strokes = [];
   const drawing = {drawImage: image => draws.push(image.src), save() {}, restore() {}, beginPath() {}, moveTo() {},
-    lineTo() {}, fill() {}, setLineDash() {}, stroke() {strokes.push(this.strokeStyle);}, fillText(text) {notes.push(text);}};
+    lineTo() {}, fill() {}, setLineDash() {}, stroke() {strokes.push(this.strokeStyle);},};
   const viewport = {getContext: () => drawing};
   const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, generationProgress, progress, progressLabel,
     controllerTimelines, controllerTracks, controllerTime, controllerDuration};
@@ -58,8 +58,8 @@ const script = html.split('<script>')[1].split('</script>')[0];
           estimated_paths: [
             {side: 1, from_s: 0.2, to_s: 0.4, path: [[0.1, 0, 0, 0], [0.6, 1, 0, 0]]},
             {side: 1, from_s: 0.4, to_s: 0.6, path: [[0.3, 0, 0, 0], [0.6, 1, 0, 0.2]]}],
-          planned_returns: [{side: 1, from_s: 0.3, to_s: 0.8, hit_time_s: 0.5, struck_s: 0.5, contact: [1, 0, 0.2],
-            velocity: [-4, 0, 3], spin: [0, 0, 0], flight: [[-4, 0, 3, 0, 0, 0], [-3, 0, 4, 0, 0, 62.8]]}],
+          planned_arrivals: [{side: 1, from_s: 0.3, to_s: 0.8, hit_time_s: 0.5, target: [-1, 0, 0],
+            velocity: [-4, 0, -3], spin: [0, -30, 0]}],
           planned_racket_paths: [{side: 1, from_s: 0.3, to_s: 0.5, path: [[0.3, 1, 0, 0], [0.5, 1, 0, 1]]}],
         },
         controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
@@ -277,7 +277,7 @@ const script = html.split('<script>')[1].split('</script>')[0];
   vm.runInContext('pause()', sandbox);
   const show = (time, options) => {
     [showBallState, showEstimate, showRacketPlan].forEach((option, i) => {option.checked = !!options[i];});
-    strokes.length = notes.length = 0;
+    strokes.length = 0;
     timeline.value = time; timeline.events.input();
     return [...new Set(strokes)];
   };
@@ -287,13 +287,9 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.deepEqual(show(0.7, [false, true, true]), [], 'Expired estimates and plans disappear');
   assert.equal(vm.runInContext('currentEntries(recording.overlays.estimated_paths, 0.4).length', sandbox), 1,
     'A new estimate replaces the previous one');
-  show(0.35, [true]);
-  assert(notes.includes('Ball now: 5.1 m/s, 10.0 rev/s mostly topspin'));
-  assert(notes.includes('Planned next return: 5.0 m/s, 0.0 rev/s'));
-  show(0.55, [true]);
-  assert(notes.includes('Planned for this shot: 5.0 m/s, 10.0 rev/s mostly sidespin'));
-  show(0.9, [true]);
-  assert(!notes.some(note => note.startsWith('Planned')), 'The plan disappears after landing');
+  assert.deepEqual(show(0.35, [true]), ['#ff7ad9', '#ffffff'], 'Target motion appears with the ball motion');
+  assert.deepEqual(show(0.75, [true]), ['#ff7ad9', '#ffffff'], 'Target motion stays while the ball is in flight');
+  assert.deepEqual(show(0.9, [true]), ['#ffffff'], 'Target motion disappears with its target');
   assert.deepEqual([...vm.runInContext('project([1, 0, 0.5])', sandbox)], [400, 160]);
   assert.equal(sandbox.demoStats.showBallState, true);
   vm.runInContext("showProgress({stage: 'arms'})", sandbox);

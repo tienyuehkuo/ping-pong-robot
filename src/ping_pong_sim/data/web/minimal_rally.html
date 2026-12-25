@@ -253,44 +253,18 @@ function drawTimedPath(path, time, color) {
   strokeLine([...now, ...path.slice(split).map(position)], color, {width: 2.5});
 }
 
-// Main spin component, relative to the direction of travel.
-function describeMotion(velocity, spin) {
-  const speed = Math.hypot(...velocity), turns = Math.hypot(...spin) / (2 * Math.PI);
-  const level = Math.hypot(velocity[0], velocity[1]) || 1;
-  const top = (spin[1] * velocity[0] - spin[0] * velocity[1]) / level;
-  const roll = (spin[0] * velocity[0] + spin[1] * velocity[1]) / level;
-  const largest = Math.max(Math.abs(top), Math.abs(roll), Math.abs(spin[2]));
-  const kind = largest === Math.abs(top) ? (top > 0 ? 'topspin' : 'backspin') :
-    largest === Math.abs(spin[2]) ? 'sidespin' : 'corkscrew spin';
-  return speed.toFixed(1) + ' m/s, ' + turns.toFixed(1) + ' rev/s' + (turns < 0.5 ? '' : ' mostly ' + kind);
-}
-
 function drawMotion(position, velocity, spin, color) {
   drawArrow(position, velocity, VELOCITY_SCALE, color, []);
   drawArrow(position, spin, SPIN_SCALE, color, [4, 3]);
 }
 
+// White: the ball now. Pink: how the planned shot should arrive at its target.
 function drawBallState(time) {
-  const row = recording.overlays.ball[index];
-  const ball = row.slice(0, 3), velocity = row.slice(3, 6), spin = row.slice(6, 9);
-  const notes = [['Ball now: ' + describeMotion(velocity, spin), ACTUAL]];
-  for (const plan of currentEntries(recording.overlays.planned_returns, time)) {
-    if (plan.flight && time >= plan.struck_s) {
-      const step = Math.min(plan.flight.length - 1, Math.round((time - plan.struck_s) * 60));
-      const planned = plan.flight[step];
-      drawMotion(ball, planned.slice(0, 3), planned.slice(3, 6), PLANNED);
-      notes.push(['Planned for this shot: ' + describeMotion(planned.slice(0, 3), planned.slice(3, 6)), PLANNED]);
-    } else {
-      drawMotion(plan.contact, plan.velocity, plan.spin, PLANNED);
-      notes.push(['Planned next return: ' + describeMotion(plan.velocity, plan.spin), PLANNED]);
-    }
+  for (const plan of currentEntries(recording.overlays.planned_arrivals, time)) {
+    drawMotion(plan.target, plan.velocity, plan.spin, PLANNED);
   }
-  drawMotion(ball, velocity, spin, ACTUAL);
-  notes.push(['Solid arrow: velocity. Dashed arrow: spin axis.', '#b8bec6']);
-  context.save();
-  context.font = '13px system-ui';
-  notes.forEach(([text, color], line) => {context.fillStyle = color; context.fillText(text, 12, 22 + 18 * line);});
-  context.restore();
+  const row = recording.overlays.ball[index];
+  drawMotion(row.slice(0, 3), row.slice(3, 6), row.slice(6, 9), ACTUAL);
 }
 
 function drawOverlays(time) {

@@ -7,14 +7,17 @@ newest one in effect; the page picks the entry that covers the frame it shows.
 
 import numpy as np
 
-from ping_pong_sim.demos.rally_demo import VIEW_HEIGHT, VIEW_WIDTH, playback_camera
+from ping_pong_sim.demos.rally_demo import (
+    VIEW_HEIGHT,
+    VIEW_WIDTH,
+    playback_camera,
+    targets_in_flight,
+)
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
 
 RACKET_SIDES = {'racket_geom': 1, 'racket_negative_geom': -1}
-LANDING_OBJECTS = ('table', 'floor')
 FIELD_OF_VIEW_DEG = 45.0
 PATH_STEP_S = 0.02
-FRAME_STEP_S = 1 / 60
 # A racket contact this close to a committed hit time is the planned stroke.
 STROKE_MATCH_S = 0.1
 
@@ -94,37 +97,32 @@ def estimated_paths(legs, events):
     return [entry for entry in _until_replaced(entries) if entry['path']]
 
 
-def _planned_return(plan, origin_s):
+def _planned_arrival(plan, origin_s):
+    """The motion a plan expects the ball to have when it reaches the target."""
+    launch = BallState(
+        plan['contact_position'],
+        plan['predicted_outgoing_velocity'],
+        plan['predicted_outgoing_spin'],
+        0.0,
+    )
+    arrival = predict_states(launch, [plan['target']['duration_s']])[0]
     return dict(
         hit_time_s=origin_s + plan['deadline_s'],
-        contact=_rounded(plan['contact_position']),
-        velocity=_rounded(plan['predicted_outgoing_velocity']),
-        spin=_rounded(plan['predicted_outgoing_spin']),
+        target=_rounded(plan['target_position']),
+        velocity=_rounded(arrival.velocity),
+        spin=_rounded(arrival.spin),
     )
 
 
-def _planned_flight(planned, duration_s):
-    """Planned velocity and spin at each frame step after the hit: `[vx, vy, vz, wx, wy, wz]`."""
-    state = BallState(planned['contact'], planned['velocity'], planned['spin'], 0.0)
-    times = np.arange(0, int(np.ceil(duration_s / FRAME_STEP_S)) + 1) * FRAME_STEP_S
-    return _rounded([[*s.velocity, *s.spin] for s in predict_states(state, times, dt=0.004)])
-
-
-def _landing_after(events, hit_s):
-    return next(
-        (e['time_s'] for e in events if e['time_s'] > hit_s and e['object'] in LANDING_OBJECTS),
-        hit_s,
-    )
-
-
-def planned_returns(legs, events, execution):
-    """Prepared plans until replaced or cancelled, then the committed one until landing."""
+def planned_arrivals(legs, events, execution):
+    """Prepared plans until replaced or cancelled, then the committed one as long as its target."""
     by_segment = {(leg['side'], leg['turn']): leg for leg in legs}
+    target_ends = {hit_s: end_s for hit_s, end_s, _ in targets_in_flight(events, legs)}
     accepted = {(command['side'], command['time_s']) for command in execution['accepted_commands']}
 
     def planned(leg, update_id):
         update = next(u for u in leg['updates'] if u['id'] == update_id)
-        return _planned_return(update['result']['return_plan'], leg['origin_s'])
+        return _planned_arrival(update['result']['return_plan'], leg['origin_s'])
 
     entries = []
     for command in execution['preparations']:
@@ -154,9 +152,7 @@ def planned_returns(legs, events, execution):
             None,
         )
         if hit_s is not None:
-            entry['struck_s'] = hit_s
-            entry['to_s'] = _landing_after(events, hit_s)
-            entry['flight'] = _planned_flight(entry, entry['to_s'] - hit_s)
+            entry['to_s'] = target_ends[hit_s]
         entries.append(entry)
     return [entry for entry in _until_replaced(entries) if 'velocity' in entry]
 
@@ -181,6 +177,6 @@ def rally_overlays(batch):
         camera=camera_projection(),
         ball=[_rounded([*s['position'], *s['velocity'], *s['spin']]) for s in batch['samples']],
         estimated_paths=estimated_paths(batch['legs'], batch['events']),
-        planned_returns=planned_returns(batch['legs'], batch['events'], batch['execution']),
+        planned_arrivals=planned_arrivals(batch['legs'], batch['events'], batch['execution']),
         planned_racket_paths=planned_racket_paths(batch['racket_motion']),
     )
