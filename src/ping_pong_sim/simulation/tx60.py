@@ -17,6 +17,8 @@ FLANGE_M = 0.070
 JOINT_LOWER = np.deg2rad([-180, -127.5, -142.5, -270, -122.5, -270])
 JOINT_UPPER = np.deg2rad([180, 127.5, 142.5, 270, 132.5, 270])
 SPEED_LIMIT = np.deg2rad([435, 410, 540, 995, 1065, 1445])
+# Sine of the wrist bend below which yaw and roll cannot be told apart.
+STRAIGHT_WRIST = 1e-9
 # The sign choices for shoulder, elbow and wrist: eight ways to reach one flange pose.
 CONFIGURATIONS = tuple(product((1, -1), repeat=3))
 
@@ -84,8 +86,16 @@ def inverse(flange, rotation, configuration):
     )
     fore = _rotation('z', base) @ _rotation('y', shoulder + elbow)
     hand = np.swapaxes(fore, -1, -2) @ rotation
-    pitch = wrist_sign * np.arccos(np.clip(hand[..., 2, 2], -1.0, 1.0))
-    yaw = np.arctan2(wrist_sign * hand[..., 1, 2], wrist_sign * hand[..., 0, 2])
-    roll = np.arctan2(wrist_sign * hand[..., 2, 1], -wrist_sign * hand[..., 2, 0])
+    bend = np.hypot(hand[..., 0, 2], hand[..., 1, 2])
+    pitch = wrist_sign * np.arctan2(bend, hand[..., 2, 2])
+    # With a straight wrist, yaw and roll turn about one line and only their sum matters:
+    # keep yaw at zero, and always take roll from the rotation left after yaw.
+    yaw = np.where(
+        bend > STRAIGHT_WRIST,
+        np.arctan2(wrist_sign * hand[..., 1, 2], wrist_sign * hand[..., 0, 2]),
+        0.0,
+    )
+    across = -np.sin(yaw)[..., None] * hand[..., 0, :] + np.cos(yaw)[..., None] * hand[..., 1, :]
+    roll = np.arctan2(across[..., 0], across[..., 1])
     joints = np.stack([base, shoulder, elbow, yaw, pitch, roll], axis=-1)
     return (joints + np.pi) % (2 * np.pi) - np.pi

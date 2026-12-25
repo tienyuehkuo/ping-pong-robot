@@ -42,6 +42,17 @@ def test_all_eight_configurations_reach_the_same_flange_pose():
 
 
 @pytest.mark.parametrize('configuration', tx60.CONFIGURATIONS)
+@pytest.mark.parametrize('bend', [0.0, 1e-12, 1e-9, -1e-9, 1e-7, 1e-4])
+def test_straight_wrist_keeps_the_full_flange_orientation(configuration, bend):
+    joints = np.vstack([[0.0, 0.2, 1.0, 0.0, 0.0, 0.3], random_joints()])
+    joints[:, 4] = bend
+    pose = tx60.forward(joints)
+    solved = tx60.forward(tx60.inverse(pose['flange'], pose['rotation'], configuration))
+    np.testing.assert_allclose(solved['flange'], pose['flange'], atol=1e-7)
+    np.testing.assert_allclose(solved['rotation'], pose['rotation'], atol=1e-7)
+
+
+@pytest.mark.parametrize('configuration', tx60.CONFIGURATIONS)
 def test_out_of_reach_keeps_link_lengths_and_orientation(configuration):
     rotation = np.eye(3)
     solved = tx60.forward(tx60.inverse(np.array([3.0, 0.4, 0.5]), rotation, configuration))
