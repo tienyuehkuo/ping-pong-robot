@@ -10,6 +10,8 @@ from ping_pong_sim.scenarios.return_targets import TARGET_GALLERY_VERSION
 from ping_pong_sim.simulation.rally_world import RallyWorld
 from ping_pong_sim.demos.rally_runtime import run_autonomous_world
 
+TARGET_HOLD_S = 0.25
+
 
 def rally_failure(events, side, begin, end):
     """Evaluator-only; never used to choose interception or racket motion."""
@@ -80,6 +82,7 @@ def _make_batch(config, *, progress=None):
         world.xml,
         world.samples,
         legs,
+        events=world.events,
         progress=progress,
         overlay_variants=config.get('playback_overlay_variants', False),
     )
@@ -202,7 +205,45 @@ def return_landings(events, legs):
     return result
 
 
-def render_playback(xml, samples, legs, *, progress=None, overlay_variants=False):
+def targets_in_flight(events, legs):
+    """When each struck ball's target stays on screen: from its hit until just after landing.
+
+    Playback only. The marker outlasts the landing briefly so the miss distance can
+    be seen, but never the next hit, when that side may choose another target.
+    """
+    rackets = {'racket_geom': 1, 'racket_negative_geom': -1}
+    intervals = []
+    for i, event in enumerate(events):
+        side = rackets.get(event['object'])
+        if side is None:
+            continue
+        hit_s = event['time_s']
+        leg = next(
+            (l for l in reversed(legs) if l['side'] == side and l['origin_s'] <= hit_s), None
+        )
+        if leg is None:
+            continue
+        end_s = np.inf
+        for later in events[i + 1 :]:
+            if later['object'] in rackets:
+                end_s = min(end_s, later['time_s'])
+                break
+            if later['object'] in ('table', 'floor') and end_s == np.inf:
+                end_s = later['time_s'] + TARGET_HOLD_S
+        intervals.append((hit_s, end_s, leg['target']))
+    return intervals
+
+
+def visible_targets(time_s, legs, in_flight):
+    """The newest aim, plus the aim of any ball that has been hit but not yet landed."""
+    shown = [leg['target'] for leg in legs if leg['origin_s'] <= time_s][-1:]
+    for begin_s, end_s, target in in_flight:
+        if begin_s <= time_s < end_s and target not in shown:
+            shown.append(target)
+    return shown
+
+
+def render_playback(xml, samples, legs, *, events=(), progress=None, overlay_variants=False):
     """Native render-only replay; recorded poses never feed the controllers."""
     model = m.MjModel.from_xml_string(xml)
     data = m.MjData(model)
@@ -212,6 +253,7 @@ def render_playback(xml, samples, legs, *, progress=None, overlay_variants=False
     camera.azimuth = 120
     camera.elevation = -26
     assets = {}
+    in_flight = targets_in_flight(events, legs)
     from ping_pong_sim.demos.timing_render import add_target, add_path
     from ping_pong_sim.demos.arm_gallery import add_parts
     from ping_pong_sim.simulation.rally_arm import arm_parts
@@ -226,7 +268,7 @@ def render_playback(xml, samples, legs, *, progress=None, overlay_variants=False
             for side, state in sample.get('arms', {}).items():
                 add_parts(renderer.scene, arm_parts(int(side), state, sample['rackets'][side]))
             base_geoms = renderer.scene.ngeom
-            begun = [leg for leg in legs if leg['origin_s'] <= sample['time_s']]
+            targets = visible_targets(sample['time_s'], legs, in_flight)
             visibility = ((True, True), (True, False), (False, True), (False, False))
             for show_path, show_target in visibility if overlay_variants else visibility[:1]:
                 renderer.scene.ngeom = base_geoms
@@ -236,10 +278,10 @@ def render_playback(xml, samples, legs, *, progress=None, overlay_variants=False
                         [s['position'] for s in samples[: i + 1]],
                         [1, 0.8, 0.15, 1],
                     )
-                if show_target and begun:
+                for target in targets if show_target else ():
                     add_target(
                         renderer.scene,
-                        [begun[-1]['target'][k] for k in ('x', 'y', 'z')],
+                        [target[k] for k in ('x', 'y', 'z')],
                         [1, 0.2, 0.7, 1],
                     )
                 key = (2, i, False) if show_path and show_target else (2, i, show_path, show_target)
