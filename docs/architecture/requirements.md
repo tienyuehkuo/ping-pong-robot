@@ -2,6 +2,34 @@
 
 Start with the [project overview](../../README.md) if you have not read it. This document explains the proposed machinery behind one return. It distinguishes what we want from choices we have not made and capabilities we have not proved.
 
+## The goal
+
+Design a controller intended for a real robot, and prove it by showing that it can control a robot in a simulated environment without cheating. Simulation is the test, not the destination. The two-robot rally described below is the demonstration that provides the evidence.
+
+### Use as few resources as possible
+
+Prefer the least hardware and computation that still plays accurately enough. Adding a sensor or more computation needs evidence that the simpler option falls short. The two-camera decision in [section 6](#6-seeing-the-ball-with-two-ordinary-cameras) is an example.
+
+### What counts as cheating
+
+Cheating means the controller uses information taken directly from the simulated environment. The test for any controller input is: **would a real robot have this, from its own sensors or from preparation before play?**
+
+| The controller may use | The controller must not use |
+|---|---|
+| Its own camera images and their capture times | Exact ball position, velocity or spin from the simulator |
+| Its own joint sensor readings | Simulator contact events, or the opponent's state or commands |
+| Camera and table calibration measured before play | Trial runs in the simulated world to choose or refine a shot |
+| Its own prediction models | Scores or outcomes fed back into the current shot |
+
+Exact simulator state may be used to score, debug and display a run after or outside the controller's decisions.
+
+**Known gaps in the current evidence:**
+
+- Rackets follow commanded paths directly. No motor-driven arm, joint feedback or actuator limits are simulated during play.
+- The controller's flight and table-bounce models share parameter values with the simulated world. This is not reading simulator state, but it makes prediction easier than it would be in reality.
+- Camera poses and clock offsets are known exactly, without calibration error.
+- The current rally uses clean camera images only.
+
 ## 1. Why simulate a robot rather than just a ball?
 
 A ball trajectory tool can answer where a shot goes, but a real player must also see the incoming ball and physically make the shot. This project joins those tasks into a complete loop: observe, predict, plan, move, and observe again.
@@ -54,7 +82,7 @@ The arm has joints with limited travel, speed, acceleration, and motor torque. I
 
 A coordinating return planner ties these searches together. It proposes candidate contact times along the predicted incoming trajectory; each time gives a corresponding ball position and incoming state. For each candidate, it asks the shot search for an outgoing state, the impact search for racket conditions, and the arm planner whether those conditions can be executed. If a hit is unreachable, it tries a different interception or return shot. Before accepting a candidate, it predicts the outgoing ball from the achievable racket contact and follows that ball all the way to the original target. Passing each local calculation approximately is not enough if the combined landing is wrong. This feedback is why ball planning and arm planning cannot remain isolated solvers. An existing documented arm is a sensible starting point; a simple joint-link model is acceptable. Fixed or moving bases and a purpose-built arm remain possible experiments, not required initial features.
 
-## 6. Seeing the ball with one ordinary camera
+## 6. Seeing the ball with two ordinary cameras
 
 **Question:** What ball state best explains the recent images?
 
@@ -62,7 +90,11 @@ A single image gives a small ball-shaped region in a 2D picture, not its exact d
 
 **Input:** timestamped images and known camera/table calibration. **Output:** estimated ball position, velocity, spin, and uncertainty. Uncertainty matters: several different states may explain the images almost equally well. The planner should know when its estimate is unreliable.
 
-Each robot gets one smartphone-like monocular RGB camera: one viewpoint, color images, no baseline depth measurement. Camera resolution, frame rate, exposure, placement, and latency still need specific values. The ball must not have special tracking marks. Depth is a possible later allowance, not an assumed input.
+**Decision: two cameras per robot.** The original design used one camera to keep resources low, but its perception could not be made accurate enough. Two is the smallest number of cameras that has worked so far.
+
+In a [paired simulation study](../reports/multiview-comparison-20261207.md), each method watched the ball for 200 ms and predicted its position 200 ms later. The prediction was within 10 cm in 199 of 200 launches with two 30 Hz cameras, against 26 of 200 with one 60 Hz camera, which has the same total frame rate. Median fitting time was also lower with two cameras: 9.0 ms against 27.0 ms. That study used simulated bearing measurements with modeled noise, not real cameras, and the timing excludes image processing.
+
+Each robot gets two smartphone-like RGB cameras: two viewpoints, color images, no direct depth measurement. Camera resolution, frame rate, exposure, placement, and latency still need specific values. The ball must not have special tracking marks. Depth is a possible later allowance, not an assumed input.
 
 Spin is particularly difficult to observe on an unmarked sphere. Its effect on flight and bounces can provide indirect evidence, but the available frames may not identify it uniquely or early enough to act. The goal is uncertainty small enough to make good returns, not an unsupported promise of exact spin recovery. We must test this risk early.
 
@@ -76,7 +108,7 @@ The forward/contact models still check and refine the proposal. We will compare 
 
 ## 8. What the demonstration must show
 
-The final goal is two robots keeping a rally going and attempting randomly specified target states. We are not initially optimizing targets to defeat an opponent. Broad return capability is the ambition, but “any legal shot” may be physically unreachable for a given arm. We still need a declared range of incoming speeds, spins, and placements for meaningful evaluation.
+The final demonstration is two robots keeping a rally going and attempting randomly specified target states. We are not initially optimizing targets to defeat an opponent. Broad return capability is the ambition, but “any legal shot” may be physically unreachable for a given arm. We still need a declared range of incoming speeds, spins, and placements for meaningful evaluation.
 
 Net clearance and legal bounces are requirements. The exact rally rules, handling of edge/net contacts, and how the rally is started must be specified. A test that counts racket contacts without checking legal returns is not enough.
 
@@ -90,12 +122,15 @@ The stated development horizon is three weeks; daily effort, exact delivery date
 
 ## 9. Keeping a path to physical robots
 
+A real robot is the intended user of this controller, so this boundary is part of the design rather than a later addition.
+
 ROS 2 is a framework for connecting robotics components through messages and other interfaces. Future integration motivates clean boundaries: the controller should accept timestamped sensor/joint information and produce explicit robot commands without depending on simulator-only data.
 
 We should define units, coordinate frames, clock behavior, input delays, joint names, command meaning, and what happens when observations stop arriving. The simulator adapter and a future ROS 2 adapter would translate these inputs/outputs without changing shot-planning logic. A ROS 2 adapter is not required for the current demo, and simulation success alone would not establish readiness for physical hardware.
 
 ## 10. Decisions we still need to make
 
+- **Physics mismatch:** decide how far the simulated world's physical values should differ from the controller's, so that success does not depend on both sharing the same numbers.
 - **Reference computer and camera:** turns “smartphone-class” and “real time” into measurable budgets. A Docker CPU quota alone does not establish equivalence between different processors.
 - **Shot range and physical parameters:** use published measurements where available. Simulation can explore our model’s behavior but cannot establish real-world speed/spin distributions.
 - **Success tolerances:** how much landing, velocity, spin, and timing error is acceptable, and how reliable returns must be. A computation deadline is not an accuracy criterion.

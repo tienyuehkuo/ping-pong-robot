@@ -2,6 +2,8 @@
 
 ## Start here
 
+**The goal:** a table-tennis controller intended for a real robot, proved in simulation without using information taken directly from the simulator. Read [the goal and what counts as cheating](architecture/requirements.md#the-goal).
+
 `docker compose up --build` launches the [current project demo](demos/minimal-rally.md) at http://localhost:8776: a generate button, viewport, Play/Pause button and time slider.
 
 - [Deprecated unified experiment application](demos/lab.md): retained for historical and regression/research use; available through an explicit launcher rather than the minimal default.
