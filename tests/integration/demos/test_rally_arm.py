@@ -58,7 +58,7 @@ def test_followers_hold_both_rackets_without_changing_the_recording():
 def test_a_still_racket_is_held_by_a_still_arm():
     ready = PersistentRacket(1).ready
     count = 30
-    joints = follow(
+    joints, _ = follow(
         1,
         np.arange(count) / 60,
         np.tile(ready.position, (count, 1)),

@@ -46,6 +46,45 @@ def test_live_arm_holds_the_racket_and_moves_without_jumps():
     assert np.abs(np.diff(joints, axis=0)).max() < 0.2
 
 
+def swing(position, normal, velocity):
+    motion = {side: PersistentRacket(side) for side in (1, -1)}
+    arms = LiveArms(motion)
+    motion[1].prepare(0.1, 0.7, position, normal, velocity)
+    motion[1].install(0.66, 0.7, position, normal, velocity)
+    return motion, arms
+
+
+def elbow_moves(motion, arms, times):
+    _, joints = poses(motion, arms, times)
+    return np.linalg.norm(np.diff(forward(1, joints)['elbow'], axis=0), axis=1)
+
+
+def test_arm_does_not_jump_between_planned_points():
+    """Review case: the nearest pose once switched here and moved the elbow by 0.49 m."""
+    motion, arms = swing([1.5, 0, 0.4], [-1, 0, 0], [-2, 0, 0])
+    instant = 0.66627834962
+    assert elbow_moves(motion, arms, [instant - 1e-10, instant + 1e-10])[0] < 1e-6
+
+
+# Random swings on which switching between arm configurations made the elbow jump.
+@pytest.mark.parametrize('seed', [8, 26, 31, 37, 38, 41, 43, 46])
+def test_arm_motion_is_continuous_through_whole_swings(seed):
+    rng = np.random.default_rng(seed)
+    normal = np.array([-1, rng.uniform(-0.3, 0.3), rng.uniform(-0.2, 0.4)])
+    motion, arms = swing(
+        [rng.uniform(1.36, 1.5), rng.uniform(-0.6, 0.6), rng.uniform(0.12, 0.5)],
+        normal / np.linalg.norm(normal),
+        [rng.uniform(-4, -1), rng.uniform(-1, 1), rng.uniform(-0.5, 1.5)],
+    )
+    times = np.arange(0.66, 1.38, 5e-4)
+    moves = elbow_moves(motion, arms, times)
+    fastest = moves.argmax()
+    # Fast moves are allowed; a jump would stay just as large over a shorter time.
+    closer = np.linspace(times[fastest], times[fastest + 1], 200)
+    assert moves.max() < 0.05
+    assert elbow_moves(motion, arms, closer).max() < 0.005
+
+
 def test_later_commands_never_change_earlier_poses():
     motion = {side: PersistentRacket(side) for side in (1, -1)}
     arms = LiveArms(motion)

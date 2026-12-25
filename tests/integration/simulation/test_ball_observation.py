@@ -90,7 +90,7 @@ def test_ball_is_found_among_rendered_arms():
     parts = []
     for side, normal in normals.items():
         held = np.array([[1.45 * side, 0.3 * side, 0.3]] * 2)
-        joints = rally_arm.follow(side, np.array([0.0, 0.1]), held, np.array([normal] * 2))[0]
+        joints = rally_arm.follow(side, [0.0, 0.1], held, [normal] * 2)[0][0]
         state = dict(joints_rad=joints, flags=[], reachable=True)
         parts += rally_arm.arm_parts(side, state, dict(position=held[0]))
     with m.Renderer(model, height=480, width=640) as renderer:

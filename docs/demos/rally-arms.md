@@ -32,14 +32,16 @@ handle and its attachment are ours; the paper's text does not describe its own.
 ## How an arm follows its racket
 
 The racket face is a round disc, so turning it about its own normal changes nothing
-for the ball. The follower uses that freedom, plus the eight ways a TX60 can reach
-one pose, and picks a smooth motion. It prefers poses inside the joint ranges and
+for the ball. The follower uses that freedom to pick a smooth motion. A TX60 can reach
+one pose in eight ways, and changing between them would make the arm jump, so each arm
+keeps one of them for the whole rally. It prefers poses inside the joint ranges and
 clear of the table, but holding the racket comes first.
 
 During a rally, each new racket command makes the arm plan along the commanded path,
 starting from its current joints. It uses only commands already given, never the ball
 or later commands. The viewer shows these same poses. This planning time is not
-charged to the controllers' clock.
+charged to the controllers' clock. The arm can still move very fast when it is almost
+straight or the racket leaves its reach; the warnings show this.
 
 The code is in `simulation/tx60.py` (geometry), `simulation/rally_arm.py` (following,
 diagnostics and drawing) and `simulation/live_arms.py` (planning during a rally).

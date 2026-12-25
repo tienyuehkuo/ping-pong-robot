@@ -1,8 +1,8 @@
 """Staubli TX60 arms that follow prescribed rackets; their poses are never controller inputs.
 
 The racket motion is prescribed and is never changed to suit the arm. The face is a
-round disc, so its rotation about its own normal is free: the follower uses that freedom,
-and the arm's eight configurations, to find a smooth motion along the path it is given.
+round disc, so its rotation about its own normal is free: the follower uses that freedom
+to find a smooth motion along the path it is given, in one of the arm's eight configurations.
 Joint ranges and speeds are only reported, never enforced.
 """
 
@@ -104,16 +104,21 @@ def _pose_cost(side, joints, positions):
     return GAP_WEIGHT * gap + RANGE_WEIGHT * outside.sum(-1) + TABLE_WEIGHT * _table_overlap(pose)
 
 
+def _nearest_turn(joints, reference):
+    """The same poses, with each angle written within half a turn of the reference."""
+    return reference + (joints - reference + np.pi) % (2 * np.pi) - np.pi
+
+
 def _smoothest_choice(joints, cost, times):
     """Dynamic programming: one candidate per frame with least pose cost plus joint effort.
 
-    Angles are compared without wrapping, so a full turn back costs what it really takes.
+    Returns the choices and their total cost. Each joint is taken to turn the short way.
     """
     total = cost[0]
     previous = np.zeros(cost.shape, int)
     for i in range(1, len(times)):
         dt = times[i] - times[i - 1]
-        turns = (joints[i][None] - joints[i - 1][:, None]) / tx60.SPEED_LIMIT
+        turns = _nearest_turn(joints[i][None] - joints[i - 1][:, None], 0.0) / tx60.SPEED_LIMIT
         through = total[:, None] + np.square(turns).sum(-1) / dt
         previous[i] = through.argmin(axis=0)
         total = through.min(axis=0) + cost[i] * dt
@@ -121,32 +126,61 @@ def _smoothest_choice(joints, cost, times):
     choice[-1] = total.argmin()
     for i in range(len(times) - 1, 0, -1):
         choice[i - 1] = previous[i][choice[i]]
-    return choice
+    return choice, total.min()
 
 
-def _nearest_turn(joints, reference):
-    """The same poses, with each angle written within half a turn of the reference."""
-    return reference + (joints - reference + np.pi) % (2 * np.pi) - np.pi
-
-
-def hold(side, joints, position, normal):
-    """Joint angles closest to `joints` that hold a racket exactly at one pose."""
-    near = forward(side, joints)
-    across, along = _face_axes(normal[None])
-    handle = near['tool'] - near['flange']
-    roll = np.arctan2(along @ handle, across @ handle)[:, None]
-    flange, rotation = _racket_poses(position[None], normal[None], roll)
+def _joints_for(side, positions, normals, rolls, configuration):
+    flange, rotation = _racket_poses(positions, normals, rolls)
     turn, base = frame(side)
-    flange, rotation = (flange - base) @ turn, turn.T @ rotation
-    options = np.concatenate([tx60.inverse(flange, rotation, c) for c in tx60.CONFIGURATIONS])[:, 0]
-    options = _nearest_turn(options, np.asarray(joints, float))
-    return options[np.square((options - joints) / tx60.SPEED_LIMIT).sum(-1).argmin()]
+    signs = tx60.CONFIGURATIONS[configuration]
+    return tx60.inverse((flange - base) @ turn, turn.T @ rotation, signs)
 
 
-def follow(side, times, positions, normals, *, start=None):
+def handle_direction(side, joints):
+    pose = forward(side, joints)
+    return (pose['tool'] - pose['flange']) / HANDLE_M
+
+
+def hold(side, configuration, handle, position, normal, near):
+    """Joint angles holding a racket exactly, its handle as close as possible to `handle`.
+
+    `near` only decides which of the equal angles a full turn apart to report.
+    """
+    across, along = _face_axes(normal[None])
+    roll = np.arctan2(along @ handle, across @ handle)[:, None]
+    joints = _joints_for(side, position[None], normal[None], roll, configuration)[0, 0]
+    return _nearest_turn(joints, near)
+
+
+def _follow_in(side, configuration, times, positions, normals, start):
+    """The smoothest motion found that keeps one configuration throughout, and its cost."""
+    frames = np.arange(len(times))
+
+    def choose(rolls):
+        options = _joints_for(side, positions, normals, rolls, configuration)
+        if start is not None:
+            options = _nearest_turn(options, start)
+            options[0] = start
+        choice, cost = _smoothest_choice(options, _pose_cost(side, options, positions), times)
+        return rolls[frames, choice], options[frames, choice], cost
+
+    # First a rough handle direction for every frame, then narrow it down.
+    roll, joints, cost = choose(np.broadcast_to(COARSE_ROLLS, (len(times), len(COARSE_ROLLS))))
+    width = COARSE_ROLLS[1] - COARSE_ROLLS[0]
+    for _ in range(REFINEMENTS):
+        roll, joints, cost = choose(roll[:, None] + np.linspace(-width, width, 9))
+        width /= 4
+    # A wrist may turn past half a turn; do not record that as a full turn back.
+    return np.unwrap(joints, axis=0), cost
+
+
+def follow(side, times, positions, normals, *, start=None, configuration=None):
     """Joint angles, one row per time, that carry the racket along the given path.
 
     With `start`, the first row is those joint angles and the motion continues from them.
+    The arm keeps one of its eight configurations throughout, because changing it would
+    make the arm jump. Without `configuration`, the one with the smoothest motion is used.
+    Returns the joint angles and the configuration.
     """
     times, positions, normals = (np.asarray(v, float) for v in (times, positions, normals))
     if len(times) < 2 or np.any(np.diff(times) <= 0):
@@ -158,36 +192,10 @@ def follow(side, times, positions, normals, *, start=None):
         or not np.allclose(np.linalg.norm(normals, axis=1), 1.0)
     ):
         raise ValueError('finite racket positions and unit normals required')
-    turn, base = frame(side)
-    frames = np.arange(len(times))
-
-    def candidates(rolls, configurations):
-        flange, rotation = _racket_poses(positions, normals, rolls)
-        flange, rotation = (flange - base) @ turn, turn.T @ rotation
-        options = [tx60.inverse(flange, rotation, tx60.CONFIGURATIONS[c]) for c in configurations]
-        if start is not None:
-            options = [_nearest_turn(option, start) for option in options]
-            for option in options:
-                option[0] = start
-        return options
-
-    # First choose a configuration and a rough handle direction for every frame.
-    rolls = np.broadcast_to(COARSE_ROLLS, (len(times), len(COARSE_ROLLS)))
-    every = np.concatenate(candidates(rolls, range(8)), axis=1)
-    choice = _smoothest_choice(every, _pose_cost(side, every, positions), times)
-    configuration, column = np.divmod(choice, len(COARSE_ROLLS))
-    roll = COARSE_ROLLS[column]
-
-    # Then narrow the handle direction, keeping each frame's configuration.
-    width = COARSE_ROLLS[1] - COARSE_ROLLS[0]
-    for _ in range(REFINEMENTS):
-        rolls = roll[:, None] + np.linspace(-width, width, 9)
-        options = np.stack(candidates(rolls, range(8)))[configuration, frames]
-        choice = _smoothest_choice(options, _pose_cost(side, options, positions), times)
-        roll, joints = rolls[frames, choice], options[frames, choice]
-        width /= 4
-    # A wrist may turn past half a turn; do not record that as a full turn back.
-    return joints if start is None else np.unwrap(joints, axis=0)
+    tried = range(len(tx60.CONFIGURATIONS)) if configuration is None else [configuration]
+    motions = [_follow_in(side, c, times, positions, normals, start) for c in tried]
+    best = min(range(len(motions)), key=lambda i: motions[i][1])
+    return motions[best][0], tried[best]
 
 
 def _arm_state(joints, velocity, acceleration, gap, normal_error):
@@ -236,7 +244,7 @@ def attach_arms(samples, live=None):
         turns = Rotation.from_quat([np.roll(r['quaternion'], -1) for r in rackets])
         normals = turns.as_matrix()[:, :, 2]
         if live is None:
-            joints = follow(side, times, positions, normals)
+            joints, _ = follow(side, times, positions, normals)
         else:
             joints = np.array(
                 [live.joints(side, *row) for row in zip(times, positions, normals, strict=True)]
