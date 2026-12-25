@@ -24,6 +24,23 @@ frames, arms, rendering frames) followed by browser frame loading. If generation
 loading fails, the same button shows a retry label; its tooltip gives the error.
 No automatic retries select a more successful outcome.
 
+## Display options
+
+Use **Show ball path** to show or hide the yellow recorded flight trail, and
+**Show target position** to show or hide the pink target marker. These independent
+checkboxes start enabled and work before generation, during playback, while
+paused and at the final frame. Switching redraws the current frame immediately;
+it preserves playback time, play/pause state and the controller playhead.
+Selections remain in effect for the next generated rally on the same page.
+
+All four native display combinations are rendered and buffered for each timestamp.
+This increases generation/rendering time, image transfer and playback memory use;
+progress counts completed timestamps (each includes four display variants).
+Toggling does not request a new simulation, change target selection, or affect
+camera/controller inputs, ball physics or the recorded outcome. The ball itself
+and the robot arms remain visible. The target still follows the latest begun
+controller flight and is absent before any such flight begins.
+
 ## Controller processing timelines
 
 Controller +X and Controller −X each have three lanes: detection (blue),
@@ -79,6 +96,10 @@ requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
 - `GET /frame?revision=<run-id>&index=<frame-index>`: immutable recorded PNG.
 - `GET /health`: `ok`, preserving the container health check.
 
+The frame route also accepts `show_path=true|false` and `show_target=true|false`
+(both default to true); these select an already-rendered image from the same run.
+Invalid visibility values return 404.
+
 The default server does not mount `/lab/` or the full Lab API. The deprecated lab
 and its full rally viewer remain available through the
 [explicit lab launcher](lab.md#running-the-retained-application). Stop the default
@@ -109,7 +130,10 @@ and its retained run alive and set
 `OUTPUT_DIR` to preserve earlier evidence. This intercepts only generation in the
 browser and reuses that run's original native frames. Alternatively, set
 `RECORDED_RUN` to a full exported rally recording and `RECORDED_FRAMES` to its
-saved native PNG directory (`0000.png`, `0001.png`, …); no retained server run is
+saved native PNG directory (`0000.png`, `0001.png`, …). The directory must also
+contain `display-true-false/`, `display-false-true/` and `display-false-false/`
+subdirectories with matching timestamp-indexed native frames for each display
+combination; older single-variant exports must be rendered again. No retained server run is
 needed in that mode. Neither replay mode establishes fresh generation or a new
 physical result.
 

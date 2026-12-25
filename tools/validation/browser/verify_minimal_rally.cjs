@@ -52,7 +52,10 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await page.locator('#generationProgress').isVisible(), false);
     assert.equal(await page.locator('#controllerTimelines').isVisible(), false);
     assert.equal(await page.locator('input[type=range]').count(), 1);
-    assert.equal(await page.locator('input:not([type=range]), select, a, nav, details, iframe, h1, p').count(), 0);
+    assert.equal(await page.locator('input[type=checkbox]').count(), 2);
+    assert(await page.getByLabel('Show ball path', {exact: true}).isChecked());
+    assert(await page.getByLabel('Show target position', {exact: true}).isChecked());
+    assert.equal(await page.locator('input:not([type=range]):not([type=checkbox]), select, a, nav, details, iframe, h1, p').count(), 0);
     assert.deepEqual(await page.locator('button').allTextContents(), ['Generate random demo', 'Play']);
     assert(await page.locator('#playback').isDisabled());
     assert(await page.locator('#timeline').isDisabled());
@@ -70,8 +73,12 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       await page.route('**/generate', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(metadata)}));
       if (process.env.RECORDED_FRAMES) {
         await page.route('**/frame?*', route => {
-          const index = Number(new URL(route.request().url()).searchParams.get('index'));
-          const frame = path.join(process.env.RECORDED_FRAMES, String(index).padStart(4, '0') + '.png');
+          const query = new URL(route.request().url()).searchParams;
+          const index = Number(query.get('index'));
+          const showPath = query.get('show_path') !== 'false', showTarget = query.get('show_target') !== 'false';
+          const directory = showPath && showTarget ? process.env.RECORDED_FRAMES :
+            path.join(process.env.RECORDED_FRAMES, 'display-' + showPath + '-' + showTarget);
+          const frame = path.join(directory, String(index).padStart(4, '0') + '.png');
           return route.fulfill({status: 200, contentType: 'image/png', body: fs.readFileSync(frame)});
         });
       }
@@ -152,6 +159,24 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     const forward = await page.evaluate(() => demoStats.currentFrame);
     assert(forward > paused, 'The slider must seek forward');
     assert.equal(await page.evaluate(() => demoStats.playing), false);
+    const visibilityPixels = new Set();
+    const visibilityCursor = await page.locator('#timeline').inputValue();
+    const visibilityPlayhead = await page.locator('.controller-playhead').getAttribute('style');
+    for (const [pathVisible, targetVisible] of [[true, true], [true, false], [false, false], [false, true]]) {
+      await page.getByLabel('Show ball path', {exact: true}).setChecked(pathVisible);
+      await page.getByLabel('Show target position', {exact: true}).setChecked(targetVisible);
+      const state = await page.evaluate(() => ({...demoStats}));
+      assert.equal(state.showPath, pathVisible); assert.equal(state.showTarget, targetVisible);
+      assert.equal(state.currentFrame, forward); assert.equal(state.playing, false);
+      assert.equal(await page.locator('#timeline').inputValue(), visibilityCursor);
+      assert.equal(await page.locator('.controller-playhead').getAttribute('style'), visibilityPlayhead);
+      visibilityPixels.add(await page.locator('#view').evaluate(canvas => canvas.toDataURL()));
+      await page.screenshot({path: path.join(output, 'display-' + pathVisible + '-' + targetVisible + '.png')});
+    }
+    assert.equal(visibilityPixels.size, 4, 'Each overlay combination must change actual native pixels');
+    assert.equal(generations, 1, 'Display controls must not regenerate the recording');
+    await page.getByLabel('Show ball path', {exact: true}).check();
+    await page.getByLabel('Show target position', {exact: true}).check();
     await seek(recording.duration_s * 0.2);
     const backward = await page.evaluate(() => demoStats.currentFrame);
     assert(backward < forward, 'The slider must seek backward');
@@ -166,6 +191,9 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.getByRole('button', {name: 'Play', exact: true}).click();
     await page.waitForFunction(frame => demoStats.currentFrame >= frame + 3, backward);
     assert(await page.evaluate(frame => demoStats.currentFrame < frame + 30, backward), 'Resume must continue from the selected time');
+    await page.getByLabel('Show ball path', {exact: true}).uncheck();
+    assert.equal(await page.evaluate(() => demoStats.playing), true, 'Toggling during playback must keep playing');
+    await page.getByLabel('Show ball path', {exact: true}).check();
     async function assertControllerSeek(fraction) {
       const time = Number(await page.locator('#timeline').inputValue());
       assert(Math.abs(time - fraction * recording.duration_s) < 0.02, 'Lane scrubbing must update the time slider');
