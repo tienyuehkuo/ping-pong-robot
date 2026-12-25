@@ -52,7 +52,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await page.locator('#generationProgress').isVisible(), false);
     assert.equal(await page.locator('#controllerTimelines').isVisible(), false);
     assert.equal(await page.locator('input[type=range]').count(), 1);
-    assert.equal(await page.locator('input[type=checkbox]').count(), 7);
+    assert.equal(await page.locator('input[type=checkbox]').count(), 8);
     assert(await page.getByLabel('Show ball path', {exact: true}).isChecked());
     assert(await page.getByLabel('Show target position', {exact: true}).isChecked());
     assert.equal(await page.locator('input:not([type=range]):not([type=checkbox]), select, a, nav, details, iframe, h1, p').count(), 0);

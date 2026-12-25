@@ -47,7 +47,8 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 <label style="--key:#a6ff4d"><input id="showEstimate" type="checkbox"> Show estimated ball path, velocity and spin</label>
 <label style="--key:#b79cff"><input id="showRacketPlan" type="checkbox"> Show planned racket path, velocity and normal</label>
 <label style="--key:#00e5ff"><input id="showCameras" type="checkbox"> Show camera views and detected ball</label>
-<label style="--key:#00e5ff"><input id="showDirections" type="checkbox"> Show measured directions</label>
+<label style="--key:#00e5ff"><input id="showPositiveDirections" type="checkbox"> Show directions measured by controller +X</label>
+<label style="--key:#00e5ff"><input id="showNegativeDirections" type="checkbox"> Show directions measured by controller −X</label>
 </div>
 <div id="cameraViews" class="camera-views" hidden aria-label="Camera views"></div>
 <div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
@@ -67,7 +68,8 @@ const showBallState = document.getElementById('showBallState');
 const showEstimate = document.getElementById('showEstimate');
 const showRacketPlan = document.getElementById('showRacketPlan');
 const showCameras = document.getElementById('showCameras');
-const showDirections = document.getElementById('showDirections');
+const showPositiveDirections = document.getElementById('showPositiveDirections');
+const showNegativeDirections = document.getElementById('showNegativeDirections');
 const cameraViews = document.getElementById('cameraViews');
 const visibilityOptions = [[true, true], [true, false], [false, true], [false, false]];
 const generationProgress = document.getElementById('generationProgress');
@@ -288,11 +290,15 @@ function drawBallState() {
   drawBallMotion(row.slice(0, 3), row.slice(3, 6), row.slice(6, 9), BALL_MOTION);
 }
 
+function directionsShown(side) {
+  return (side === 1 ? showPositiveDirections : showNegativeDirections).checked;
+}
+
 // Each robot measures a direction in every picture where it finds the ball, whichever way the ball flies.
 // The robot with an incoming ball is drawn bright. Pictures without a ball count, so old lines fade out.
 function drawDirections(time) {
   const receiving = currentEntries(recording.overlays.incoming_measurements, time).map(entry => entry.side);
-  for (const view of recording.camera_views) {
+  for (const view of recording.camera_views.filter(view => directionsShown(view.side))) {
     const strength = receiving.includes(view.side) ? 1 : 0.35;
     const newest = view.frames.filter(frame => frame.from_s <= time).slice(-DIRECTION_FADE.length).reverse();
     newest.forEach((frame, age) => {
@@ -310,7 +316,7 @@ function drawOverlays(time) {
     for (const entry of currentEntries(recording.overlays.planned_racket_paths, time)) drawTimedPath(entry.path, time, RACKET_PLAN);
     currentEntries(recording.overlays.planned_strikes, time).forEach(drawStrike);
   }
-  if (showDirections.checked) drawDirections(time);
+  drawDirections(time);
   if (showBallState.checked) drawBallState();
 }
 
@@ -341,7 +347,7 @@ async function loadCameraViews() {
 
 // One dot per measurement the estimator was given for the ball now coming in.
 function measuredDots(view, time) {
-  if (!showDirections.checked) return [];
+  if (!directionsShown(view.side)) return [];
   return currentEntries(recording.overlays.incoming_measurements, time)
     .filter(entry => entry.side === view.side)
     .flatMap(entry => entry.measurements)
@@ -407,7 +413,8 @@ function draw() {
   Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size,
     showPath: showPath.checked, showTarget: showTarget.checked, showBallState: showBallState.checked,
     showEstimate: showEstimate.checked, showRacketPlan: showRacketPlan.checked,
-    showCameras: showCameras.checked, showDirections: showDirections.checked});
+    showCameras: showCameras.checked, showPositiveDirections: showPositiveDirections.checked,
+    showNegativeDirections: showNegativeDirections.checked});
 }
 
 function updateVisibility() {
@@ -523,7 +530,7 @@ playback.addEventListener('click', () => { if (demoStats.playing) pause(); else 
 timeline.addEventListener('input', seek);
 showPath.addEventListener('change', updateVisibility);
 showTarget.addEventListener('change', updateVisibility);
-for (const option of [showBallState, showEstimate, showRacketPlan, showDirections]) option.addEventListener('change', updateVisibility);
+for (const option of [showBallState, showEstimate, showRacketPlan, showPositiveDirections, showNegativeDirections]) option.addEventListener('change', updateVisibility);
 showCameras.addEventListener('change', () => { updateVisibility(); loadCameraViews(); });
 controllerTracks.addEventListener('pointerdown', event => {
   if (!demoStats.ready || event.button !== 0 || event.isPrimary === false || controllerScrubPointer !== null) return;

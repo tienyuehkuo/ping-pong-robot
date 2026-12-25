@@ -35,14 +35,14 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const showBallState = element({checked: false}), showEstimate = element({checked: false});
   const showRacketPlan = element({checked: false}), strokes = [];
   const showCameras = element({checked: false}), cameraViews = element({hidden: true});
-  const showDirections = element({checked: false});
+  const showPositiveDirections = element({checked: false}), showNegativeDirections = element({checked: false});
   const pictures = [], marks = [], alphas = [];
-  const cameraPaint = {drawImage: image => pictures.push(image.src), clearRect() {}, save() {}, restore() {},
+  const cameraPaint = {drawImage: image => image.src.endsWith('id=d') || pictures.push(image.src), clearRect() {}, save() {}, restore() {},
     beginPath() {}, stroke() {}, fill() {}, arc: (x, y, radius) => marks.push([x, y, radius])};
   const drawing = {drawImage: image => draws.push(image.src), save() {}, restore() {}, beginPath() {}, moveTo() {},
     lineTo() {}, fill() {}, setLineDash() {}, stroke() {strokes.push(this.strokeStyle); alphas.push(this.globalAlpha);},};
   const viewport = {getContext: () => drawing};
-  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, showCameras, showDirections, cameraViews, generationProgress, progress, progressLabel,
+  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, showCameras, showPositiveDirections, showNegativeDirections, cameraViews, generationProgress, progress, progressLabel,
     controllerTimelines, controllerTracks, controllerTime, controllerDuration};
   const sandbox = {
     document: {getElementById: id => elements[id], createElement: () => element({getContext: () => cameraPaint}), addEventListener() {}},
@@ -70,7 +70,8 @@ const script = html.split('<script>')[1].split('</script>')[0];
           planned_racket_paths: [{side: 1, from_s: 0.3, to_s: 0.5, path: [[0.3, 1, 0, 0], [0.5, 1, 0, 1]]}],
         },
         camera_views: [{side: 1, camera: 0, label: 'Controller +X · camera 1', frames: [
-          {id: 'a', from_s: 0.1, ball: [100, 50, 4], line: [[0, 0, 1], [1, 0, 0]]}, {id: 'b', from_s: 0.2, ball: null, line: null}, {id: 'c', from_s: 0.3, ball: [200, 60, 20], line: [[0, 0, 1], [1, 0, 0]]}]}],
+          {id: 'a', from_s: 0.1, ball: [100, 50, 4], line: [[0, 0, 1], [1, 0, 0]]}, {id: 'b', from_s: 0.2, ball: null, line: null}, {id: 'c', from_s: 0.3, ball: [200, 60, 20], line: [[0, 0, 1], [1, 0, 0]]}]},
+          {side: -1, camera: 0, label: 'Controller −X · camera 1', frames: [{id: 'd', from_s: 0.1, ball: null, line: [[0, 0, 1], [1, 0, 0]]}]}],
         controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
           {stage: 'detection', start_s: 0.1, end_s: 0.2},
           {stage: 'estimation', start_s: 0.15, end_s: 0.4},
@@ -322,7 +323,7 @@ const script = html.split('<script>')[1].split('</script>')[0];
   seekTo(0.4);
   assert.equal(pictures.length, shownPictures, 'An unchanged picture is not redrawn');
   const drawnBy = action => {marks.length = strokes.length = alphas.length = 0; action(); return [marks.length, strokes.length];};
-  const toggleDirections = checked => () => {showDirections.checked = checked; showDirections.events.change();};
+  const toggleDirections = (checked, option = showPositiveDirections) => () => {option.checked = checked; option.events.change();};
   showRacketPlan.checked = false;
   assert.deepEqual(drawnBy(toggleDirections(true)), [5, 2],
     'Four dots and the ball mark; a line for each of the newest pictures with a ball');
@@ -331,7 +332,11 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.deepEqual(drawnBy(() => seekTo(0.16)), [3, 1], 'Measurements appear only once processed');
   assert.deepEqual(drawnBy(() => seekTo(0.5)), [1, 2], 'Dots clear after the incoming ball; lines continue');
   assert(Math.abs(alphas[0] - 0.35) < 1e-9, 'Lines are faint while no ball is coming in');
-  showRacketPlan.checked = true; toggleDirections(false)(); seekTo(0.4);
+  seekTo(0.4);
+  assert.deepEqual(drawnBy(toggleDirections(false)), [1, 0], 'Each robot has its own option');
+  assert.deepEqual(drawnBy(toggleDirections(true, showNegativeDirections)), [0, 1], 'The other robot adds only its own line');
+  toggleDirections(false, showNegativeDirections)();
+  showRacketPlan.checked = true; seekTo(0.4);
   showCameras.checked = false; showCameras.events.change();
   assert.equal(cameraViews.hidden, true);
   assert.deepEqual([...vm.runInContext('rowAt([[0, 0, 0, 0, 2], [1, 4, 0, 0, 6]], 0.25)', sandbox)], [0.25, 1, 0, 0, 3]);

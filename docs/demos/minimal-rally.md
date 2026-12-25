@@ -71,7 +71,8 @@ nothing hides them: they can appear in front of an arm or the table.
   about 25 ms after it was taken. The pictures are compressed copies of the ones the
   controllers received. The TX60 arms are missing from them because the arms are
   added after the rally.
-- **Show measured directions** (cyan): what the estimator is given. A camera turns each
+- **Show directions measured by controller +X** and **−X** (cyan), one option for each
+  robot: what its estimator is given. A camera turns each
   detected ball into two angles, which is a direction but not a distance. Both robots
   measure all the time, whichever way the ball flies; that is how each one notices a
   ball coming in. In the main view, each line starts at a camera and passes through
