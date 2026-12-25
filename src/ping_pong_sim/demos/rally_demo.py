@@ -76,7 +76,13 @@ def _make_batch(config, *, progress=None):
     if progress is not None:
         progress(dict(stage='arms'))
     arm_kinematics = attach_arms(world.samples)
-    assets = render_playback(world.xml, world.samples, legs, progress=progress)
+    assets = render_playback(
+        world.xml,
+        world.samples,
+        legs,
+        progress=progress,
+        overlay_variants=config.get('playback_overlay_variants', False),
+    )
     continuous = {
         str(side): dict(
             acquisition=peer.acquisition,
@@ -196,7 +202,7 @@ def return_landings(events, legs):
     return result
 
 
-def render_playback(xml, samples, legs, *, progress=None):
+def render_playback(xml, samples, legs, *, progress=None, overlay_variants=False):
     """Native render-only replay; recorded poses never feed the controllers."""
     model = m.MjModel.from_xml_string(xml)
     data = m.MjData(model)
@@ -219,15 +225,25 @@ def render_playback(xml, samples, legs, *, progress=None):
             renderer.update_scene(data, camera=camera)
             for side, state in sample.get('arms', {}).items():
                 add_parts(renderer.scene, arm_parts(int(side), state, sample['rackets'][side]))
-            add_path(renderer.scene, [s['position'] for s in samples[: i + 1]], [1, 0.8, 0.15, 1])
+            base_geoms = renderer.scene.ngeom
             begun = [leg for leg in legs if leg['origin_s'] <= sample['time_s']]
-            if begun:
-                add_target(
-                    renderer.scene,
-                    [begun[-1]['target'][k] for k in ('x', 'y', 'z')],
-                    [1, 0.2, 0.7, 1],
-                )
-            assets[(2, i, False)] = png(renderer.render().copy())
+            visibility = ((True, True), (True, False), (False, True), (False, False))
+            for show_path, show_target in visibility if overlay_variants else visibility[:1]:
+                renderer.scene.ngeom = base_geoms
+                if show_path:
+                    add_path(
+                        renderer.scene,
+                        [s['position'] for s in samples[: i + 1]],
+                        [1, 0.8, 0.15, 1],
+                    )
+                if show_target and begun:
+                    add_target(
+                        renderer.scene,
+                        [begun[-1]['target'][k] for k in ('x', 'y', 'z')],
+                        [1, 0.2, 0.7, 1],
+                    )
+                key = (2, i, False) if show_path and show_target else (2, i, show_path, show_target)
+                assets[key] = png(renderer.render().copy())
             if progress is not None:
                 progress(dict(stage='rendering', completed=i + 1, total=len(samples)))
     return assets

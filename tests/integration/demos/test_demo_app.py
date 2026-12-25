@@ -32,7 +32,14 @@ def demo():
                     '-1': dict(trace=[dict(stage='planning', start_s=0.12, end_s=0.24, version=2)]),
                 },
             ),
-            {(2, i, False): f'png-frame-{i}'.encode() for i in range(3)},
+            {
+                **{(2, i, False): f'png-frame-{i}'.encode() for i in range(3)},
+                **{
+                    (2, i, path, target): f'png-frame-{i}-{path}-{target}'.encode()
+                    for i in range(3)
+                    for path, target in ((True, False), (False, True), (False, False))
+                },
+            },
         )
 
     lab = Lab(generators=dict(rally=rally), max_runs=1)
@@ -80,7 +87,7 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
         document = Document()
         document.feed(response.read().decode())
     visible = [(tag, attrs) for tag, attrs in document.tags if tag in ('button', 'canvas', 'input')]
-    assert len(visible) == 4
+    assert len(visible) == 6
     assert visible[0] == ('button', dict(id='generate', type='button'))
     assert visible[1][0] == 'canvas' and visible[1][1]['id'] == 'view'
     assert visible[2] == ('button', dict(id='playback', type='button', disabled=None))
@@ -96,6 +103,10 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
         'disabled': None,
     }
     assert document.label == ['Generate random demo', 'Play']
+    assert visible[4:] == [
+        ('input', dict(id='showPath', type='checkbox', checked=None)),
+        ('input', dict(id='showTarget', type='checkbox', checked=None)),
+    ]
     assert all(
         tag
         in (
@@ -109,6 +120,7 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
             'canvas',
             'div',
             'input',
+            'label',
             'span',
             'progress',
             'script',
@@ -150,11 +162,27 @@ def test_random_generation_uses_existing_rally_and_native_frame_routes(demo, mon
     assert config['rally_duration_s'] == 6 and config['rally_turns'] == 8
     assert config['timing']['receive_after_bounce']
     assert not config['timing']['anytime'] and not config['timing']['rail_loops']
+    assert config['playback_overlay_variants'] is True
     for index in range(3):
         url = f'{demo["url"]}/frame?revision={recording["revision"]}&index={index}'
         with urlopen(url) as response:
             assert response.headers.get_content_type() == 'image/png'
             assert response.read() == f'png-frame-{index}'.encode()
+
+
+@pytest.mark.parametrize(
+    'path,target', [(True, True), (True, False), (False, True), (False, False)]
+)
+def test_frame_visibility_selects_independent_native_variants(demo, path, target):
+    recording = generate(demo)
+    url = (
+        f'{demo["url"]}/frame?revision={recording["revision"]}&index=1'
+        f'&show_path={str(path).lower()}&show_target={str(target).lower()}'
+    )
+    with urlopen(url) as response:
+        expected = 'png-frame-1' if path and target else f'png-frame-1-{path}-{target}'
+        assert response.read() == expected.encode()
+    assert len(demo['calls']) == 1, 'Changing display options must not generate another rally'
 
 
 def test_every_click_selects_a_new_random_configuration_and_replaces_retained_run(
@@ -282,6 +310,7 @@ def test_progress_stream_reports_failure_without_automatic_retry(demo):
         '/frame',
         '/frame?revision=missing&index=0',
         '/frame?revision=missing&index=bad',
+        '/frame?revision=missing&index=0&show_path=invalid',
     ],
 )
 def test_default_demo_does_not_mount_legacy_or_invalid_routes(demo, path):

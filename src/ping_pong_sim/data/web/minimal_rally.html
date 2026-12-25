@@ -12,6 +12,7 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 .playback { display: flex; align-items: center; width: min(960px, calc(100% - 32px)); gap: 12px; margin: 16px 0; }
 .playback button { margin: 0; min-width: 90px; }
 .playback input { flex: 1; min-width: 0; }
+.display-options { display: flex; flex-wrap: wrap; gap: 16px; width: min(960px, calc(100% - 32px)); margin: 0 0 16px; }
 .generation { width: min(960px, calc(100% - 32px)); margin-bottom: 16px; font-size: 14px; }
 .generation progress { display: block; width: 100%; height: 18px; margin-top: 6px; }
 .controllers { width: min(960px, calc(100% - 32px)); margin: 0 0 24px; font-size: 13px; }
@@ -35,6 +36,10 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 <button id="playback" type="button" disabled>Play</button>
 <input id="timeline" type="range" min="0" max="0" step="0.001" value="0" aria-label="Demo time" disabled>
 </div>
+<div class="display-options">
+<label><input id="showPath" type="checkbox" checked> Show ball path</label>
+<label><input id="showTarget" type="checkbox" checked> Show target position</label>
+</div>
 <div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
 <div>Controller processing · <span id="controllerTime">0.000 s</span></div>
 <div id="controllerTracks" class="controller-tracks"></div>
@@ -46,6 +51,9 @@ const button = document.getElementById('generate');
 const viewport = document.getElementById('view');
 const playback = document.getElementById('playback');
 const timeline = document.getElementById('timeline');
+const showPath = document.getElementById('showPath');
+const showTarget = document.getElementById('showTarget');
+const visibilityOptions = [[true, true], [true, false], [false, true], [false, false]];
 const generationProgress = document.getElementById('generationProgress');
 const progressBar = document.getElementById('progress');
 const progressLabel = document.getElementById('progressLabel');
@@ -57,7 +65,7 @@ let controllerPlayhead = null;
 let controllerScrubPointer = null;
 const context = viewport.getContext('2d');
 const demoStats = window.demoStats = {ready: false, playing: false, distinctFrames: 0};
-let recording = null, images = [], index = 0, elapsed = 0, last = null, animation = null;
+let recording = null, images = [], frameSets = {}, index = 0, elapsed = 0, last = null, animation = null;
 let generationId = 0;
 const seen = new Set();
 
@@ -193,7 +201,14 @@ function draw() {
   timeline.value = cursor;
   updateControllerPlayhead(cursor);
   timeline.setAttribute('aria-valuetext', cursor.toFixed(3) + ' of ' + recording.duration_s.toFixed(3) + ' seconds');
-  Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size});
+  Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size,
+    showPath: showPath.checked, showTarget: showTarget.checked});
+}
+
+function updateVisibility() {
+  if (!demoStats.ready) return;
+  images = frameSets[showPath.checked + '-' + showTarget.checked];
+  draw();
 }
 
 function play() {
@@ -262,15 +277,21 @@ async function generate() {
     let loaded = 0;
     showProgress({stage: 'loading', completed: loaded, total: result.frame_times.length});
     const frames = await Promise.all(result.frame_times.map(async (_, frame) => {
-      const image = new Image();
-      image.src = '/frame?' + new URLSearchParams({revision: result.revision, index: frame});
-      await image.decode();
+      const variants = await Promise.all(visibilityOptions.map(async ([path, target]) => {
+        const image = new Image();
+        image.src = '/frame?' + new URLSearchParams({revision: result.revision, index: frame,
+          show_path: path, show_target: target});
+        await image.decode();
+        return image;
+      }));
       loaded++;
       if (generation === generationId) showProgress({stage: 'loading', completed: loaded, total: result.frame_times.length});
-      return image;
+      return variants;
     }));
     recording = result;
-    images = frames;
+    frameSets = Object.fromEntries(visibilityOptions.map(([path, target], variant) =>
+      [path + '-' + target, frames.map(frame => frame[variant])]));
+    images = frameSets[showPath.checked + '-' + showTarget.checked];
     index = 0; elapsed = result.frame_times[0]; last = null; seen.clear();
     timeline.max = result.duration_s;
     buildControllerTimelines();
@@ -293,6 +314,8 @@ async function generate() {
 button.addEventListener('click', generate);
 playback.addEventListener('click', () => { if (demoStats.playing) pause(); else play(); });
 timeline.addEventListener('input', seek);
+showPath.addEventListener('change', updateVisibility);
+showTarget.addEventListener('change', updateVisibility);
 controllerTracks.addEventListener('pointerdown', event => {
   if (!demoStats.ready || event.button !== 0 || event.isPrimary === false || controllerScrubPointer !== null) return;
   const bounds = controllerTracks.getBoundingClientRect();

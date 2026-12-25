@@ -26,13 +26,14 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const button = element({disabled: false, textContent: 'Generate random demo'});
   const playback = element({disabled: true, textContent: 'Play'});
   const timeline = element({disabled: true, value: 0, max: 0});
+  const showPath = element({checked: true}), showTarget = element({checked: true});
   const generationProgress = element({hidden: true});
   const progress = element({max: 1});
   const progressLabel = element({textContent: 'Starting…'});
   const controllerTimelines = element({hidden: true}), controllerTracks = element({});
   const controllerTime = element({}), controllerDuration = element({});
   const viewport = {getContext: () => ({drawImage: image => draws.push(image.src)})};
-  const elements = {generate: button, view: viewport, playback, timeline, generationProgress, progress, progressLabel,
+  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, generationProgress, progress, progressLabel,
     controllerTimelines, controllerTracks, controllerTime, controllerDuration};
   const sandbox = {
     document: {getElementById: id => elements[id], createElement: () => element({}), addEventListener() {}},
@@ -81,6 +82,8 @@ const script = html.split('<script>')[1].split('</script>')[0];
   controllerTracks.events.pointerdown({button: 0});
   assert.equal(controllerTracks.pointers.size, 0, 'Idle timelines cannot capture pointers');
   assert.equal(animations.size, 0, 'Idle controls must not start playback');
+  showPath.checked = false; showPath.events.change();
+  assert.equal(draws.length, 0, 'Idle visibility changes must not draw missing frames');
   const pending = vm.runInContext('generate()', sandbox);
   assert.equal(generationProgress.hidden, false);
   assert.equal(sandbox.demoStats.generation.stage, 'starting');
@@ -89,6 +92,18 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(calls, 1, 'Repeated clicks during loading must not queue another run');
   await pending;
   assert.equal(sandbox.demoStats.ready, true);
+  assert.equal(sandbox.demoStats.showPath, false, 'Generation preserves the preselected visibility');
+  assert.equal(sandbox.demoStats.showTarget, true);
+  assert(draws.at(-1).includes('show_path=false&show_target=true'));
+  const visibilityCalls = calls, visibilityFrame = sandbox.demoStats.currentFrame;
+  for (const [path, target] of [[false, false], [true, false], [true, true], [false, true]]) {
+    showPath.checked = path; showTarget.checked = target; showPath.events.change();
+    assert(draws.at(-1).includes('show_path=' + path + '&show_target=' + target));
+    assert.equal(sandbox.demoStats.currentFrame, visibilityFrame);
+    assert.equal(sandbox.demoStats.playing, true, 'Visibility changes must not pause playback');
+    assert.equal(animations.size, 1, 'Visibility changes must not duplicate the playback clock');
+  }
+  assert.equal(calls, visibilityCalls, 'Visibility changes must not generate another recording');
   assert.equal(controllerTimelines.hidden, false);
   const lanes = () => controllerTracks.children.filter(child => child.className === 'controller-lane');
   const playhead = () => controllerTracks.children.find(child => child.className === 'controller-playhead');
@@ -140,6 +155,13 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(controllerTime.textContent, '0.500 s');
   assert.equal(sandbox.demoStats.playing, false);
   assert.equal(timeline.attributes['aria-valuetext'], '0.500 of 1.000 seconds');
+  const visibilityTime = timeline.value, visibilityPlayhead = playhead().style.left;
+  showTarget.checked = false; showTarget.events.change();
+  assert(draws.at(-1).includes('show_path=false&show_target=false'));
+  assert.equal(sandbox.demoStats.currentFrame, 30);
+  assert.equal(sandbox.demoStats.playing, false, 'Visibility changes must preserve pause');
+  assert.equal(timeline.value, visibilityTime);
+  assert.equal(playhead().style.left, visibilityPlayhead);
   timeline.value = 0.501; timeline.events.input();
   assert.equal(sandbox.demoStats.currentFrame, 30);
   assert.equal(timeline.value, 0.501, 'Sub-frame slider changes must not snap back');
