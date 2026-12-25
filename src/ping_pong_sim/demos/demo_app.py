@@ -13,10 +13,12 @@ from ping_pong_sim.demos.lab_app import Lab, configuration
 def random_rally_configuration():
     from ping_pong_sim.simulation.table_scene import RECEIVE_FAMILIES
 
-    return configuration(
+    config = configuration(
         dict(seed=[str(randbelow(2147480001))], case=[str(randbelow(2 * len(RECEIVE_FAMILIES)))]),
         physical=True,
     )
+    config['playback_overlay_variants'] = True
+    return config
 
 
 def recording_metadata(batch):
@@ -65,7 +67,14 @@ def handler(lab=None):
                 try:
                     revision = query['revision'][0]
                     index = int(query['index'][0])
-                    image = lab.runs[revision]['assets'][(2, index, False)]
+                    show_path = query.get('show_path', ['true'])[0]
+                    show_target = query.get('show_target', ['true'])[0]
+                    if show_path not in ('true', 'false') or show_target not in ('true', 'false'):
+                        raise ValueError('invalid overlay visibility')
+                    key = (2, index, False)
+                    if (show_path, show_target) != ('true', 'true'):
+                        key = (2, index, show_path == 'true', show_target == 'true')
+                    image = lab.runs[revision]['assets'][key]
                 except (KeyError, ValueError):
                     return self.send(404, b'', 'text/plain; charset=utf-8')
                 return self.send(200, image, 'image/png')

@@ -12,6 +12,8 @@ docker compose up --build
 
 Open http://localhost:8776. The page contains **Generate random demo**, a generation progress bar, a viewport, a **Play/Pause** button and a time slider. Below playback, two controller timelines show recorded detection, estimation and planning intervals with a shared playhead. Click once to generate a random camera-driven rally and automatically play its native MuJoCo frames. Nothing runs on page load. While generating, the progress bar streams live stage and frame counts from the server. Use the slider to scrub and pause, then Play to continue from that time. The controller timelines follow playback, pause and scrubbing. There are no settings or lab navigation. Generation can take several minutes. [Minimal demo guide](docs/demos/minimal-rally.md). The existing rally physics and accuracy limitations remain unchanged.
 
+**Show ball path** and **Show target position** independently toggle the yellow flight trail and pink aim marker. Both start enabled. Changes apply immediately while playing or paused, without regenerating the rally or changing its physics. The choices stay selected when generating another rally.
+
 ## Deprecated demo: unified experiment lab
 
 **Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch opens the current project demo, which is actively being developed. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.

@@ -80,7 +80,9 @@ def test_render_progress_counts_only_completed_frame_assets(monkeypatch):
     from ping_pong_sim.simulation.rally_world import RallyWorld
 
     class Renderer:
-        scene = object()
+        from types import SimpleNamespace
+
+        scene = SimpleNamespace(ngeom=0)
 
         def __init__(self, *args, **kwargs):
             pass
