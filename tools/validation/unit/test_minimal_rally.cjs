@@ -32,8 +32,12 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const progressLabel = element({textContent: 'Starting…'});
   const controllerTimelines = element({hidden: true}), controllerTracks = element({});
   const controllerTime = element({}), controllerDuration = element({});
-  const viewport = {getContext: () => ({drawImage: image => draws.push(image.src)})};
-  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, generationProgress, progress, progressLabel,
+  const showBallState = element({checked: false}), showEstimate = element({checked: false});
+  const showRacketPlan = element({checked: false}), strokes = [], notes = [];
+  const drawing = {drawImage: image => draws.push(image.src), save() {}, restore() {}, beginPath() {}, moveTo() {},
+    lineTo() {}, fill() {}, setLineDash() {}, stroke() {strokes.push(this.strokeStyle);}, fillText(text) {notes.push(text);}};
+  const viewport = {getContext: () => drawing};
+  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, generationProgress, progress, progressLabel,
     controllerTimelines, controllerTracks, controllerTime, controllerDuration};
   const sandbox = {
     document: {getElementById: id => elements[id], createElement: () => element({}), addEventListener() {}},
@@ -48,6 +52,16 @@ const script = html.split('<script>')[1].split('</script>')[0];
       const recording = {
         revision: 'run-' + calls, settings: {seed: calls, case: calls}, duration_s: 1,
         frame_times: Array.from({length: 61}, (_, index) => index / 60),
+        overlays: {
+          camera: {position: [0, -5, 0], right: [1, 0, 0], up: [0, 0, 1], forward: [0, 1, 0], focal_px: 400, width: 640, height: 400},
+          ball: Array.from({length: 61}, () => [0, 0, 0.3, 5, 0, 1, 0, 62.8, 0]),
+          estimated_paths: [
+            {side: 1, from_s: 0.2, to_s: 0.4, path: [[0.1, 0, 0, 0], [0.6, 1, 0, 0]]},
+            {side: 1, from_s: 0.4, to_s: 0.6, path: [[0.3, 0, 0, 0], [0.6, 1, 0, 0.2]]}],
+          planned_returns: [{side: 1, from_s: 0.3, to_s: 0.8, hit_time_s: 0.5, struck_s: 0.5, contact: [1, 0, 0.2],
+            velocity: [-4, 0, 3], spin: [0, 0, 0], flight: [[-4, 0, 3, 0, 0, 0], [-3, 0, 4, 0, 0, 62.8]]}],
+          planned_racket_paths: [{side: 1, from_s: 0.3, to_s: 0.5, path: [[0.3, 1, 0, 0], [0.5, 1, 0, 1]]}],
+        },
         controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
           {stage: 'detection', start_s: 0.1, end_s: 0.2},
           {stage: 'estimation', start_s: 0.15, end_s: 0.4},
@@ -260,6 +274,28 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(controllerTracks.pointers.size, 0, 'Regeneration releases an active drag');
   assert.equal(controllerTimelines.hidden, true);
   await regeneration;
+  vm.runInContext('pause()', sandbox);
+  const show = (time, options) => {
+    [showBallState, showEstimate, showRacketPlan].forEach((option, i) => {option.checked = !!options[i];});
+    strokes.length = notes.length = 0;
+    timeline.value = time; timeline.events.input();
+    return [...new Set(strokes)];
+  };
+  assert.deepEqual(show(0.35, []), [], 'New options start off and draw nothing');
+  assert.deepEqual(show(0.35, [false, true]), ['#a6ff4d']);
+  assert.deepEqual(show(0.35, [false, false, true]), ['#b79cff']);
+  assert.deepEqual(show(0.7, [false, true, true]), [], 'Expired estimates and plans disappear');
+  assert.equal(vm.runInContext('currentEntries(recording.overlays.estimated_paths, 0.4).length', sandbox), 1,
+    'A new estimate replaces the previous one');
+  show(0.35, [true]);
+  assert(notes.includes('Ball now: 5.1 m/s, 10.0 rev/s mostly topspin'));
+  assert(notes.includes('Planned next return: 5.0 m/s, 0.0 rev/s'));
+  show(0.55, [true]);
+  assert(notes.includes('Planned for this shot: 5.0 m/s, 10.0 rev/s mostly sidespin'));
+  show(0.9, [true]);
+  assert(!notes.some(note => note.startsWith('Planned')), 'The plan disappears after landing');
+  assert.deepEqual([...vm.runInContext('project([1, 0, 0.5])', sandbox)], [400, 160]);
+  assert.equal(sandbox.demoStats.showBallState, true);
   vm.runInContext("showProgress({stage: 'arms'})", sandbox);
   assert.equal(Object.hasOwn(progress, 'value'), false, 'Unknown totals must remain indeterminate');
   assert.equal(progressLabel.textContent, 'Preparing robot arms');

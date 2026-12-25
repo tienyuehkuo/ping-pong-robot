@@ -38,8 +38,32 @@ This increases generation/rendering time, image transfer and playback memory use
 progress counts completed timestamps (each includes four display variants).
 Toggling does not request a new simulation, change target selection, or affect
 camera/controller inputs, ball physics or the recorded outcome. The ball itself
-and the robot arms remain visible. The target still follows the latest begun
-controller flight and is absent before any such flight begins.
+and the robot arms remain visible. The newest target is shown from the start of
+each controller flight, and a struck ball's target stays until just after landing.
+
+### Velocity, spin, estimates and plans
+
+Three further checkboxes start disabled. The page draws them over the native
+frame from data saved with the recording, so they add no rendered variants, and
+nothing hides them: they can appear in front of an arm or the table.
+
+- **Show ball velocity and spin** (white): the simulated ball's actual motion. A
+  solid arrow is velocity and a dashed arrow is the spin axis; the text gives
+  speed, spin rate and main spin type. Pink shows the planned return: at the
+  planned contact point before the hit, then beside the actual values until the
+  ball lands. The planner aims for a landing position and flight time. The pink
+  velocity and spin are what it expects its chosen stroke to produce, not
+  separate goals.
+- **Show estimated ball path** (green): the receiving controller's newest
+  camera-based estimate, including its forecast bounce, up to the next surface.
+  It changes when a new estimate finishes computing, not when its frames were
+  captured, and disappears while the controller has no trusted estimate.
+- **Show planned racket path** (violet): the motion each racket is currently
+  commanded to follow. Before commitment this leads to a waiting pose; the strike,
+  braking and return to ready appear once the swing is committed.
+
+Bright lines lie ahead of the shown time and faint ones behind it. These overlays
+are computed after the rally ends and never reach a controller.
 
 ## Controller processing timelines
 
@@ -90,7 +114,8 @@ requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
 - `GET /`: button and viewport, without automatic generation.
 - `POST /generate`: one random existing-backend rally; returns its run ID,
   settings, duration, frame timestamps and `controller_timelines` (side, label and
-  recorded stage/start_s/end_s intervals for each controller). When the client sends
+  recorded stage/start_s/end_s intervals for each controller) and `overlays` (camera
+  projection, ball motion, and timed estimates, planned returns and racket paths). When the client sends
   `Accept: application/x-ndjson`, the server streams newline-delimited JSON
   `progress` events followed by `complete` (or `error`).
 - `GET /frame?revision=<run-id>&index=<frame-index>`: immutable recorded PNG.
