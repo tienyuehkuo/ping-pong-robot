@@ -72,11 +72,13 @@ nothing hides them: they can appear in front of an arm or the table.
   controllers received. The TX60 arms are missing from them because the arms are
   added after the rally.
 - **Show measured directions** (cyan): what the estimator is given. A camera turns each
-  detected ball into two angles, which is a direction but not a distance. In the main
-  view, each line starts at a camera of the receiving robot and passes through where it
-  saw the ball, on to table height or 4 m. Only each camera's three newest directions
-  are drawn, older ones fainter. In the camera views, a dot marks every measurement
-  used for the current incoming ball. Both clear at the hit or the next incoming ball.
+  detected ball into two angles, which is a direction but not a distance. Both robots
+  measure all the time, whichever way the ball flies; that is how each one notices a
+  ball coming in. In the main view, each line starts at a camera and passes through
+  where it saw the ball, on to table height or 4 m. Lines come from each camera's three
+  newest pictures, older ones fainter, and are bright for a robot with a ball coming in
+  and faint for the other. In the camera views, a dot marks every measurement used for
+  the current incoming ball; dots clear at the hit or the next incoming ball.
   The two lines need not meet at the ball: the cameras take pictures at different
   times, each line appears after processing, and the ball keeps moving. The estimator
   therefore fits a whole flight instead of crossing pairs of lines.

@@ -8,13 +8,11 @@ newest one in effect; the page picks the entry that covers the frame it shows.
 import numpy as np
 
 from ping_pong_sim.demos.rally_demo import VIEW_HEIGHT, VIEW_WIDTH, playback_camera
-from ping_pong_sim.estimation.bearing_aero import directions
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
 
 RACKET_SIDES = {'racket_geom': 1, 'racket_negative_geom': -1}
 FIELD_OF_VIEW_DEG = 45.0
 PATH_STEP_S = 0.02
-SIGHT_LENGTH_M = 4.0
 
 
 def _rounded(rows):
@@ -145,46 +143,26 @@ def planned_racket_paths(racket_motion):
     )
 
 
-def _sight_line(camera, row):
-    """The measured direction as a line from the camera.
-
-    One camera cannot tell how far away the ball is, so the line does not stop at the
-    ball: it runs on to the height of the table top, or for a fixed length.
-    """
-    start = np.asarray(camera['position'], float)
-    local = np.ravel(directions([row[0]], [row[1]]))
-    direction = np.asarray(camera['rotation_to_world'], float) @ local
-    length = SIGHT_LENGTH_M
-    if direction[2] < 0:
-        length = min(length, start[2] / -direction[2])
-    return _rounded([start, start + length * direction])
-
-
-def measured_directions(legs, events, peers):
-    """The directions each robot measured for one incoming ball, from its own cameras.
+def incoming_measurements(legs, events):
+    """Where each robot measured one incoming ball, as its estimator was given it.
 
     Each entry covers one incoming ball, from when the robot noticed it until its hit,
     its next incoming ball, or the end of its time to hit.
     """
     entries = []
     for leg in legs:
-        cameras = peers[str(leg['side'])]['cameras']
         origin_s = leg['origin_s']
         noticed_s = leg['incoming_detection']['available_s']
         hit_s = next((t for t in _hits(events, leg['side']) if t > origin_s), np.inf)
-        measurements = []
-        for observation in leg['observations']:
-            found = observation['observation']
-            if found['row'] is None:
-                continue
-            measurements.append(
-                dict(
-                    camera=observation['camera'],
-                    from_s=max(noticed_s, origin_s + observation['available_s']),
-                    pixel=_rounded(found['detection']['center']),
-                    line=_sight_line(cameras[observation['camera']], found['row']),
-                )
+        measurements = [
+            dict(
+                camera=observation['camera'],
+                from_s=max(noticed_s, origin_s + observation['available_s']),
+                pixel=_rounded(observation['observation']['detection']['center']),
             )
+            for observation in leg['observations']
+            if observation['observation']['row'] is not None
+        ]
         entries.append(
             dict(
                 side=leg['side'],
@@ -203,7 +181,5 @@ def rally_overlays(batch):
         estimated_paths=estimated_paths(batch['legs'], batch['events']),
         planned_strikes=planned_strikes(batch['legs'], batch['execution']),
         planned_racket_paths=planned_racket_paths(batch['racket_motion']),
-        measured_directions=measured_directions(
-            batch['legs'], batch['events'], batch['continuous_peers']
-        ),
+        incoming_measurements=incoming_measurements(batch['legs'], batch['events']),
     )

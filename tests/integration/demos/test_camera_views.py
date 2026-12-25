@@ -3,10 +3,16 @@
 import io
 
 import numpy as np
+import pytest
 from PIL import Image
 
-from ping_pong_sim.demos.camera_views import CameraFilm, camera_views
+from ping_pong_sim.demos.camera_views import CameraFilm, camera_views, sight_line
+from ping_pong_sim.estimation.multiview_bearing import Observer
 from ping_pong_sim.perception.ball_observation import observe_ball
+from ping_pong_sim.perception.camera_bearing import CameraCalibration, frame_to_bearing
+
+UPWARD = [np.pi, 0.0, 0.0]
+CAMERAS = [dict(position=[0, 0, z], rotation_to_world=np.eye(3).tolist()) for z in (1, 2)]
 
 
 def observation(name, camera, capture_s, available_s, center=(320.0, 240.0)):
@@ -21,19 +27,23 @@ def observation(name, camera, capture_s, available_s, center=(320.0, 240.0)):
         camera=camera,
         capture_s=capture_s,
         available_s=available_s,
-        observation=dict(detection=detection),
+        observation=dict(detection=detection, row=UPWARD if found else None),
     )
 
 
 def test_each_camera_gets_its_own_frames_and_misses_stay_unmarked():
     peers = {
         '1': dict(
+            cameras=CAMERAS,
             observations=[
                 observation('1:1:0', 1, 0.01, 0.03, center=None),
                 observation('1:0:0', 0, 0.00, 0.02),
-            ]
+            ],
         ),
-        '-1': dict(observations=[observation('-1:0:0', 0, 0.00, 0.02, center=(10.5, 20.25))]),
+        '-1': dict(
+            cameras=CAMERAS,
+            observations=[observation('-1:0:0', 0, 0.00, 0.02, center=(10.5, 20.25))],
+        ),
     }
     views = camera_views(dict(continuous_peers=peers))
     assert [view['label'] for view in views] == [
@@ -41,16 +51,25 @@ def test_each_camera_gets_its_own_frames_and_misses_stay_unmarked():
         'Controller +X · camera 2',
         'Controller −X · camera 1',
     ]
-    assert views[0]['frames'] == [dict(id='1:0:0', capture_s=0.0, from_s=0.02, ball=[320, 240, 4])]
-    assert views[1]['frames'][0]['ball'] is None
+    # Looking straight up, nothing ends the line but its fixed length.
+    assert views[0]['frames'] == [
+        dict(
+            id='1:0:0',
+            capture_s=0.0,
+            from_s=0.02,
+            ball=[320, 240, 4],
+            line=[[0, 0, 1], [0, 0, 5]],
+        )
+    ]
+    assert views[1]['frames'][0]['ball'] is None and views[1]['frames'][0]['line'] is None
     assert views[2]['frames'][0]['ball'] == [10.5, 20.25, 4]
 
 
 def test_views_never_step_back_to_an_older_picture():
     late, early = observation('a', 0, 0.00, 0.09), observation('b', 0, 0.03, 0.05)
-    frames = camera_views(dict(continuous_peers={'1': dict(observations=[early, late])}))[0][
-        'frames'
-    ]
+    frames = camera_views(
+        dict(continuous_peers={'1': dict(cameras=CAMERAS, observations=[early, late])})
+    )[0]['frames']
     assert [(f['id'], f['from_s']) for f in frames] == [('a', 0.09), ('b', 0.09)]
 
 
@@ -69,3 +88,23 @@ def test_film_keeps_the_picture_the_detector_saw():
     assert np.abs(kept.astype(int) - image).mean() < 1
     seen, found = observe_ball(image, 0.0), observe_ball(kept, 0.0)
     np.testing.assert_allclose(found.center, seen.center, atol=0.5)
+
+
+def test_sight_line_runs_through_the_ball_and_on_to_the_table_height():
+    position, ball = np.array([0.0, 0.0, 1.0]), np.array([1.0, 0.1, 0.5])
+    forward = np.array([0.8, 0.0, -0.6])
+    right = np.array([0.0, -1.0, 0.0])
+    rotation = np.column_stack([right, np.cross(forward, right), forward])
+    camera = CameraCalibration(640, 480, 433, 433, 319.5, 239.5, Observer(position, rotation))
+    local = rotation.T @ (ball - position)
+    center = 433 * local[:2] / local[2] + [319.5, 239.5]
+    y, x = np.ogrid[:480, :640]
+    image = np.zeros((480, 640, 3), np.uint8)
+    image[(x - center[0]) ** 2 + (y - center[1]) ** 2 <= 64] = (255, 120, 20)
+    row = frame_to_bearing(image, 0.0, camera).row
+    start, end = np.array(sight_line(dict(position=position, rotation_to_world=rotation), row))
+    direction = (end - start) / np.linalg.norm(end - start)
+    miss = np.linalg.norm(np.cross(ball - start, direction))
+    assert np.allclose(start, position) and end[2] == pytest.approx(0, abs=1e-3)
+    assert miss < 0.002
+    assert np.linalg.norm(end - start) > np.linalg.norm(ball - start)

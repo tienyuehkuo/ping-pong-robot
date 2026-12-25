@@ -212,7 +212,7 @@ function pause() {
 // Overlay colors, and arrow lengths in metres per m/s and per rad/s.
 const BALL_MOTION = '#ffffff', ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff', DETECTED = '#00e5ff';
 const VELOCITY_SCALE = 0.06, SPIN_SCALE = 0.004, NORMAL_LENGTH = 0.2;
-// Opacity of each camera's newest measured directions, newest first.
+// Opacity of the directions from each camera's newest pictures, newest first.
 const DIRECTION_FADE = [1, 0.4, 0.2];
 
 function project(point) {
@@ -288,15 +288,16 @@ function drawBallState() {
   drawBallMotion(row.slice(0, 3), row.slice(3, 6), row.slice(6, 9), BALL_MOTION);
 }
 
-// What this camera has measured of the ball now coming in, oldest first.
-function measurementsSoFar(entry, camera, time) {
-  return entry.measurements.filter(measured => measured.camera === camera && measured.from_s <= time);
-}
-
-function drawDirections(entry, time) {
-  for (const camera of [0, 1]) {
-    const newest = measurementsSoFar(entry, camera, time).slice(-DIRECTION_FADE.length).reverse();
-    newest.forEach((measured, age) => strokeLine(measured.line, DETECTED, {width: 1.5, alpha: DIRECTION_FADE[age]}));
+// Each robot measures a direction in every picture where it finds the ball, whichever way the ball flies.
+// The robot with an incoming ball is drawn bright. Pictures without a ball count, so old lines fade out.
+function drawDirections(time) {
+  const receiving = currentEntries(recording.overlays.incoming_measurements, time).map(entry => entry.side);
+  for (const view of recording.camera_views) {
+    const strength = receiving.includes(view.side) ? 1 : 0.35;
+    const newest = view.frames.filter(frame => frame.from_s <= time).slice(-DIRECTION_FADE.length).reverse();
+    newest.forEach((frame, age) => {
+      if (frame.line) strokeLine(frame.line, DETECTED, {width: 1.5, alpha: strength * DIRECTION_FADE[age]});
+    });
   }
 }
 
@@ -309,9 +310,7 @@ function drawOverlays(time) {
     for (const entry of currentEntries(recording.overlays.planned_racket_paths, time)) drawTimedPath(entry.path, time, RACKET_PLAN);
     currentEntries(recording.overlays.planned_strikes, time).forEach(drawStrike);
   }
-  if (showDirections.checked) {
-    for (const entry of currentEntries(recording.overlays.measured_directions, time)) drawDirections(entry, time);
-  }
+  if (showDirections.checked) drawDirections(time);
   if (showBallState.checked) drawBallState();
 }
 
@@ -340,11 +339,13 @@ async function loadCameraViews() {
   })));
 }
 
+// One dot per measurement the estimator was given for the ball now coming in.
 function measuredDots(view, time) {
   if (!showDirections.checked) return [];
-  return currentEntries(recording.overlays.measured_directions, time)
+  return currentEntries(recording.overlays.incoming_measurements, time)
     .filter(entry => entry.side === view.side)
-    .flatMap(entry => measurementsSoFar(entry, view.camera, time))
+    .flatMap(entry => entry.measurements)
+    .filter(measured => measured.camera === view.camera && measured.from_s <= time)
     .map(measured => measured.pixel);
 }
 

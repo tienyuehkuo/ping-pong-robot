@@ -8,8 +8,6 @@ import pytest
 
 from ping_pong_sim.control.racket_motion import PersistentRacket
 from ping_pong_sim.demos import rally_overlays
-from ping_pong_sim.estimation.multiview_bearing import Observer
-from ping_pong_sim.perception.camera_bearing import CameraCalibration, frame_to_bearing
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
 from ping_pong_sim.demos.rally_demo import VIEW_HEIGHT, VIEW_WIDTH, playback_camera
 
@@ -138,20 +136,15 @@ def receiving_leg(origin_s, noticed_s, observations, side=1):
     )
 
 
-def test_measured_directions_cover_one_incoming_ball_and_skip_misses():
-    straight = [np.pi, 0.0, 0.0]
-    cameras = [dict(position=[0, 0, z], rotation_to_world=np.eye(3).tolist()) for z in (1, 2)]
+def test_incoming_measurements_cover_one_ball_and_skip_misses():
+    row = [np.pi, 0.0, 0.0]
     legs = [
-        receiving_leg(
-            1.0, 1.1, [seen(0, 0.05, straight), seen(1, 0.2, straight), seen(0, 0.3, None)]
-        ),
+        receiving_leg(1.0, 1.1, [seen(0, 0.05, row), seen(1, 0.2, row), seen(0, 0.3, None)]),
         receiving_leg(2.0, 2.1, []),
         receiving_leg(3.0, 3.1, []),
     ]
-    entries = rally_overlays.measured_directions(
-        legs,
-        [event('racket_geom', 1.5), event('racket_negative_geom', 1.2)],
-        {'1': dict(cameras=cameras)},
+    entries = rally_overlays.incoming_measurements(
+        legs, [event('racket_geom', 1.5), event('racket_negative_geom', 1.2)]
     )
     # Ended by the hit, by the next incoming ball, and by the end of the time to hit.
     assert np.allclose(
@@ -159,30 +152,7 @@ def test_measured_directions_cover_one_incoming_ball_and_skip_misses():
     )
     # Pictures taken before the ball was noticed appear once it is.
     assert [(m['camera'], m['from_s']) for m in entries[0]['measurements']] == [(0, 1.1), (1, 1.2)]
-    # Looking straight up, nothing ends the line but its fixed length.
-    assert np.allclose(entries[0]['measurements'][0]['line'], [[0, 0, 1], [0, 0, 5]])
-
-
-def test_sight_line_runs_through_the_ball_and_on_to_the_table_height():
-    position, ball = np.array([0.0, 0.0, 1.0]), np.array([1.0, 0.1, 0.5])
-    forward = np.array([0.8, 0.0, -0.6])
-    right = np.array([0.0, -1.0, 0.0])
-    rotation = np.column_stack([right, np.cross(forward, right), forward])
-    camera = CameraCalibration(640, 480, 433, 433, 319.5, 239.5, Observer(position, rotation))
-    local = rotation.T @ (ball - position)
-    center = 433 * local[:2] / local[2] + [319.5, 239.5]
-    y, x = np.ogrid[:480, :640]
-    image = np.zeros((480, 640, 3), np.uint8)
-    image[(x - center[0]) ** 2 + (y - center[1]) ** 2 <= 64] = (255, 120, 20)
-    row = frame_to_bearing(image, 0.0, camera).row
-    start, end = np.array(
-        rally_overlays._sight_line(dict(position=position, rotation_to_world=rotation), row)
-    )
-    direction = (end - start) / np.linalg.norm(end - start)
-    miss = np.linalg.norm(np.cross(ball - start, direction))
-    assert np.allclose(start, position) and end[2] == pytest.approx(0, abs=1e-3)
-    assert miss < 0.002
-    assert np.linalg.norm(end - start) > np.linalg.norm(ball - start)
+    assert entries[0]['measurements'][0]['pixel'] == [320, 240]
 
 
 @pytest.mark.skipif(not os.getenv('TEST_NATIVE_RENDER'), reason='native render opt-in')

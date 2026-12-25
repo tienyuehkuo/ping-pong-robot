@@ -6,7 +6,12 @@ and the marks come from their recorded detections, never from the simulated ball
 
 import io
 
+import numpy as np
 from PIL import Image
+
+from ping_pong_sim.estimation.bearing_aero import directions
+
+SIGHT_LENGTH_M = 4.0
 
 
 def jpeg(image):
@@ -25,11 +30,26 @@ class CameraFilm:
         self.pictures[('camera', capture_id)] = jpeg(image)
 
 
+def sight_line(camera, row):
+    """The measured direction as a line from the camera.
+
+    One camera cannot tell how far away the ball is, so the line does not stop at the
+    ball: it runs on to the height of the table top, or for a fixed length.
+    """
+    start = np.asarray(camera['position'], float)
+    local = np.ravel(directions([row[0]], [row[1]]))
+    direction = np.asarray(camera['rotation_to_world'], float) @ local
+    length = SIGHT_LENGTH_M
+    if direction[2] < 0:
+        length = min(length, start[2] / -direction[2])
+    return np.round([start, start + length * direction], 4).tolist()
+
+
 def camera_views(batch):
     """Each camera's processed images in capture order, with the detector's answer for each.
 
     `from_s` is when detection finished, so a picture appears once the robot knows its
-    result. A slower earlier detection never makes a view step back to an older picture.
+    result. `line` is the direction measured from it. A slower earlier detection never makes a view step back to an older picture.
     """
     views = []
     for side in (1, -1):
@@ -40,7 +60,8 @@ def camera_views(batch):
         for camera, observations in sorted(by_camera.items()):
             frames, shown_from = [], 0.0
             for observation in sorted(observations, key=lambda o: o['capture_s']):
-                detection = observation['observation']['detection']
+                found = observation['observation']
+                detection = found['detection']
                 shown_from = max(shown_from, observation['available_s'])
                 frames.append(
                     dict(
@@ -50,6 +71,9 @@ def camera_views(batch):
                         ball=None
                         if detection['center'] is None
                         else [*detection['center'], detection['radius_px']],
+                        line=None
+                        if found['row'] is None
+                        else sight_line(peer['cameras'][camera], found['row']),
                     )
                 )
             label = f'Controller {"+X" if side == 1 else "−X"} · camera {camera + 1}'
