@@ -11,6 +11,7 @@ from ping_pong_sim.simulation.rally_world import RallyWorld
 from ping_pong_sim.demos.rally_runtime import run_autonomous_world
 
 TARGET_HOLD_S = 0.25
+VIEW_WIDTH, VIEW_HEIGHT = 640, 400
 
 
 def rally_failure(events, side, begin, end):
@@ -110,6 +111,9 @@ def _make_batch(config, *, progress=None):
             type='persistent prescribed C2 pose trajectories',
             commands={str(side): motion.commands for side, motion in world.motion.items()},
             preparations={str(side): motion.preparations for side, motion in world.motion.items()},
+            planned_paths={
+                str(side): motion.planned_paths() for side, motion in world.motion.items()
+            },
             limits='Offline six-axis arm IK visualization only; no arm feedback, enforced motor limits, torque dynamics or collision-free planning. Ball-racket collision remains active in every phase.',
         ),
         contact_diagnostics=dict(
@@ -243,15 +247,21 @@ def visible_targets(time_s, legs, in_flight):
     return shown
 
 
-def render_playback(xml, samples, legs, *, events=(), progress=None, overlay_variants=False):
-    """Native render-only replay; recorded poses never feed the controllers."""
-    model = m.MjModel.from_xml_string(xml)
-    data = m.MjData(model)
+def playback_camera():
+    """The one viewpoint shared by the browser demo and recorded videos."""
     camera = m.MjvCamera()
     camera.lookat[:] = [0, 0, 0.15]
     camera.distance = 4.8
     camera.azimuth = 120
     camera.elevation = -26
+    return camera
+
+
+def render_playback(xml, samples, legs, *, events=(), progress=None, overlay_variants=False):
+    """Native render-only replay; recorded poses never feed the controllers."""
+    model = m.MjModel.from_xml_string(xml)
+    data = m.MjData(model)
+    camera = playback_camera()
     assets = {}
     in_flight = targets_in_flight(events, legs)
     from ping_pong_sim.demos.timing_render import add_target, add_path
@@ -260,7 +270,7 @@ def render_playback(xml, samples, legs, *, events=(), progress=None, overlay_var
 
     if progress is not None:
         progress(dict(stage='rendering', completed=0, total=len(samples)))
-    with m.Renderer(model, height=400, width=640) as renderer:
+    with m.Renderer(model, height=VIEW_HEIGHT, width=VIEW_WIDTH) as renderer:
         for i, sample in enumerate(samples):
             data.qpos[:] = sample['qpos']
             m.mj_forward(model, data)

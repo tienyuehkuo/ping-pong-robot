@@ -8,6 +8,7 @@ from secrets import randbelow
 from urllib.parse import parse_qs, urlsplit
 
 from ping_pong_sim.demos.lab_app import Lab, configuration
+from ping_pong_sim.demos.rally_overlays import rally_overlays
 
 
 def random_rally_configuration():
@@ -35,6 +36,7 @@ def recording_metadata(batch):
             )
             for side in (1, -1)
         ],
+        overlays=rally_overlays(batch),
     )
 
 

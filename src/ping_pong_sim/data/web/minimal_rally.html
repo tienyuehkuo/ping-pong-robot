@@ -13,6 +13,7 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 .playback button { margin: 0; min-width: 90px; }
 .playback input { flex: 1; min-width: 0; }
 .display-options { display: flex; flex-wrap: wrap; gap: 16px; width: min(960px, calc(100% - 32px)); margin: 0 0 16px; }
+.display-options label::after { content: ''; display: inline-block; width: 10px; height: 10px; margin-left: 4px; border: 1px solid #888; border-radius: 50%; background: var(--key); }
 .generation { width: min(960px, calc(100% - 32px)); margin-bottom: 16px; font-size: 14px; }
 .generation progress { display: block; width: 100%; height: 18px; margin-top: 6px; }
 .controllers { width: min(960px, calc(100% - 32px)); margin: 0 0 24px; font-size: 13px; }
@@ -37,8 +38,11 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 <input id="timeline" type="range" min="0" max="0" step="0.001" value="0" aria-label="Demo time" disabled>
 </div>
 <div class="display-options">
-<label><input id="showPath" type="checkbox" checked> Show ball path</label>
-<label><input id="showTarget" type="checkbox" checked> Show target position</label>
+<label style="--key:#ffcc26"><input id="showPath" type="checkbox" checked> Show ball path</label>
+<label style="--key:#ff33b3"><input id="showTarget" type="checkbox" checked> Show target position</label>
+<label style="--key:#ffffff"><input id="showBallState" type="checkbox"> Show ball velocity and spin</label>
+<label style="--key:#a6ff4d"><input id="showEstimate" type="checkbox"> Show estimated ball path, velocity and spin</label>
+<label style="--key:#b79cff"><input id="showRacketPlan" type="checkbox"> Show planned racket path, velocity and normal</label>
 </div>
 <div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
 <div>Controller processing · <span id="controllerTime">0.000 s</span></div>
@@ -53,6 +57,9 @@ const playback = document.getElementById('playback');
 const timeline = document.getElementById('timeline');
 const showPath = document.getElementById('showPath');
 const showTarget = document.getElementById('showTarget');
+const showBallState = document.getElementById('showBallState');
+const showEstimate = document.getElementById('showEstimate');
+const showRacketPlan = document.getElementById('showRacketPlan');
 const visibilityOptions = [[true, true], [true, false], [false, true], [false, false]];
 const generationProgress = document.getElementById('generationProgress');
 const progressBar = document.getElementById('progress');
@@ -193,8 +200,98 @@ function pause() {
   updateControls();
 }
 
+// Overlay colors, and arrow lengths in metres per m/s and per rad/s.
+const BALL_MOTION = '#ffffff', ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff';
+const VELOCITY_SCALE = 0.06, SPIN_SCALE = 0.004, NORMAL_LENGTH = 0.2;
+
+function project(point) {
+  const camera = recording.overlays.camera;
+  const offset = point.map((value, axis) => value - camera.position[axis]);
+  const along = axis => offset.reduce((sum, value, i) => sum + value * axis[i], 0);
+  const scale = camera.focal_px / along(camera.forward);
+  return [camera.width / 2 + scale * along(camera.right), camera.height / 2 - scale * along(camera.up)];
+}
+
+function strokeLine(points, color, {width = 2, alpha = 1, dash = []} = {}) {
+  if (points.length < 2) return;
+  context.save();
+  context.strokeStyle = color; context.lineWidth = width; context.globalAlpha = alpha; context.setLineDash(dash);
+  context.beginPath();
+  points.map(project).forEach(([x, y], i) => i ? context.lineTo(x, y) : context.moveTo(x, y));
+  context.stroke();
+  context.restore();
+}
+
+function drawArrow(from, vector, scale, color, dash) {
+  const to = from.map((value, axis) => value + scale * vector[axis]);
+  strokeLine([from, to], color, {width: 2.5, dash});
+  const [x0, y0] = project(from), [x1, y1] = project(to), angle = Math.atan2(y1 - y0, x1 - x0);
+  const head = Math.min(8, Math.hypot(x1 - x0, y1 - y0));
+  context.save();
+  context.fillStyle = color;
+  context.beginPath();
+  context.moveTo(x1, y1);
+  for (const turn of [-0.45, 0.45]) context.lineTo(x1 - head * Math.cos(angle + turn), y1 - head * Math.sin(angle + turn));
+  context.fill();
+  context.restore();
+}
+
+function currentEntries(entries, time) {
+  return entries.filter(entry => entry.from_s <= time && time < entry.to_s);
+}
+
+// A path's rows are [time, x, y, z, ...]; interpolates every column, or null outside the path.
+function rowAt(path, time) {
+  const next = path.findIndex(row => row[0] > time);
+  if (next < 1) return null;
+  const before = path[next - 1], after = path[next], fraction = (time - before[0]) / (after[0] - before[0]);
+  return before.map((value, column) => value + fraction * (after[column] - value));
+}
+
+// The part already passed is faint; the part still ahead is bright.
+function drawTimedPath(path, time, color) {
+  const position = row => row.slice(1, 4), now = rowAt(path, time);
+  const passed = path.filter(row => row[0] <= time), ahead = path.filter(row => row[0] > time);
+  strokeLine([...passed, ...(now ? [now] : [])].map(position), color, {alpha: 0.35});
+  strokeLine([...(now ? [now] : []), ...ahead].map(position), color, {width: 2.5});
+}
+
+function drawBallMotion(position, velocity, spin, color) {
+  drawArrow(position, velocity, VELOCITY_SCALE, color, []);
+  drawArrow(position, spin, SPIN_SCALE, color, [4, 3]);
+}
+
+function drawEstimate(path, time) {
+  drawTimedPath(path, time, ESTIMATED);
+  const now = rowAt(path, time);
+  if (now) drawBallMotion(now.slice(1, 4), now.slice(4, 7), now.slice(7, 10), ESTIMATED);
+}
+
+function drawStrike(strike) {
+  drawArrow(strike.contact, strike.velocity, VELOCITY_SCALE, RACKET_PLAN, []);
+  drawArrow(strike.contact, strike.normal, NORMAL_LENGTH, RACKET_PLAN, [4, 3]);
+}
+
+function drawBallState() {
+  const row = recording.overlays.ball[index];
+  drawBallMotion(row.slice(0, 3), row.slice(3, 6), row.slice(6, 9), BALL_MOTION);
+}
+
+function drawOverlays(time) {
+  if (!recording.overlays) return;
+  if (showEstimate.checked) {
+    for (const entry of currentEntries(recording.overlays.estimated_paths, time)) drawEstimate(entry.path, time);
+  }
+  if (showRacketPlan.checked) {
+    for (const entry of currentEntries(recording.overlays.planned_racket_paths, time)) drawTimedPath(entry.path, time, RACKET_PLAN);
+    currentEntries(recording.overlays.planned_strikes, time).forEach(drawStrike);
+  }
+  if (showBallState.checked) drawBallState();
+}
+
 function draw() {
   context.drawImage(images[index], 0, 0);
+  drawOverlays(recording.frame_times[index]);
   seen.add(index);
   const time = recording.frame_times[index];
   const cursor = index === images.length - 1 ? time : Math.min(elapsed, recording.duration_s);
@@ -202,7 +299,8 @@ function draw() {
   updateControllerPlayhead(cursor);
   timeline.setAttribute('aria-valuetext', cursor.toFixed(3) + ' of ' + recording.duration_s.toFixed(3) + ' seconds');
   Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size,
-    showPath: showPath.checked, showTarget: showTarget.checked});
+    showPath: showPath.checked, showTarget: showTarget.checked, showBallState: showBallState.checked,
+    showEstimate: showEstimate.checked, showRacketPlan: showRacketPlan.checked});
 }
 
 function updateVisibility() {
@@ -316,6 +414,7 @@ playback.addEventListener('click', () => { if (demoStats.playing) pause(); else 
 timeline.addEventListener('input', seek);
 showPath.addEventListener('change', updateVisibility);
 showTarget.addEventListener('change', updateVisibility);
+for (const option of [showBallState, showEstimate, showRacketPlan]) option.addEventListener('change', updateVisibility);
 controllerTracks.addEventListener('pointerdown', event => {
   if (!demoStats.ready || event.button !== 0 || event.isPrimary === false || controllerScrubPointer !== null) return;
   const bounds = controllerTracks.getBoundingClientRect();

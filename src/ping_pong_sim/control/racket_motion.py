@@ -133,6 +133,7 @@ class PersistentRacket:
         self.segments = []
         self.commands = []
         self.preparations = []
+        self.history = []
         self.hold = self.ready
         self.hold_phase = 'ready'
         self.preparing = False
@@ -144,6 +145,23 @@ class PersistentRacket:
             if time <= segment.end:
                 return segment.evaluate(time), segment.phase
         return self.hold, self.hold_phase
+
+    def _replace_segments(self, now, segments):
+        """Follow new motion from `now`, remembering it so each plan can be replayed."""
+        self.segments = segments
+        self.history.append((float(now), tuple(segments)))
+
+    def planned_paths(self, step_s=1 / 120):
+        """Every commanded path as `[time, x, y, z]` rows, in command order."""
+        paths = []
+        for command_s, segments in self.history:
+            rows = []
+            for segment in segments:
+                count = max(2, int(np.ceil((segment.end - segment.start) / step_s)) + 1)
+                times = np.linspace(segment.start, segment.end, count)
+                rows += [[float(t), *segment.evaluate(t).position.tolist()] for t in times]
+            paths.append(dict(time_s=command_s, path=rows))
+        return paths
 
     def prepare(self, now, hit, position, normal, velocity):
         """Move to a rest pose behind the nominal final strike, then wait.
@@ -167,7 +185,7 @@ class PersistentRacket:
         initial, _ = self.evaluate(now)
         end = min(now + 0.18, cutoff)
         segment = PoseSegment(now, end, initial, target, 'preposition')
-        self.segments = [segment]
+        self._replace_segments(now, [segment])
         self.hold = target
         self.hold_phase = 'waiting'
         self.preparing = True
@@ -190,7 +208,9 @@ class PersistentRacket:
         if not self.preparing:
             return None
         initial, _ = self.evaluate(now)
-        self.segments = [PoseSegment(now, now + 0.25, initial, self.ready, 'cancel_preparation')]
+        self._replace_segments(
+            now, [PoseSegment(now, now + 0.25, initial, self.ready, 'cancel_preparation')]
+        )
         self.hold = self.ready
         self.hold_phase = 'ready'
         self.preparing = False
@@ -223,7 +243,7 @@ class PersistentRacket:
             PoseSegment(hit + 0.215, hit + 0.665, brake, self.ready, 'recover'),
         ]
         # Replace only future motion; the live adapter has already recorded the past.
-        self.segments = segments
+        self._replace_segments(now, segments)
         self.hold = self.ready
         self.hold_phase = 'ready'
         self.preparing = False

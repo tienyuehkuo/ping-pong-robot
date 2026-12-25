@@ -26,7 +26,14 @@ def demo():
             dict(
                 settings={key: config[key] for key in ('seed', 'case', 'mode')},
                 duration_s=0.2,
-                samples=[dict(time_s=i / 10) for i in range(3)],
+                samples=[
+                    dict(time_s=i / 10, position=[0, 0, 0.3], velocity=[5, 0, 1], spin=[0, 30, 0])
+                    for i in range(3)
+                ],
+                legs=[],
+                events=[],
+                execution=dict(preparations=[], accepted_commands=[]),
+                racket_motion=dict(planned_paths={'1': [], '-1': []}),
                 continuous_peers={
                     '1': dict(trace=[dict(stage='detection', start_s=0.01, end_s=0.03, id=7)]),
                     '-1': dict(trace=[dict(stage='planning', start_s=0.12, end_s=0.24, version=2)]),
@@ -87,7 +94,7 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
         document = Document()
         document.feed(response.read().decode())
     visible = [(tag, attrs) for tag, attrs in document.tags if tag in ('button', 'canvas', 'input')]
-    assert len(visible) == 6
+    assert len(visible) == 9
     assert visible[0] == ('button', dict(id='generate', type='button'))
     assert visible[1][0] == 'canvas' and visible[1][1]['id'] == 'view'
     assert visible[2] == ('button', dict(id='playback', type='button', disabled=None))
@@ -106,6 +113,9 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
     assert visible[4:] == [
         ('input', dict(id='showPath', type='checkbox', checked=None)),
         ('input', dict(id='showTarget', type='checkbox', checked=None)),
+        ('input', dict(id='showBallState', type='checkbox')),
+        ('input', dict(id='showEstimate', type='checkbox')),
+        ('input', dict(id='showRacketPlan', type='checkbox')),
     ]
     assert all(
         tag
@@ -141,6 +151,7 @@ def test_random_generation_uses_existing_rally_and_native_frame_routes(demo, mon
     assert recording['settings'] == dict(seed=314159, case=23, mode='clean')
     assert recording['frame_times'] == [0, 0.1, 0.2]
     assert recording['duration_s'] == 0.2
+    assert recording['overlays']['ball'] == [[0, 0, 0.3, 5, 0, 1, 0, 30, 0]] * 3
     assert recording['controller_timelines'] == [
         dict(
             side=1,
