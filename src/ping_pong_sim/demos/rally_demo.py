@@ -53,7 +53,7 @@ def _make_batch(config, *, progress=None):
     film = CameraFilm() if config.get('camera_pictures', False) else None
     with m.Renderer(world.model, height=480, width=640) as renderer:
         peers, execution = run_autonomous_world(
-            world, renderer, config, progress=progress, film=film
+            world, renderer, config, progress=progress, film=film, arms=world.arms
         )
     # All controller work has ended. Truth below affects scoring/rendering only.
     if progress is not None:
@@ -82,7 +82,7 @@ def _make_batch(config, *, progress=None):
 
     if progress is not None:
         progress(dict(stage='arms'))
-    arm_kinematics = attach_arms(world.samples)
+    arm_kinematics = attach_arms(world.samples, world.arms)
     assets = render_playback(
         world.xml,
         world.samples,
@@ -127,7 +127,7 @@ def _make_batch(config, *, progress=None):
             planned_paths={
                 str(side): motion.planned_paths() for side, motion in world.motion.items()
             },
-            limits='Offline six-axis arm IK visualization only; no arm feedback, enforced motor limits, torque dynamics or collision-free planning. Ball-racket collision remains active in every phase.',
+            limits="Six-axis arms follow the rackets kinematically and appear in both controllers' camera images; no arm feedback, enforced motor limits, torque dynamics or collision-free planning. Ball-racket collision remains active in every phase.",
         ),
         contact_diagnostics=dict(
             max_penetration_m=world.max_penetration,

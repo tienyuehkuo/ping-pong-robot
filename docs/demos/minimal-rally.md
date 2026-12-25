@@ -69,8 +69,8 @@ nothing hides them: they can appear in front of an arm or the table.
   the ball; a view says so when it found none. Nothing here uses the simulated ball's
   true position. Each picture appears once its detection has finished, typically
   about 25 ms after it was taken. The pictures are compressed copies of the ones the
-  controllers received. The TX60 arms are missing from them because the arms are
-  added after the rally.
+  controllers received. They include the [TX60 arms](rally-arms.md), which can
+  hide the ball.
 - **Show directions measured by controller +X** and **−X**, one option for each robot:
   every direction its cameras have measured since it last hit the ball. A camera turns
   each detected ball into two angles, which is a direction but not a distance. Both

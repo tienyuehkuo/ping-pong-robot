@@ -4,12 +4,21 @@ import heapq
 import random
 
 from ping_pong_sim.control.autonomous_return import AutonomousReturnPeer
+from ping_pong_sim.demos.arm_gallery import add_parts
 from ping_pong_sim.simulation.table_scene import capture_schedule
 
 
 def run_autonomous_world(
-    world, renderer, config, peer_factory=AutonomousReturnPeer, *, progress=None, film=None
+    world,
+    renderer,
+    config,
+    peer_factory=AutonomousReturnPeer,
+    *,
+    progress=None,
+    film=None,
+    arms=None,
 ):
+    """Run both controllers in one world. Their cameras see `arms`, if there are any."""
     seed, case = config['seed'], config['case']
     duration = float(config.get('rally_duration_s', 6.0))
     if not 2 <= duration <= 30:
@@ -131,6 +140,8 @@ def run_autonomous_world(
                     renderer.update_scene(
                         world.data, camera=f'sensor{camera + (0 if side == 1 else 2)}'
                     )
+                    if arms is not None:
+                        add_parts(renderer.scene, arms.parts(at), world.model)
                     image = renderer.render().copy()
                     if film is not None:
                         film.keep(capture_id, image)
