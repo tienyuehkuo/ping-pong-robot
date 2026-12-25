@@ -1,0 +1,23 @@
+{
+  "id": "table-bounce-camera-v2",
+  "law": {
+    "restitution": 0.854477,
+    "friction": 0.141965,
+    "slip_removal": 0.250173
+  },
+  "bounces": 23,
+  "fit": {
+    "success": true,
+    "cost": 0.49849101529466266,
+    "evaluations": 9,
+    "jacobian_singular_values": [
+      75.24978425828417,
+      30.44987736623906,
+      18.62972840891492
+    ],
+    "jacobian_rank": 3,
+    "note": "Friction above saturation onset may be only lower-bounded; rank alone is local."
+  },
+  "source": "Camera bearings only; bounce times found by TableHitDetector",
+  "scope": "Effective response of the recorded table; recalibrate for any other table"
+}
