@@ -5,6 +5,7 @@ import mujoco as m
 import numpy as np
 from ping_pong_sim.physics.world_profile import WORLD_PROFILE
 from ping_pong_sim.physics.ball_physics import RADIUS
+from ping_pong_sim.demos.camera_views import CameraFilm
 from ping_pong_sim.demos.rgb_demo import png, validate
 from ping_pong_sim.scenarios.return_targets import TARGET_GALLERY_VERSION
 from ping_pong_sim.simulation.rally_world import RallyWorld
@@ -49,8 +50,11 @@ def _make_batch(config, *, progress=None):
     if progress is not None:
         progress(dict(stage='initializing'))
     world = RallyWorld(seed, case)
+    film = CameraFilm() if config.get('camera_pictures', False) else None
     with m.Renderer(world.model, height=480, width=640) as renderer:
-        peers, execution = run_autonomous_world(world, renderer, config, progress=progress)
+        peers, execution = run_autonomous_world(
+            world, renderer, config, progress=progress, film=film
+        )
     # All controller work has ended. Truth below affects scoring/rendering only.
     if progress is not None:
         progress(dict(stage='outgoing'))
@@ -87,6 +91,8 @@ def _make_batch(config, *, progress=None):
         progress=progress,
         overlay_variants=config.get('playback_overlay_variants', False),
     )
+    if film is not None:
+        assets.update(film.pictures)
     continuous = {
         str(side): dict(
             acquisition=peer.acquisition,

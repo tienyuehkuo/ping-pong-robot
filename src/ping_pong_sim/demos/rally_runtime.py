@@ -8,7 +8,7 @@ from ping_pong_sim.simulation.table_scene import capture_schedule
 
 
 def run_autonomous_world(
-    world, renderer, config, peer_factory=AutonomousReturnPeer, *, progress=None
+    world, renderer, config, peer_factory=AutonomousReturnPeer, *, progress=None, film=None
 ):
     seed, case = config['seed'], config['case']
     duration = float(config.get('rally_duration_s', 6.0))
@@ -131,12 +131,15 @@ def run_autonomous_world(
                     renderer.update_scene(
                         world.data, camera=f'sensor{camera + (0 if side == 1 else 2)}'
                     )
+                    image = renderer.render().copy()
+                    if film is not None:
+                        film.keep(capture_id, image)
                     peer.capture(
                         dict(
                             id=capture_id,
                             camera=camera,
                             capture_s=at,
-                            payload=renderer.render().copy(),
+                            payload=image,
                         ),
                         arrival,
                     )
