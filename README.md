@@ -1,5 +1,15 @@
 # Ping-Pong Robot
 
+## Vision
+
+This project designs a table-tennis controller intended for a **real robot**. We aim to prove it by having it control a robot in a simulated environment **without cheating**: the controller never uses information taken directly from the simulator. It may use only what a real robot would have, such as camera images, its own joint sensors and prior calibration. The simulator stands in for the physical world and scores the result.
+
+The controller should also use **as few resources as possible**. Each robot uses two ordinary cameras because one was not accurate enough; see the [camera decision](docs/architecture/requirements.md#6-seeing-the-ball-with-two-ordinary-cameras).
+
+The target demonstration is two robots keeping a rally going, each playing from its own cameras. **Not there yet:** rackets are currently moved directly along commanded paths, not by a motor-driven arm with joint feedback and limits. Success in simulation would not by itself establish readiness for physical hardware. See [what counts as cheating](docs/architecture/requirements.md#what-counts-as-cheating) and the [engineering plan](docs/architecture/engineering-plan.md).
+
+## Status
+
 The current project demo is actively being developed and launched with `docker compose up --build`. The old Ping-Pong Lab is deprecated and preserved.
 
 Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The retained deprecated demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. The rally keeps both rackets persistent, smoothly prepositioning from early eligible solver updates and waiting behind the strike before final commitment, then striking, braking and recovering; [two mirrored six-axis arms](docs/demos/rally-arms.md) follow the recorded racket poses with full-pose IK and visible reach/singularity/joint-limit warnings. Arms are offline kinematic playback geometry; actuator dynamics and collision checks are not modeled. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.

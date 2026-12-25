@@ -4,6 +4,8 @@ The [design](requirements.md) describes how a return works. This plan answers a 
 
 If a robot misses, the camera could be wrong, the ball prediction could be wrong, the planned hit could be impossible, or the arm could have executed it badly. Building everything at once makes these explanations difficult to separate. We will therefore test small pieces with known inputs, connect pieces only after they meet their requirements, and keep simpler tests available when integration fails.
 
+The [goal](requirements.md#the-goal) is a controller intended for a real robot, proved in simulation without using information taken directly from the simulator. Early steps may use exact state to test one piece in isolation; that is a diagnostic, not the proof.
+
 A **gate** below is a checkpoint: evidence required before another component may rely on this one. None has passed yet. The three-week horizon is a constraint, not evidence that every step will fit.
 
 ## The order, at a glance
