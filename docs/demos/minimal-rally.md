@@ -97,7 +97,7 @@ The page calls the existing camera-only rally backend unchanged, with a fresh
 random seed and a random receive-gallery case (all twelve families and both
 directions). It uses clean RGB, a six-second controller window (plus the existing
 outgoing-flight recording tail) and the existing eight-command budget. Controller timing, physics, persistent rackets and offline
-six-axis arm rendering remain the existing implementation. Random scenarios can
+[TX60 arm rendering](rally-arms.md) are the same as in the Lab rally. Random scenarios can
 miss or stop exchanging; continuous multi-round success and 50 mm return accuracy
 remain unresolved. See the [rally scope and evidence](rally.md).
 

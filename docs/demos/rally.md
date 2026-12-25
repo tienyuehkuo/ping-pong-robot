@@ -129,13 +129,12 @@ physical contacts are not hidden. No arm mechanics, motor limits, obstacle
 avoidance or guaranteed speed/acceleration bounds are added. The single-return
 viewer remains outside this change's scope.
 
-## Attached six-axis arms
+## TX60 arms
 
-The selected concept-05 arms now follow both recorded racket poses in native
-playback using nearest-configuration full-pose IK. Per-frame reach, singularity
-and illustrative joint/rate-limit diagnostics are visible without changing ball
-physics or controller images. See [arm integration and replay](rally-arms.md).
-This is offline kinematic attachment, with no collision checks or actuator dynamics.
+Stäubli TX60 arms follow both recorded rackets in playback. Reach, singularity and
+joint range/speed warnings are shown without changing ball physics, swings or
+controller images. See [TX60 arms in the rally demo](rally-arms.md). This is offline
+and display only, with no collision checks or actuator dynamics.
 
 ## Evaluation and acceptance
 
