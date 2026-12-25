@@ -26,7 +26,7 @@ Exact simulator state may be used to score, debug and display a run after or out
 **Known gaps in the current evidence:**
 
 - Rackets follow commanded paths directly. No motor-driven arm, joint feedback or actuator limits are simulated during play.
-- The controller's flight and table-bounce models share parameter values with the simulated world. This is not reading simulator state, but it makes prediction easier than it would be in reality.
+- The controller's flight model shares parameter values with the simulated world. This is not reading simulator state, but it makes prediction easier than it would be in reality. The table-bounce model used to receive a ball is instead [calibrated from camera flight estimates](../demos/rally.md#camera-calibrated-table-bounce-2026-12-25), and a real table would need its own calibration.
 - Camera poses and clock offsets are known exactly, without calibration error.
 - The current rally uses clean camera images only.
 

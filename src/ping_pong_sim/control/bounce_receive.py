@@ -4,13 +4,13 @@ Prediction may prepare and commit a plan. Causally available newer estimates
 can invalidate it; missing bounce confirmation alone cannot. No simulator imports.
 """
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import numpy as np
 from ping_pong_sim.physics.ball_physics import RADIUS
+from ping_pong_sim.physics.calibrated_table_bounce import frozen_table_bounce
 from ping_pong_sim.physics.forward_flight import (
     BallState,
     TableGeometry,
-    TableBounceModel,
     predict_states,
     simulate_flight,
 )
@@ -175,9 +175,7 @@ def rebound_prediction(fit, audit, side, horizon_s):
         predicted = simulate_flight(
             initial,
             table=table_geometry(),
-            bounce_model=TableBounceModel(
-                restitution=WORLD_PROFILE.reference_restitution, friction=0.3
-            ),
+            bounce_model=frozen_table_bounce(),
             aerodynamics=fit.aerodynamics,
             dt=0.002,
             max_time=max(0.001, 1 + horizon_s - fit.epoch),
@@ -210,9 +208,8 @@ def rebound_prediction(fit, audit, side, horizon_s):
             epoch_s=float(rebound.epoch - 1),
         ),
         model=dict(
-            type='provisional rigid impulse, static production-profile reference',
-            restitution=WORLD_PROFILE.reference_restitution,
-            friction=0.3,
+            type='frozen camera-calibrated partial-slip bounce',
+            **asdict(frozen_table_bounce().law),
         ),
         confirmation_required=False,
         position_gate_m=POSITION_GATE_M,

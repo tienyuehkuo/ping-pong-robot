@@ -322,3 +322,56 @@ audit.json, tests-final.log, playback.log, wheel/, all 361 native PNGs in frames
 and rally.gif. The GIF directly encodes those native frames at 480 x 300 with
 centisecond-rounded recorded timing, retaining identical frames. Preview service
 and worker playback verification do not establish requesting-viewer reachability.
+
+## Camera-calibrated table bounce (2026-12-25)
+
+Replaying recorded failures showed one shared cause. Before the cameras could see
+a bounce, the controller forecast it with a rigid model that removed too much
+forward speed: about **0.6 m/s** too slow across 73 recorded bounces. The ball
+arrived before the planned hit, the first post-bounce frames contradicted the
+plan, the swing was cancelled, and the ball struck the retreating racket.
+
+The receive forecast now uses the existing partial-slip contact law with one
+frozen table calibration, `data/models/calibrated-table-bounce.json`. The
+calibration uses only what a real robot has: camera poses, table geometry and
+timestamped ball bearings. The production `TableHitDetector` finds each bounce and
+fits the flight on both sides. It found 23 usable bounces in 16 rallies (seeds
+31000+case, cases 0-15). No simulator state or contact time is an input. The
+simulated world, net and racket calibration are unchanged, and nothing is refitted
+during a rally. To reproduce it:
+
+```sh
+python -m ping_pong_sim.experiments.contact.calibrate_table_bounce tests/fixtures/table_bounce_camera_recordings.json reports/table-bounce.json
+```
+
+Scored afterwards against simulator records, detected bounce times were off by
+0.27 ms at the median (2.4 ms at worst). A fit to the even rallies cut median
+bounce-velocity error on the odd ones from **0.67 to 0.03 m/s**. Restitution and
+slip removal are stable between fits; friction is only weakly identified (0.14
+from all bounces, 0.8 from the even half), because few bounces reach that limit.
+
+Paired two-second rallies, seeds 52000+case, cases 0, 3, ..., 21 (not used for
+calibration), with fixed modeled compute costs:
+
+| Compute cost | Version | Good returns / racket contacts | Median landing error |
+| --- | --- | --- | --- |
+| Typical (4.3 / 18.9 / 58.9 ms) | before | 17 / 17 | 85 mm |
+| Typical | after | **20 / 20** | **29 mm** |
+| Double | before | 10 / 10, and two rallies with no contact | 96.5 mm |
+| Double | after | **19 / 19** | **15 mm** |
+
+Costs are per detection, estimation and planning step. A good return first
+touches the opponent's table, allowing a net-tape touch on the way. The
+difference between 29 and 15 mm reflects the small sample, not a benefit of
+slower computation.
+
+An earlier fit, nearly identical but split using simulator bounce times, was run
+on eight rallies chosen because they previously failed or touched the net. Over
+2.5 seconds with measured compute costs they gave 25 good returns from 26 contacts.
+In the remaining one (case 7, third ball) the racket was struck without a
+committed swing.
+
+Limits: these are short simulated rallies with an idealized racket and clean
+images. The law describes the simulated table, so real hardware needs its own
+calibration. Net clearance is still not planned. One recorded low, fast ball
+passed through the simulated net; that world defect is not changed here.

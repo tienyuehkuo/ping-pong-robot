@@ -84,9 +84,9 @@ to the new default; subsequent explicit selections are retained. Receive mode de
 The backend query is `receive_after_bounce=true&receiving_side=1`.
 
 - While the ball is incoming, the camera fit predicts a table impact and applies
-  the existing rigid bounce model using the static production-profile reference
-  restitution and friction 0.3. These are provisional simulation assumptions,
-  not measured physical material calibration. No MuJoCo search rollouts occur.
+  a frozen partial-slip bounce law [calibrated from camera flight
+  estimates](rally.md#camera-calibrated-table-bounce-2026-12-25). It describes the
+  simulated table, not a measured physical material. No MuJoCo search rollouts occur.
 - Planning starts before confirmation. The unchanged accepted return solver
   receives the predicted post-bounce flight. During impact quarantine, the frozen
   trusted prefit can still prepare plans. Confirmed camera postfits replace the
