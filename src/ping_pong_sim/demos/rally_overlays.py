@@ -42,25 +42,27 @@ def camera_projection():
     )
 
 
-def _estimated_path(result, origin_s):
-    """The believed flight as `[time, x, y, z]`: up to the bounce, then to the next surface."""
-    times = np.asarray(result.get('curve_times_s') or [])
-    if len(times) < 2:
+def _predicted_rows(state, end_s, origin_s):
+    """Free flight of an estimated state as `[time, position, velocity, spin]` rows."""
+    start_s = state['epoch_s']
+    count = max(2, int(np.ceil((end_s - start_s) / PATH_STEP_S)) + 1)
+    launch = BallState(state['position'], state['velocity'], state['spin'], start_s)
+    states = predict_states(launch, np.linspace(start_s, end_s, count), dt=0.004)
+    return [[origin_s + s.time, *s.position, *s.velocity, *s.spin] for s in states]
+
+
+def _estimated_motion(result, origin_s):
+    """The believed flight: up to the bounce, then from the rebound to the next surface."""
+    receive = result.get('receive')
+    if receive is None or not result.get('curve_times_s'):
         return []
-    receive = result.get('receive') or {}
     rows = []
     incoming = result.get('incoming_state')
     if incoming is not None and receive['bounce_time_s'] > incoming['epoch_s']:
-        start, end = incoming['epoch_s'], receive['bounce_time_s']
-        when = np.linspace(start, end, max(2, int(np.ceil((end - start) / PATH_STEP_S)) + 1))
-        state = BallState(incoming['position'], incoming['velocity'], incoming['spin'], start)
-        states = predict_states(state, when, dt=0.004)
-        rows += [[origin_s + s.time, *s.position] for s in states]
-    end = min(times[-1], receive.get('valid_until_s', times[-1]))
-    when = np.linspace(times[0], end, max(2, int(np.ceil((end - times[0]) / PATH_STEP_S)) + 1))
-    points = np.asarray(result['curve_world'])
-    curve = np.column_stack([np.interp(when, times, points[:, axis]) for axis in range(3)])
-    rows += [[origin_s + t, *p] for t, p in zip(when, curve)]
+        rows += _predicted_rows(incoming, receive['bounce_time_s'], origin_s)
+    end_s = min(result['curve_times_s'][-1], receive['valid_until_s'])
+    if end_s > receive['state']['epoch_s']:
+        rows += _predicted_rows(receive['state'], end_s, origin_s)
     return _rounded(rows)
 
 
@@ -82,12 +84,48 @@ def estimated_paths(legs, events):
     for leg in legs:
         hit_s = next((t for t in _hits(events, leg['side']) if t > leg['origin_s']), np.inf)
         for estimate in leg['estimates']:
-            path = _estimated_path(estimate['result'], leg['origin_s'])
+            path = _estimated_motion(estimate['result'], leg['origin_s'])
             begin_s = leg['origin_s'] + estimate['available_s']
             # An untrusted fit has no path, and still replaces the previous estimate.
             end_s = min(path[-1][0], hit_s) if path else hit_s
             entries.append(dict(side=leg['side'], from_s=begin_s, to_s=end_s, path=path))
     return [entry for entry in _until_replaced(entries) if entry['path']]
+
+
+def planned_strikes(legs, execution):
+    """The racket velocity and face normal each current plan wants at its hit."""
+    by_segment = {(leg['side'], leg['turn']): leg for leg in legs}
+
+    def strike(leg, update_id, begin_s):
+        update = next(u for u in leg['updates'] if u['id'] == update_id)
+        plan = update['result']['return_plan']
+        return dict(
+            side=leg['side'],
+            from_s=begin_s,
+            to_s=leg['origin_s'] + plan['deadline_s'],
+            contact=_rounded(plan['contact_position']),
+            velocity=_rounded(plan['surface_velocity']),
+            normal=_rounded(plan['normal']),
+        )
+
+    entries = []
+    for command in execution['preparations']:
+        leg = by_segment[(command['side'], command['segment'])]
+        if command['kind'] == 'prepare':
+            entries.append(strike(leg, command['update_id'], command['time_s']))
+        else:
+            # A cancellation shows nothing until the next plan.
+            entries.append(dict(side=leg['side'], from_s=command['time_s'], to_s=np.inf))
+    for command in execution['accepted_commands']:
+        leg = next(
+            leg
+            for leg in legs
+            if leg['side'] == command['side']
+            and leg['commitment'] is not None
+            and abs(leg['origin_s'] + leg['commitment']['cutoff_s'] - command['time_s']) < 1e-6
+        )
+        entries.append(strike(leg, leg['commitment']['update_id'], command['time_s']))
+    return [entry for entry in _until_replaced(entries) if 'contact' in entry]
 
 
 def planned_racket_paths(racket_motion):
@@ -110,5 +148,6 @@ def rally_overlays(batch):
         camera=camera_projection(),
         ball=[_rounded([*s['position'], *s['velocity'], *s['spin']]) for s in batch['samples']],
         estimated_paths=estimated_paths(batch['legs'], batch['events']),
+        planned_strikes=planned_strikes(batch['legs'], batch['execution']),
         planned_racket_paths=planned_racket_paths(batch['racket_motion']),
     )

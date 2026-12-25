@@ -8,6 +8,7 @@ import pytest
 
 from ping_pong_sim.control.racket_motion import PersistentRacket
 from ping_pong_sim.demos import rally_overlays
+from ping_pong_sim.physics.forward_flight import BallState, predict_states
 from ping_pong_sim.demos.rally_demo import VIEW_HEIGHT, VIEW_WIDTH, playback_camera
 
 TIMES = [0.3, 0.4, 0.5]
@@ -19,7 +20,11 @@ def estimate(available_s, trusted=True):
         result = dict(
             curve_times_s=TIMES,
             curve_world=[[1.0 + t, 0.0, 0.2] for t in TIMES],
-            receive=dict(bounce_time_s=0.3, valid_until_s=0.45),
+            receive=dict(
+                bounce_time_s=0.3,
+                valid_until_s=0.45,
+                state=dict(position=[1, 0, 0.02], velocity=[4, 0, 2], spin=[0, 40, 0], epoch_s=0.3),
+            ),
             incoming_state=dict(
                 position=[0, 0, 0.5], velocity=[5, 0, 0], spin=[0, 0, 0], epoch_s=0.1
             ),
@@ -51,9 +56,49 @@ def test_estimates_replace_each_other_and_stop_at_the_hit():
     )
     rows = np.array(paths[0]['path'])
     # Incoming flight from its fit epoch, then the rebound up to the next surface.
-    assert rows[0].tolist() == [1.1, 0, 0, 0.5]
+    assert rows[0].tolist() == [1.1, 0, 0, 0.5, 5, 0, 0, 0, 0, 0]
     assert np.all(np.diff(rows[:, 0]) >= 0)
-    assert rows[-1].tolist() == [1.45, 1.45, 0, 0.2]
+    rebound = rows[rows[:, 0] == 1.3][-1]
+    assert rebound.tolist() == [1.3, 1, 0, 0.02, 4, 0, 2, 0, 40, 0]
+    expected = predict_states(BallState([1, 0, 0.02], [4, 0, 2], [0, 40, 0], 0.3), [0.45])[0]
+    assert rows[-1, 0] == 1.45
+    assert np.allclose(
+        rows[-1, 1:], [*expected.position, *expected.velocity, *expected.spin], atol=1e-3
+    )
+
+
+def update(name, speed):
+    plan = dict(
+        deadline_s=0.4,
+        contact_position=[1.4, 0, 0.2],
+        surface_velocity=[-speed, 0, 0.5],
+        normal=[-1, 0, 0],
+    )
+    return dict(id=name, result=dict(return_plan=plan))
+
+
+def test_planned_strike_follows_each_plan_until_its_hit():
+    planned = leg(
+        updates=[update('plan:1', 1), update('plan:2', 2)],
+        commitment=dict(update_id='plan:2', cutoff_s=0.36),
+    )
+    execution = dict(
+        preparations=[
+            dict(side=1, segment=0, kind='prepare', update_id='plan:1', time_s=1.1),
+            dict(side=1, segment=0, kind='cancel_preparation', time_s=1.2),
+            dict(side=1, segment=0, kind='prepare', update_id='plan:2', time_s=1.3),
+        ],
+        accepted_commands=[dict(side=1, time_s=1.36)],
+    )
+    strikes = rally_overlays.planned_strikes([planned], execution)
+    assert np.allclose(
+        [(s['from_s'], s['to_s']) for s in strikes], [(1.1, 1.2), (1.3, 1.36), (1.36, 1.4)]
+    )
+    assert [s['velocity'][0] for s in strikes] == [-1, -2, -2]
+    assert strikes[0]['normal'] == [-1, 0, 0] and strikes[0]['contact'] == [1.4, 0, 0.2]
+    # A commitment the recording budget rejected never moved the racket.
+    rejected = dict(preparations=[], accepted_commands=[])
+    assert rally_overlays.planned_strikes([planned], rejected) == []
 
 
 def test_planned_racket_paths_are_the_commands_the_racket_followed():

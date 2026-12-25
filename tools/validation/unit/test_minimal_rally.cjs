@@ -56,8 +56,9 @@ const script = html.split('<script>')[1].split('</script>')[0];
           camera: {position: [0, -5, 0], right: [1, 0, 0], up: [0, 0, 1], forward: [0, 1, 0], focal_px: 400, width: 640, height: 400},
           ball: Array.from({length: 61}, () => [0, 0, 0.3, 5, 0, 1, 0, 62.8, 0]),
           estimated_paths: [
-            {side: 1, from_s: 0.2, to_s: 0.4, path: [[0.1, 0, 0, 0], [0.6, 1, 0, 0]]},
-            {side: 1, from_s: 0.4, to_s: 0.6, path: [[0.3, 0, 0, 0], [0.6, 1, 0, 0.2]]}],
+            {side: 1, from_s: 0.2, to_s: 0.4, path: [[0.1, 0, 0, 0, 2, 0, 0, 0, 30, 0], [0.6, 1, 0, 0, 2, 0, -5, 0, 30, 0]]},
+            {side: 1, from_s: 0.4, to_s: 0.6, path: [[0.3, 0, 0, 0, 3, 0, 0, 0, 30, 0], [0.6, 1, 0, 0.2, 3, 0, 0, 0, 30, 0]]}],
+          planned_strikes: [{side: 1, from_s: 0.3, to_s: 0.5, contact: [1, 0, 0.2], velocity: [-2, 0, 1], normal: [-1, 0, 0]}],
           planned_racket_paths: [{side: 1, from_s: 0.3, to_s: 0.5, path: [[0.3, 1, 0, 0], [0.5, 1, 0, 1]]}],
         },
         controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
@@ -286,8 +287,14 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(vm.runInContext('currentEntries(recording.overlays.estimated_paths, 0.4).length', sandbox), 1,
     'A new estimate replaces the previous one');
   assert.deepEqual(show(0.35, [true]), ['#ffffff'], 'Only the ball itself is marked with velocity and spin');
+  show(0.35, [false, true]);
+  assert.equal(strokes.length, 4, 'An estimate has a passed path, a path ahead, velocity and spin');
+  show(0.35, [false, false, true]);
+  assert.equal(strokes.length, 4, 'A racket plan has a passed path, a path ahead, velocity and normal');
+  assert.deepEqual([...vm.runInContext('rowAt([[0, 0, 0, 0, 2], [1, 4, 0, 0, 6]], 0.25)', sandbox)], [0.25, 1, 0, 0, 3]);
+  assert.equal(vm.runInContext('rowAt([[0, 0], [1, 4]], 2)', sandbox), null);
   assert.deepEqual([...vm.runInContext('project([1, 0, 0.5])', sandbox)], [400, 160]);
-  assert.equal(sandbox.demoStats.showBallState, true);
+  assert.deepEqual(['showBallState', 'showEstimate', 'showRacketPlan'].map(name => sandbox.demoStats[name]), [false, false, true]);
   vm.runInContext("showProgress({stage: 'arms'})", sandbox);
   assert.equal(Object.hasOwn(progress, 'value'), false, 'Unknown totals must remain indeterminate');
   assert.equal(progressLabel.textContent, 'Preparing robot arms');

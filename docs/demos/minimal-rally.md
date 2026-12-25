@@ -51,13 +51,19 @@ nothing hides them: they can appear in front of an arm or the table.
   solid arrow is velocity and a dashed arrow is the spin axis; longer means faster.
   Targets carry no such arrows, because the rally planner is given only a target
   position and flight time.
-- **Show estimated ball path** (green): the receiving controller's newest
-  camera-based estimate, including its forecast bounce, up to the next surface.
-  It changes when a new estimate finishes computing, not when its frames were
-  captured, and disappears while the controller has no trusted estimate.
-- **Show planned racket path** (violet): the motion each racket is currently
-  commanded to follow. Before commitment this leads to a waiting pose; the strike,
-  braking and return to ready appear once the swing is committed.
+- **Show estimated ball path, velocity and spin** (green): the receiving
+  controller's newest camera-based estimate, including its forecast bounce, up to
+  the next surface. Arrows at the ball's estimated current position use the same
+  style as the white ones, so both options together show the estimation error.
+  Spin is the least certain part: cameras see it only through the curve of the
+  flight. The estimate changes when a new one finishes computing, not when its
+  frames were captured, and disappears while the controller has no trusted one.
+- **Show planned racket path, velocity and normal** (violet): the motion each
+  racket is currently commanded to follow. Before commitment the path leads to a
+  waiting pose; the strike, braking and return to ready appear once the swing is
+  committed. At the planned contact point, a solid arrow is the racket velocity
+  and a dashed arrow of fixed length is the direction its face points. These are
+  the planner's actual result; they change with each new plan and end at the hit.
 
 Bright lines lie ahead of the shown time and faint ones behind it. These overlays
 are computed after the rally ends and never reach a controller.
@@ -112,7 +118,7 @@ requires OSMesa and `MUJOCO_GL=osmesa`. The Docker image configures these.
 - `POST /generate`: one random existing-backend rally; returns its run ID,
   settings, duration, frame timestamps and `controller_timelines` (side, label and
   recorded stage/start_s/end_s intervals for each controller) and `overlays` (camera
-  projection, ball motion, and timed estimates and racket paths). When the client sends
+  projection, ball motion, and timed estimates, planned strikes and racket paths). When the client sends
   `Accept: application/x-ndjson`, the server streams newline-delimited JSON
   `progress` events followed by `complete` (or `error`).
 - `GET /frame?revision=<run-id>&index=<frame-index>`: immutable recorded PNG.
