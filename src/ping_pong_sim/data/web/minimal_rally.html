@@ -47,6 +47,7 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 <label style="--key:#a6ff4d"><input id="showEstimate" type="checkbox"> Show estimated ball path, velocity and spin</label>
 <label style="--key:#b79cff"><input id="showRacketPlan" type="checkbox"> Show planned racket path, velocity and normal</label>
 <label style="--key:#00e5ff"><input id="showCameras" type="checkbox"> Show camera views and detected ball</label>
+<label style="--key:#00e5ff"><input id="showDirections" type="checkbox"> Show measured directions</label>
 </div>
 <div id="cameraViews" class="camera-views" hidden aria-label="Camera views"></div>
 <div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
@@ -66,6 +67,7 @@ const showBallState = document.getElementById('showBallState');
 const showEstimate = document.getElementById('showEstimate');
 const showRacketPlan = document.getElementById('showRacketPlan');
 const showCameras = document.getElementById('showCameras');
+const showDirections = document.getElementById('showDirections');
 const cameraViews = document.getElementById('cameraViews');
 const visibilityOptions = [[true, true], [true, false], [false, true], [false, false]];
 const generationProgress = document.getElementById('generationProgress');
@@ -210,6 +212,8 @@ function pause() {
 // Overlay colors, and arrow lengths in metres per m/s and per rad/s.
 const BALL_MOTION = '#ffffff', ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff', DETECTED = '#00e5ff';
 const VELOCITY_SCALE = 0.06, SPIN_SCALE = 0.004, NORMAL_LENGTH = 0.2;
+// Opacity of each camera's newest measured directions, newest first.
+const DIRECTION_FADE = [1, 0.4, 0.2];
 
 function project(point) {
   const camera = recording.overlays.camera;
@@ -284,6 +288,18 @@ function drawBallState() {
   drawBallMotion(row.slice(0, 3), row.slice(3, 6), row.slice(6, 9), BALL_MOTION);
 }
 
+// What this camera has measured of the ball now coming in, oldest first.
+function measurementsSoFar(entry, camera, time) {
+  return entry.measurements.filter(measured => measured.camera === camera && measured.from_s <= time);
+}
+
+function drawDirections(entry, time) {
+  for (const camera of [0, 1]) {
+    const newest = measurementsSoFar(entry, camera, time).slice(-DIRECTION_FADE.length).reverse();
+    newest.forEach((measured, age) => strokeLine(measured.line, DETECTED, {width: 1.5, alpha: DIRECTION_FADE[age]}));
+  }
+}
+
 function drawOverlays(time) {
   if (!recording.overlays) return;
   if (showEstimate.checked) {
@@ -292,6 +308,9 @@ function drawOverlays(time) {
   if (showRacketPlan.checked) {
     for (const entry of currentEntries(recording.overlays.planned_racket_paths, time)) drawTimedPath(entry.path, time, RACKET_PLAN);
     currentEntries(recording.overlays.planned_strikes, time).forEach(drawStrike);
+  }
+  if (showDirections.checked) {
+    for (const entry of currentEntries(recording.overlays.measured_directions, time)) drawDirections(entry, time);
   }
   if (showBallState.checked) drawBallState();
 }
@@ -321,6 +340,14 @@ async function loadCameraViews() {
   })));
 }
 
+function measuredDots(view, time) {
+  if (!showDirections.checked) return [];
+  return currentEntries(recording.overlays.measured_directions, time)
+    .filter(entry => entry.side === view.side)
+    .flatMap(entry => measurementsSoFar(entry, view.camera, time))
+    .map(measured => measured.pixel);
+}
+
 // Each view shows the newest picture whose detection has finished, marked where the ball was found.
 function drawCameraViews(time) {
   cameraViews.hidden = !showCameras.checked;
@@ -328,15 +355,27 @@ function drawCameraViews(time) {
   for (const screen of cameraScreens) {
     const frame = screen.view.frames.findLast(entry => entry.from_s <= time);
     const image = frame && screen.pictures.get(frame.id);
-    if (screen.shown === (image ? frame.id : null)) continue;
-    screen.shown = image ? frame.id : null;
+    const dots = measuredDots(screen.view, time);
+    const shown = image ? frame.id + '|' + dots.join(' ') : null;
+    if (screen.shown === shown) continue;
+    screen.shown = shown;
     const paint = screen.canvas.getContext('2d');
     paint.clearRect(0, 0, screen.canvas.width, screen.canvas.height);
     screen.label.textContent = screen.view.label + (image && !frame.ball ? ' · no ball detected' : '');
     if (!image) continue;
     paint.drawImage(image, 0, 0);
+    for (const dot of dots) drawDot(paint, dot);
     if (frame.ball) markBall(paint, frame.ball);
   }
+}
+
+function drawDot(paint, [x, y]) {
+  paint.save();
+  paint.fillStyle = DETECTED;
+  paint.beginPath();
+  paint.arc(x + 0.5, y + 0.5, 2.5, 0, 2 * Math.PI);
+  paint.fill();
+  paint.restore();
 }
 
 function markBall(paint, [x, y, radius]) {
@@ -367,7 +406,7 @@ function draw() {
   Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size,
     showPath: showPath.checked, showTarget: showTarget.checked, showBallState: showBallState.checked,
     showEstimate: showEstimate.checked, showRacketPlan: showRacketPlan.checked,
-    showCameras: showCameras.checked});
+    showCameras: showCameras.checked, showDirections: showDirections.checked});
 }
 
 function updateVisibility() {
@@ -483,7 +522,7 @@ playback.addEventListener('click', () => { if (demoStats.playing) pause(); else 
 timeline.addEventListener('input', seek);
 showPath.addEventListener('change', updateVisibility);
 showTarget.addEventListener('change', updateVisibility);
-for (const option of [showBallState, showEstimate, showRacketPlan]) option.addEventListener('change', updateVisibility);
+for (const option of [showBallState, showEstimate, showRacketPlan, showDirections]) option.addEventListener('change', updateVisibility);
 showCameras.addEventListener('change', () => { updateVisibility(); loadCameraViews(); });
 controllerTracks.addEventListener('pointerdown', event => {
   if (!demoStats.ready || event.button !== 0 || event.isPrimary === false || controllerScrubPointer !== null) return;

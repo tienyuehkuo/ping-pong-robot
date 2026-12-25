@@ -43,7 +43,7 @@ each controller flight, and a struck ball's target stays until just after landin
 
 ### Velocity, spin, estimates and plans
 
-Three further checkboxes start disabled. The page draws them over the native
+Further checkboxes start disabled. The page draws them over the native
 frame from data saved with the recording, so they add no rendered variants, and
 nothing hides them: they can appear in front of an arm or the table.
 
@@ -71,6 +71,15 @@ nothing hides them: they can appear in front of an arm or the table.
   about 25 ms after it was taken. The pictures are compressed copies of the ones the
   controllers received. The TX60 arms are missing from them because the arms are
   added after the rally.
+- **Show measured directions** (cyan): what the estimator is given. A camera turns each
+  detected ball into two angles, which is a direction but not a distance. In the main
+  view, each line starts at a camera of the receiving robot and passes through where it
+  saw the ball, on to table height or 4 m. Only each camera's three newest directions
+  are drawn, older ones fainter. In the camera views, a dot marks every measurement
+  used for the current incoming ball. Both clear at the hit or the next incoming ball.
+  The two lines need not meet at the ball: the cameras take pictures at different
+  times, each line appears after processing, and the ball keeps moving. The estimator
+  therefore fits a whole flight instead of crossing pairs of lines.
 
 Bright lines lie ahead of the shown time and faint ones behind it. These overlays
 are computed after the rally ends and never reach a controller.
