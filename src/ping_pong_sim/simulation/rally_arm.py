@@ -1,8 +1,8 @@
-"""Staubli TX60 arms that follow recorded rackets for display; never controller inputs.
+"""Staubli TX60 arms that follow prescribed rackets; their poses are never controller inputs.
 
 The racket motion is prescribed and is never changed to suit the arm. The face is a
 round disc, so its rotation about its own normal is free: the follower uses that freedom,
-and the arm's eight configurations, to find a smooth motion for the whole recording.
+and the arm's eight configurations, to find a smooth motion along the path it is given.
 Joint ranges and speeds are only reported, never enforced.
 """
 
@@ -26,8 +26,8 @@ RANGE_WEIGHT = 30.0
 TABLE_WEIGHT = 3e3
 
 SCOPE = (
-    'Offline kinematic followers of recorded racket poses with Staubli TX60 dimensions. '
-    'Arms do not affect ball physics or controller RGB. No actuator dynamics, enforced '
+    'Kinematic followers of prescribed racket poses with Staubli TX60 dimensions. '
+    'Arms do not affect ball physics. No actuator dynamics, enforced '
     'limits, certified bounds or hardware validation. Joint ranges and speeds come from '
     'ROS-Industrial, which cites the Staubli instruction manual. '
     'Sampled derivatives do not certify between-frame continuity or extrema.'
@@ -61,12 +61,17 @@ def forward(side, joints):
     )
 
 
-def _racket_poses(positions, normals, rolls):
-    """Flange poses holding each racket, with its handle turned by each roll."""
+def _face_axes(normals):
+    """Two perpendicular directions in each racket face, from which handle rolls are measured."""
     helper = np.where(np.abs(normals[:, 2:]) < 0.9, [[0.0, 0.0, 1.0]], [[0.0, 1.0, 0.0]])
     across = np.cross(normals, helper)
     across /= np.linalg.norm(across, axis=1, keepdims=True)
-    along = np.cross(normals, across)
+    return across, np.cross(normals, across)
+
+
+def _racket_poses(positions, normals, rolls):
+    """Flange poses holding each racket, with its handle turned by each roll."""
+    across, along = _face_axes(normals)
     handle = np.cos(rolls)[..., None] * across[:, None] + np.sin(rolls)[..., None] * along[:, None]
     normal = np.broadcast_to(normals[:, None], handle.shape)
     rotation = np.stack([normal, np.cross(handle, normal), handle], axis=-1)
@@ -119,8 +124,30 @@ def _smoothest_choice(joints, cost, times):
     return choice
 
 
-def follow(side, times, positions, normals):
-    """Joint angles, one row per time, that carry the racket along its recorded motion."""
+def _nearest_turn(joints, reference):
+    """The same poses, with each angle written within half a turn of the reference."""
+    return reference + (joints - reference + np.pi) % (2 * np.pi) - np.pi
+
+
+def hold(side, joints, position, normal):
+    """Joint angles closest to `joints` that hold a racket exactly at one pose."""
+    near = forward(side, joints)
+    across, along = _face_axes(normal[None])
+    handle = near['tool'] - near['flange']
+    roll = np.arctan2(along @ handle, across @ handle)[:, None]
+    flange, rotation = _racket_poses(position[None], normal[None], roll)
+    turn, base = frame(side)
+    flange, rotation = (flange - base) @ turn, turn.T @ rotation
+    options = np.concatenate([tx60.inverse(flange, rotation, c) for c in tx60.CONFIGURATIONS])[:, 0]
+    options = _nearest_turn(options, np.asarray(joints, float))
+    return options[np.square((options - joints) / tx60.SPEED_LIMIT).sum(-1).argmin()]
+
+
+def follow(side, times, positions, normals, *, start=None):
+    """Joint angles, one row per time, that carry the racket along the given path.
+
+    With `start`, the first row is those joint angles and the motion continues from them.
+    """
     times, positions, normals = (np.asarray(v, float) for v in (times, positions, normals))
     if len(times) < 2 or np.any(np.diff(times) <= 0):
         raise ValueError('increasing sample times required')
@@ -137,7 +164,12 @@ def follow(side, times, positions, normals):
     def candidates(rolls, configurations):
         flange, rotation = _racket_poses(positions, normals, rolls)
         flange, rotation = (flange - base) @ turn, turn.T @ rotation
-        return [tx60.inverse(flange, rotation, tx60.CONFIGURATIONS[c]) for c in configurations]
+        options = [tx60.inverse(flange, rotation, tx60.CONFIGURATIONS[c]) for c in configurations]
+        if start is not None:
+            options = [_nearest_turn(option, start) for option in options]
+            for option in options:
+                option[0] = start
+        return options
 
     # First choose a configuration and a rough handle direction for every frame.
     rolls = np.broadcast_to(COARSE_ROLLS, (len(times), len(COARSE_ROLLS)))
@@ -154,7 +186,8 @@ def follow(side, times, positions, normals):
         choice = _smoothest_choice(options, _pose_cost(side, options, positions), times)
         roll, joints = rolls[frames, choice], options[frames, choice]
         width /= 4
-    return joints
+    # A wrist may turn past half a turn; do not record that as a full turn back.
+    return joints if start is None else np.unwrap(joints, axis=0)
 
 
 def _arm_state(joints, velocity, acceleration, gap, normal_error):
@@ -185,8 +218,12 @@ def _arm_state(joints, velocity, acceleration, gap, normal_error):
     )
 
 
-def attach_arms(samples):
-    """After controller execution only: append arm poses and diagnostics to each sample."""
+def attach_arms(samples, live=None):
+    """After controller execution only: append arm poses and diagnostics to each sample.
+
+    With `live` arms, the poses are the ones the cameras saw. A recording made without
+    them gets the smoothest motion for the whole recording instead.
+    """
     times = np.array([s['time_s'] for s in samples])
     if len(times) < 2 or np.any(np.diff(times) <= 0):
         raise ValueError('increasing sample times required')
@@ -198,7 +235,12 @@ def attach_arms(samples):
         positions = np.array([r['position'] for r in rackets])
         turns = Rotation.from_quat([np.roll(r['quaternion'], -1) for r in rackets])
         normals = turns.as_matrix()[:, :, 2]
-        joints = follow(side, times, positions, normals)
+        if live is None:
+            joints = follow(side, times, positions, normals)
+        else:
+            joints = np.array(
+                [live.joints(side, *row) for row in zip(times, positions, normals, strict=True)]
+            )
         velocity = np.gradient(joints, times, axis=0)
         acceleration = np.gradient(velocity, times, axis=0)
         held = forward(side, joints)
@@ -226,6 +268,7 @@ def attach_arms(samples):
     return dict(
         concept='staubli_tx60',
         scope=SCOPE,
+        visible_to_cameras=live is not None,
         links_m=[tx60.UPPER_ARM_M, tx60.FOREARM_M],
         handle_m=HANDLE_M,
         base_positions={str(s): frame(s)[1].tolist() for s in (1, -1)},
