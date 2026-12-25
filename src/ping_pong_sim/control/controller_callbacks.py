@@ -86,6 +86,14 @@ def _flight_summary(fit, table_hit, streams, cameras, config, physical):
         result['return_plan'] = None
     if receive is not None:
         result['receive'] = receive
+        if not receive['confirmed']:
+            # The curve above starts at the bounce; keep the fit that leads up to it.
+            result['incoming_state'] = dict(
+                position=original_fit.position.tolist(),
+                velocity=original_fit.velocity.tolist(),
+                spin=original_fit.spin.tolist(),
+                epoch_s=original_fit.epoch - 1,
+            )
     result['provisional'] = bool(original_fit.evaluations.get('provisional'))
     return result
 

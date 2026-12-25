@@ -207,6 +207,7 @@ class RallyWorld:
             rackets=rackets,
             position=self.data.qpos[self.bq : self.bq + 3].tolist(),
             velocity=self.velocity[3:].tolist(),
+            spin=self.velocity[:3].tolist(),
         )
 
     def cameras(self, side, width=640, height=480):
