@@ -82,7 +82,8 @@ nothing hides them: they can appear in front of an arm or the table.
   dots.
   - **Green** lines and dots are the ones the robot's current estimate was fitted to,
     the same estimate as the green path. Before the bounce these are pictures from
-    safely before it. Once enough have come from after the bounce, only those count.
+    safely before it. The first few from after the bounce correct that forecast, so both
+    count. Once there are enough for a fit of their own, only those count.
   - **Cyan** ones were measured but not used: while the ball flies away, before the
     first estimate, close to the bounce, or replaced by pictures from after the bounce.
 

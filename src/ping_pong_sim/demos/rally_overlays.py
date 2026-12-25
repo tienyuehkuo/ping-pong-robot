@@ -82,28 +82,33 @@ def _hits(events, side):
 def _used_measurements(leg, estimate):
     """The pictures an estimate was fitted to, from the estimator's own record.
 
-    Before the bounce it uses pictures from safely before it. Once enough have come from
-    after the bounce it uses only those; pictures close to the bounce are never used.
+    Before the bounce it uses pictures from safely before it. The first few from after the
+    bounce then correct that forecast, so both count. Once there are enough for a fit of
+    their own, only those count. Pictures close to the bounce are never used.
     """
-    table_hit = estimate['result'].get('table_hit')
+    result = estimate['result']
+    table_hit = result.get('table_hit')
     if table_hit is None:
         return []
     measured = [o for o in leg['observations'] if o['observation']['row'] is not None]
     # The estimator's clock starts one second before the incoming ball does.
-    if table_hit['segment'] == 'post':
-        started_s = next(
-            job['start_s']
-            for job in leg['trace']
-            if job['stage'] == 'estimation' and job['version'] == estimate['observation_version']
-        )
-        return [
-            o['id']
-            for o in measured
-            if o['capture_s'] + 1 > table_hit['window_s'][1]
-            and o['available_s'] <= started_s + 1e-9
-        ]
-    used_s = np.asarray(table_hit['pre_capture_times_s'], float) - 1
-    return [o['id'] for o in measured if np.any(np.abs(used_s - o['capture_s']) < 1e-6)]
+    before_s = np.asarray(table_hit['pre_capture_times_s'], float) - 1
+    before = [o['id'] for o in measured if np.any(np.abs(before_s - o['capture_s']) < 1e-6)]
+    refitted = table_hit['segment'] == 'post'
+    correction = result.get('receive', {}).get('correction') or {}
+    if not refitted and not correction.get('observations'):
+        return before
+    started_s = next(
+        job['start_s']
+        for job in leg['trace']
+        if job['stage'] == 'estimation' and job['version'] == estimate['observation_version']
+    )
+    after = [
+        o['id']
+        for o in measured
+        if o['capture_s'] + 1 > table_hit['window_s'][1] and o['available_s'] <= started_s + 1e-9
+    ]
+    return after if refitted else before + after
 
 
 def estimated_paths(legs, events):
