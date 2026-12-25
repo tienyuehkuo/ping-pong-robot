@@ -24,6 +24,9 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 .processing-interval { position: absolute; height: 100%; min-width: 1px; background: var(--stage-color); border-radius: 2px; }
 .controller-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #111; pointer-events: none; }
 .controller-axis { display: flex; justify-content: space-between; margin: 8px 0 0 94px; font-variant-numeric: tabular-nums; }
+.camera-views { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: min(960px, calc(100% - 32px)); margin: 0 0 16px; font-size: 13px; }
+.camera-views[hidden] { display: none; }
+.camera-views canvas { width: 100%; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -43,7 +46,9 @@ canvas { display: block; width: min(960px, calc(100% - 32px)); height: auto; bac
 <label style="--key:#ffffff"><input id="showBallState" type="checkbox"> Show ball velocity and spin</label>
 <label style="--key:#a6ff4d"><input id="showEstimate" type="checkbox"> Show estimated ball path, velocity and spin</label>
 <label style="--key:#b79cff"><input id="showRacketPlan" type="checkbox"> Show planned racket path, velocity and normal</label>
+<label style="--key:#00e5ff"><input id="showCameras" type="checkbox"> Show camera views and detected ball</label>
 </div>
+<div id="cameraViews" class="camera-views" hidden aria-label="Camera views"></div>
 <div id="controllerTimelines" class="controllers" hidden aria-label="Controller processing timelines">
 <div>Controller processing · <span id="controllerTime">0.000 s</span></div>
 <div id="controllerTracks" class="controller-tracks"></div>
@@ -60,6 +65,8 @@ const showTarget = document.getElementById('showTarget');
 const showBallState = document.getElementById('showBallState');
 const showEstimate = document.getElementById('showEstimate');
 const showRacketPlan = document.getElementById('showRacketPlan');
+const showCameras = document.getElementById('showCameras');
+const cameraViews = document.getElementById('cameraViews');
 const visibilityOptions = [[true, true], [true, false], [false, true], [false, false]];
 const generationProgress = document.getElementById('generationProgress');
 const progressBar = document.getElementById('progress');
@@ -73,7 +80,7 @@ let controllerScrubPointer = null;
 const context = viewport.getContext('2d');
 const demoStats = window.demoStats = {ready: false, playing: false, distinctFrames: 0};
 let recording = null, images = [], frameSets = {}, index = 0, elapsed = 0, last = null, animation = null;
-let generationId = 0;
+let generationId = 0, cameraScreens = [];
 const seen = new Set();
 
 function buildControllerTimelines() {
@@ -201,7 +208,7 @@ function pause() {
 }
 
 // Overlay colors, and arrow lengths in metres per m/s and per rad/s.
-const BALL_MOTION = '#ffffff', ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff';
+const BALL_MOTION = '#ffffff', ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff', DETECTED = '#00e5ff';
 const VELOCITY_SCALE = 0.06, SPIN_SCALE = 0.004, NORMAL_LENGTH = 0.2;
 
 function project(point) {
@@ -289,6 +296,64 @@ function drawOverlays(time) {
   if (showBallState.checked) drawBallState();
 }
 
+// Camera pictures are loaded the first time they are shown, then kept for this recording.
+async function loadCameraViews() {
+  const source = recording;
+  if (!showCameras.checked || !demoStats.ready || cameraScreens.length) return;
+  cameraViews.replaceChildren();
+  cameraScreens = (source.camera_views || []).map(view => {
+    const panel = document.createElement('div'), label = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    label.textContent = view.label;
+    canvas.width = 640; canvas.height = 480;
+    canvas.setAttribute('aria-label', view.label);
+    panel.appendChild(label); panel.appendChild(canvas);
+    cameraViews.appendChild(panel);
+    return {view, canvas, label, pictures: new Map(), shown: null};
+  });
+  const screens = cameraScreens;
+  await Promise.all(screens.flatMap(screen => screen.view.frames.map(async frame => {
+    const image = new Image();
+    image.src = '/camera?' + new URLSearchParams({revision: source.revision, id: frame.id});
+    try { await image.decode(); } catch { return; }
+    screen.pictures.set(frame.id, image);
+    if (screens === cameraScreens) drawCameraViews(recording.frame_times[index]);
+  })));
+}
+
+// Each view shows the newest picture whose detection has finished, marked where the ball was found.
+function drawCameraViews(time) {
+  cameraViews.hidden = !showCameras.checked;
+  if (cameraViews.hidden) return;
+  for (const screen of cameraScreens) {
+    const frame = screen.view.frames.findLast(entry => entry.from_s <= time);
+    const image = frame && screen.pictures.get(frame.id);
+    if (screen.shown === (image ? frame.id : null)) continue;
+    screen.shown = image ? frame.id : null;
+    const paint = screen.canvas.getContext('2d');
+    paint.clearRect(0, 0, screen.canvas.width, screen.canvas.height);
+    screen.label.textContent = screen.view.label + (image && !frame.ball ? ' · no ball detected' : '');
+    if (!image) continue;
+    paint.drawImage(image, 0, 0);
+    if (frame.ball) markBall(paint, frame.ball);
+  }
+}
+
+function markBall(paint, [x, y, radius]) {
+  const ring = Math.max(12, radius + 6);
+  paint.save();
+  paint.strokeStyle = DETECTED; paint.lineWidth = 2.5;
+  paint.beginPath();
+  paint.arc(x + 0.5, y + 0.5, ring, 0, 2 * Math.PI);
+  paint.stroke();
+  paint.restore();
+}
+
+function clearCameraViews() {
+  cameraScreens = [];
+  cameraViews.replaceChildren();
+}
+
 function draw() {
   context.drawImage(images[index], 0, 0);
   drawOverlays(recording.frame_times[index]);
@@ -297,10 +362,12 @@ function draw() {
   const cursor = index === images.length - 1 ? time : Math.min(elapsed, recording.duration_s);
   timeline.value = cursor;
   updateControllerPlayhead(cursor);
+  drawCameraViews(time);
   timeline.setAttribute('aria-valuetext', cursor.toFixed(3) + ' of ' + recording.duration_s.toFixed(3) + ' seconds');
   Object.assign(demoStats, {currentFrame: index, currentTime: time, distinctFrames: seen.size,
     showPath: showPath.checked, showTarget: showTarget.checked, showBallState: showBallState.checked,
-    showEstimate: showEstimate.checked, showRacketPlan: showRacketPlan.checked});
+    showEstimate: showEstimate.checked, showRacketPlan: showRacketPlan.checked,
+    showCameras: showCameras.checked});
 }
 
 function updateVisibility() {
@@ -387,6 +454,7 @@ async function generate() {
       return variants;
     }));
     recording = result;
+    clearCameraViews();
     frameSets = Object.fromEntries(visibilityOptions.map(([path, target], variant) =>
       [path + '-' + target, frames.map(frame => frame[variant])]));
     images = frameSets[showPath.checked + '-' + showTarget.checked];
@@ -397,6 +465,7 @@ async function generate() {
     draw();
     button.textContent = 'Generate random demo';
     showProgress({stage: 'ready', completed: images.length, total: images.length});
+    loadCameraViews();
     play();
   } catch (error) {
     generationId++;
@@ -415,6 +484,7 @@ timeline.addEventListener('input', seek);
 showPath.addEventListener('change', updateVisibility);
 showTarget.addEventListener('change', updateVisibility);
 for (const option of [showBallState, showEstimate, showRacketPlan]) option.addEventListener('change', updateVisibility);
+showCameras.addEventListener('change', () => { updateVisibility(); loadCameraViews(); });
 controllerTracks.addEventListener('pointerdown', event => {
   if (!demoStats.ready || event.button !== 0 || event.isPrimary === false || controllerScrubPointer !== null) return;
   const bounds = controllerTracks.getBoundingClientRect();

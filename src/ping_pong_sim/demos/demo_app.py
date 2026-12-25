@@ -7,6 +7,7 @@ import json
 from secrets import randbelow
 from urllib.parse import parse_qs, urlsplit
 
+from ping_pong_sim.demos.camera_views import camera_views
 from ping_pong_sim.demos.lab_app import Lab, configuration
 from ping_pong_sim.demos.rally_overlays import rally_overlays
 
@@ -19,6 +20,7 @@ def random_rally_configuration():
         physical=True,
     )
     config['playback_overlay_variants'] = True
+    config['camera_pictures'] = True
     return config
 
 
@@ -37,6 +39,7 @@ def recording_metadata(batch):
             for side in (1, -1)
         ],
         overlays=rally_overlays(batch),
+        camera_views=camera_views(batch),
     )
 
 
@@ -80,6 +83,14 @@ def handler(lab=None):
                 except (KeyError, ValueError):
                     return self.send(404, b'', 'text/plain; charset=utf-8')
                 return self.send(200, image, 'image/png')
+            if url.path == '/camera':
+                query = parse_qs(url.query)
+                try:
+                    run = lab.runs[query['revision'][0]]
+                    image = run['assets'][('camera', query['id'][0])]
+                except KeyError:
+                    return self.send(404, b'', 'text/plain; charset=utf-8')
+                return self.send(200, image, 'image/jpeg')
             return self.send(404, b'', 'text/plain; charset=utf-8')
 
         def do_POST(self):

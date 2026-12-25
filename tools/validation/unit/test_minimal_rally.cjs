@@ -34,13 +34,17 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const controllerTime = element({}), controllerDuration = element({});
   const showBallState = element({checked: false}), showEstimate = element({checked: false});
   const showRacketPlan = element({checked: false}), strokes = [];
+  const showCameras = element({checked: false}), cameraViews = element({hidden: true});
+  const pictures = [], marks = [];
+  const cameraPaint = {drawImage: image => pictures.push(image.src), clearRect() {}, save() {}, restore() {},
+    beginPath() {}, stroke() {}, arc: (x, y, radius) => marks.push([x, y, radius])};
   const drawing = {drawImage: image => draws.push(image.src), save() {}, restore() {}, beginPath() {}, moveTo() {},
     lineTo() {}, fill() {}, setLineDash() {}, stroke() {strokes.push(this.strokeStyle);},};
   const viewport = {getContext: () => drawing};
-  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, generationProgress, progress, progressLabel,
+  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, showCameras, cameraViews, generationProgress, progress, progressLabel,
     controllerTimelines, controllerTracks, controllerTime, controllerDuration};
   const sandbox = {
-    document: {getElementById: id => elements[id], createElement: () => element({}), addEventListener() {}},
+    document: {getElementById: id => elements[id], createElement: () => element({getContext: () => cameraPaint}), addEventListener() {}},
     requestAnimationFrame: callback => {animations.set(++nextAnimation, callback); return nextAnimation;},
     cancelAnimationFrame: id => animations.delete(id),
     URLSearchParams,
@@ -61,6 +65,8 @@ const script = html.split('<script>')[1].split('</script>')[0];
           planned_strikes: [{side: 1, from_s: 0.3, to_s: 0.5, contact: [1, 0, 0.2], velocity: [-2, 0, 1], normal: [-1, 0, 0]}],
           planned_racket_paths: [{side: 1, from_s: 0.3, to_s: 0.5, path: [[0.3, 1, 0, 0], [0.5, 1, 0, 1]]}],
         },
+        camera_views: [{side: 1, camera: 0, label: 'Controller +X · camera 1', frames: [
+          {id: 'a', from_s: 0.1, ball: [100, 50, 4]}, {id: 'b', from_s: 0.2, ball: null}, {id: 'c', from_s: 0.3, ball: [200, 60, 20]}]}],
         controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
           {stage: 'detection', start_s: 0.1, end_s: 0.2},
           {stage: 'estimation', start_s: 0.15, end_s: 0.4},
@@ -291,6 +297,28 @@ const script = html.split('<script>')[1].split('</script>')[0];
   assert.equal(strokes.length, 4, 'An estimate has a passed path, a path ahead, velocity and spin');
   show(0.35, [false, false, true]);
   assert.equal(strokes.length, 4, 'A racket plan has a passed path, a path ahead, velocity and normal');
+  assert.equal(cameraViews.hidden, true, 'Camera views start hidden');
+  assert.equal(pictures.length, 0, 'Camera pictures are not loaded until asked for');
+  const seekTo = time => {timeline.value = time; timeline.events.input();};
+  seekTo(0.15); showCameras.checked = true; showCameras.events.change();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cameraViews.hidden, false);
+  const cameraLabel = cameraViews.children[0].children[0];
+  assert(pictures.at(-1).startsWith('/camera?') && pictures.at(-1).endsWith('id=a'));
+  assert.deepEqual(marks.at(-1), [100.5, 50.5, 12], 'The mark surrounds the detected centre');
+  const marked = marks.length;
+  seekTo(0.25);
+  assert(pictures.at(-1).endsWith('id=b'));
+  assert.equal(marks.length, marked, 'A picture without a detection has no mark');
+  assert(cameraLabel.textContent.endsWith('no ball detected'));
+  seekTo(0.35);
+  assert.deepEqual(marks.at(-1), [200.5, 60.5, 26]);
+  assert.equal(cameraLabel.textContent, 'Controller +X · camera 1');
+  const shownPictures = pictures.length;
+  seekTo(0.4);
+  assert.equal(pictures.length, shownPictures, 'An unchanged picture is not redrawn');
+  showCameras.checked = false; showCameras.events.change();
+  assert.equal(cameraViews.hidden, true);
   assert.deepEqual([...vm.runInContext('rowAt([[0, 0, 0, 0, 2], [1, 4, 0, 0, 6]], 0.25)', sandbox)], [0.25, 1, 0, 0, 3]);
   assert.equal(vm.runInContext('rowAt([[0, 0], [1, 4]], 2)', sandbox), null);
   assert.deepEqual([...vm.runInContext('project([1, 0, 0.5])', sandbox)], [400, 160]);

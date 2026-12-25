@@ -64,6 +64,13 @@ nothing hides them: they can appear in front of an arm or the table.
   committed. At the planned contact point, a solid arrow is the racket velocity
   and a dashed arrow of fixed length is the direction its face points. These are
   the planner's actual result; they change with each new plan and end at the hit.
+- **Show camera views and detected ball** (cyan): the pictures from each robot's two
+  cameras, below the main view. A circle marks where that robot's own detector found
+  the ball; a view says so when it found none. Nothing here uses the simulated ball's
+  true position. Each picture appears once its detection has finished, typically
+  about 25 ms after it was taken. The pictures are compressed copies of the ones the
+  controllers received. The TX60 arms are missing from them because the arms are
+  added after the rally.
 
 Bright lines lie ahead of the shown time and faint ones behind it. These overlays
 are computed after the rally ends and never reach a controller.

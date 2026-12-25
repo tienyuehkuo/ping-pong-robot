@@ -40,6 +40,7 @@ def demo():
                 },
             ),
             {
+                ('camera', '1:0:0'): b'jpeg-picture',
                 **{(2, i, False): f'png-frame-{i}'.encode() for i in range(3)},
                 **{
                     (2, i, path, target): f'png-frame-{i}-{path}-{target}'.encode()
@@ -94,7 +95,7 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
         document = Document()
         document.feed(response.read().decode())
     visible = [(tag, attrs) for tag, attrs in document.tags if tag in ('button', 'canvas', 'input')]
-    assert len(visible) == 9
+    assert len(visible) == 10
     assert visible[0] == ('button', dict(id='generate', type='button'))
     assert visible[1][0] == 'canvas' and visible[1][1]['id'] == 'view'
     assert visible[2] == ('button', dict(id='playback', type='button', disabled=None))
@@ -116,6 +117,7 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
         ('input', dict(id='showBallState', type='checkbox')),
         ('input', dict(id='showEstimate', type='checkbox')),
         ('input', dict(id='showRacketPlan', type='checkbox')),
+        ('input', dict(id='showCameras', type='checkbox')),
     ]
     assert all(
         tag
@@ -194,6 +196,17 @@ def test_frame_visibility_selects_independent_native_variants(demo, path, target
         expected = 'png-frame-1' if path and target else f'png-frame-1-{path}-{target}'
         assert response.read() == expected.encode()
     assert len(demo['calls']) == 1, 'Changing display options must not generate another rally'
+
+
+def test_camera_pictures_are_served_by_capture(demo):
+    revision = generate(demo)['revision']
+    with urlopen(f'{demo["url"]}/camera?revision={revision}&id=1%3A0%3A0') as response:
+        assert response.headers.get_content_type() == 'image/jpeg'
+        assert response.read() == b'jpeg-picture'
+    for query in ('', f'revision={revision}', f'revision={revision}&id=9', 'revision=no&id=1:0:0'):
+        with pytest.raises(HTTPError) as missing:
+            urlopen(f'{demo["url"]}/camera?{query}')
+        assert missing.value.code == 404
 
 
 def test_every_click_selects_a_new_random_configuration_and_replaces_retained_run(
