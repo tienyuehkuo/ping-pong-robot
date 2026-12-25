@@ -1,86 +1,24 @@
-"""Offline arm IK correctness, continuity diagnostics and independence."""
+"""TX60 followers: they hold the recorded racket, stay rigid and never change the recording."""
 
 from copy import deepcopy
+import json
+from importlib.resources import files
 import os
+import mujoco as m
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
-from ping_pong_sim.simulation.rally_arm import (
-    ArmFollower,
-    forward,
-    frame,
-    attach_arms,
-    arm_parts,
-    LINKS,
-)
 from ping_pong_sim.control.racket_motion import PersistentRacket
-
-
-@pytest.mark.parametrize('side', [1, -1])
-def test_full_pose_roundtrip_and_rigid_link_mount_geometry(side):
-    follower = ArmFollower(side)
-    for t in np.linspace(0, 1, 101):
-        q = np.array(
-            [2.4 + 0.2 * t, 0.8 + 0.1 * t, -1.5 + 0.2 * t, 0.3 * t, 0.2 + 0.3 * t, -0.4 * t]
-        )
-        expected = forward(side, q)
-        state = follower.solve(expected['tool'], expected['rotation'])
-        actual = forward(side, state['joints_rad'])
-        np.testing.assert_allclose(actual['tool'], expected['tool'], atol=1e-9)
-        np.testing.assert_allclose(actual['rotation'], expected['rotation'], atol=1e-9)
-        assert state['reachable']
-        assert np.isclose(np.linalg.norm(actual['elbow'] - actual['base']), LINKS[0])
-        assert np.isclose(np.linalg.norm(actual['wrist'] - actual['elbow']), LINKS[1])
-        assert np.isclose(np.linalg.norm(actual['tool'] - actual['wrist']), 0.10)
-
-
-def test_mirrored_arm_preserves_proper_orientation_and_selected_dimensions():
-    q = [2.5, 0.8, -1.5, 0.2, 0.4, -0.3]
-    a, b = forward(1, q), forward(-1, q)
-    mirror = np.diag([-1, -1, 1.0])
-    for key in ('base', 'elbow', 'wrist', 'tool', 'rotation'):
-        np.testing.assert_allclose(b[key], mirror @ a[key])
-    assert np.isclose(np.linalg.det(b['rotation']), 1)
-    ready = PersistentRacket(1).ready
-    assert ArmFollower(1).solve(ready.position, ready.rotation)['reachable']
-
-
-def test_nearest_branch_does_not_flip_across_angle_wrap():
-    follower = ArmFollower(1)
-    states = []
-    for t in np.linspace(0, 1, 401):
-        q = [3.0 + 0.3 * t, 0.7, -1.4, 3.0 + 0.3 * t, 0.3, -0.4]
-        fk = forward(1, q)
-        states.append(follower.solve(fk['tool'], fk['rotation'])['joints_rad'])
-    assert np.max(abs(np.diff(states, axis=0))) < 0.01
-
-
-@pytest.mark.parametrize('pitch', [-np.pi / 2, np.pi / 2])
-def test_exact_wrist_singularity_keeps_full_pose_and_flags_it(pitch):
-    q = [2.4, 0.8, -1.5, 0.8, pitch, -0.3]
-    fk = forward(1, q)
-    state = ArmFollower(1).solve(fk['tool'], fk['rotation'])
-    np.testing.assert_allclose(
-        forward(1, state['joints_rad'])['rotation'], fk['rotation'], atol=1e-8
-    )
-    assert 'near_singularity' in state['flags']
-
-
-def test_unreachable_target_is_not_hidden_by_stretched_links():
-    f = ArmFollower(1)
-    p = np.array([5.0, 0, 0.4])
-    R = np.eye(3)
-    state = f.solve(p, R)
-    assert not state['reachable'] and 'unreachable' in state['flags']
-    assert state['position_error_m'] > 1.0
-    parts = arm_parts(1, state, dict(position=p.tolist()))
-    assert any(p['role'] == 'unreachable_gap' for p in parts if 'role' in p)
-    lengths = [
-        np.linalg.norm(np.subtract(p['a'], p['b']))
-        for p in parts
-        if p.get('role') in ('upper_arm', 'forearm')
-    ]
-    np.testing.assert_allclose(lengths, [0.57, 0.57], atol=1e-9)
+from ping_pong_sim.demos.arm_gallery import add_parts
+from ping_pong_sim.simulation import tx60
+from ping_pong_sim.simulation.rally_arm import (
+    HANDLE_M,
+    arm_parts,
+    attach_arms,
+    follow,
+    forward,
+    with_arm_meshes,
+)
 
 
 def fixture():
@@ -89,8 +27,8 @@ def fixture():
     result = []
     for t in np.linspace(0, 0.5, 121):
         sample = dict(time_s=float(t), qpos=[1, 2, 3], position=[9, 8, 7], rackets={})
-        for side, m in motion.items():
-            s, _ = m.evaluate(t)
+        for side, racket_motion in motion.items():
+            s, _ = racket_motion.evaluate(t)
             sample['rackets'][str(side)] = dict(
                 position=s.position.tolist(),
                 quaternion=np.roll(Rotation.from_matrix(s.rotation).as_quat(), 1).tolist(),
@@ -99,35 +37,121 @@ def fixture():
     return result
 
 
-def test_recorded_attachment_is_offline_readonly_and_exports_rates_and_limits():
+def test_followers_hold_both_rackets_without_changing_the_recording():
     samples = fixture()
     original = deepcopy(samples)
     report = attach_arms(samples)
-    assert report['concept'] == 'serial6'
+    assert report['concept'] == 'staubli_tx60'
     assert 'Not evaluated' in report['collision_status']
-    for before, after in zip(original, samples):
+    for before, after in zip(original, samples, strict=True):
         assert {k: v for k, v in after.items() if k != 'arms'} == before
-        for state in after['arms'].values():
-            assert np.isfinite(state['joints_rad']).all()
-            assert (
-                len(state['sampled_velocity_rad_s'])
-                == len(state['sampled_acceleration_rad_s2'])
-                == 6
-            )
-    assert any(s['arms']['1']['speed_limit_axes'] for s in samples)
-    assert report['sides']['1']['max_position_error_m'] < 1e-8
-    import json
-
+        for side, state in after['arms'].items():
+            racket = before['rackets'][side]
+            held = forward(int(side), state['joints_rad'])
+            normal = Rotation.from_quat(np.roll(racket['quaternion'], -1)).as_matrix()[:, 2]
+            assert state['reachable'] and 'unreachable' not in state['flags']
+            np.testing.assert_allclose(held['tool'], racket['position'], atol=1e-6)
+            np.testing.assert_allclose(held['normal'], normal, atol=1e-6)
     json.dumps(dict(samples=samples, report=report), allow_nan=False)
 
 
+def test_a_still_racket_is_held_by_a_still_arm():
+    ready = PersistentRacket(1).ready
+    count = 30
+    joints = follow(
+        1,
+        np.arange(count) / 60,
+        np.tile(ready.position, (count, 1)),
+        np.tile(ready.rotation[:, 2], (count, 1)),
+    )
+    np.testing.assert_allclose(joints, np.tile(joints[0], (count, 1)), atol=1e-9)
+    assert np.all((joints > tx60.JOINT_LOWER) & (joints < tx60.JOINT_UPPER))
+
+
+def test_both_sides_are_the_same_arm_turned_half_way_round():
+    joints = [0.3, 0.8, 1.1, 0.2, 0.4, -0.3]
+    a, b = forward(1, joints), forward(-1, joints)
+    turn = np.diag([-1, -1, 1.0])
+    for key in a:
+        np.testing.assert_allclose(b[key], turn @ a[key], atol=1e-12)
+
+
+def fast_sweep(distance):
+    """A racket carried `distance` metres in a quarter second, far beyond the joint speeds."""
+    samples = []
+    for t in np.linspace(0, 0.25, 31):
+        racket = dict(
+            position=[1.4, distance * (t / 0.25 - 0.5), 0.3],
+            quaternion=np.roll(Rotation.from_euler('y', -90, degrees=True).as_quat(), 1).tolist(),
+        )
+        still = dict(racket, position=[-1.4, 0.0, 0.3])
+        samples.append(dict(time_s=float(t), rackets={'1': racket, '-1': still}))
+    return samples
+
+
+def test_limits_are_reported_but_never_slow_the_racket():
+    samples = fast_sweep(1.2)
+    report = attach_arms(samples)
+    assert any(s['arms']['1']['speed_limit_axes'] for s in samples)
+    assert report['sides']['1']['flagged_samples']['joint_speed'] > 0
+    assert report['sides']['1']['max_position_error_m'] < 1e-6
+    assert report['sides']['-1']['flagged_samples']['joint_speed'] == 0
+
+
+def test_unreachable_racket_shows_a_gap_instead_of_stretched_links():
+    samples = fast_sweep(5.0)
+    attach_arms(samples)
+    state, racket = samples[0]['arms']['1'], samples[0]['rackets']['1']
+    assert not state['reachable'] and 'unreachable' in state['flags']
+    assert state['position_error_m'] > 1.0
+    lengths = {
+        part['role']: np.linalg.norm(np.subtract(part['a'], part['b']))
+        for part in arm_parts(1, state, racket)
+        if 'role' in part
+    }
+    assert np.isclose(lengths['unreachable_gap'], state['position_error_m'])
+    assert np.isclose(lengths['handle'], HANDLE_M)
+
+
+def test_arm_shapes_add_nothing_to_the_physics():
+    from ping_pong_sim.simulation.rally_world import RallyWorld
+
+    xml = RallyWorld(20261207, 0).xml
+    plain = m.MjModel.from_xml_string(xml)
+    playback = m.MjModel.from_xml_string(*with_arm_meshes(xml))
+    assert (playback.nbody, playback.ngeom, playback.nq) == (plain.nbody, plain.ngeom, plain.nq)
+    assert playback.nmesh == plain.nmesh + 7
+
+
+def test_shapes_are_drawn_where_the_joints_put_them():
+    """Each drawn vertex must be the published mesh vertex carried by its link."""
+    model = m.MjModel.from_xml_string(*with_arm_meshes('<mujoco><worldbody/></mujoco>'))
+    scene = m.MjvScene(model, maxgeom=50)
+    state = dict(joints_rad=[0.3, 0.8, 1.1, 0.2, 0.4, -0.3], flags=[], reachable=True)
+    parts = [p for p in arm_parts(1, state, {}) if p['kind'] == 'mesh']
+    add_parts(scene, parts, model)
+    folder = files('ping_pong_sim.data').joinpath('models/staubli_tx60')
+    for part, geom in zip(parts, scene.geoms, strict=False):
+        raw = folder.joinpath(part['mesh'].removeprefix('tx60_') + '.stl').read_bytes()
+        corners = np.frombuffer(raw[84:], np.dtype('<12f4,<u2'))['f0'][:, 3:].reshape(-1, 3)
+        expected = part['position'] + corners @ np.transpose(part['rotation'])
+        mesh = model.mesh(part['mesh'])
+        start, count = mesh.vertadr[0], mesh.vertnum[0]
+        drawn = geom.pos + model.mesh_vert[start : start + count] @ geom.mat.T
+        assert geom.dataid == 2 * mesh.id
+        np.testing.assert_allclose(drawn.min(0), expected.min(0), atol=1e-5)
+        np.testing.assert_allclose(drawn.max(0), expected.max(0), atol=1e-5)
+
+
 def test_invalid_inputs_and_chronology_rejected():
+    still = np.tile([1.4, 0.0, 0.3], (2, 1))
+    normals = np.tile([-1.0, 0.0, 0.0], (2, 1))
     with pytest.raises(ValueError):
-        ArmFollower(0)
+        follow(0, [0, 1], still, normals)
     with pytest.raises(ValueError):
-        ArmFollower(1).solve([float('nan'), 0, 0], np.eye(3))
+        follow(1, [0, 1], still * np.nan, normals)
     with pytest.raises(ValueError):
-        ArmFollower(1).solve([1, 0, 0], np.zeros((3, 3)))
+        follow(1, [0, 1], still, normals * 2)
     with pytest.raises(ValueError):
         attach_arms([dict(time_s=0), dict(time_s=0)])
 

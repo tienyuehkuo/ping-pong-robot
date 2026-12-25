@@ -1,25 +1,35 @@
-"""Offline kinematic followers for selected concept 05; never controller inputs.
+"""Staubli TX60 arms that follow recorded rackets for display; never controller inputs.
 
-6R convention: Rz(q0), elevation q1, elbow q2, spherical ZYX wrist.
-Illustrative limits are diagnostics only, not a motor specification or constraints.
+The racket motion is prescribed and is never changed to suit the arm. The face is a
+round disc, so its rotation about its own normal is free: the follower uses that freedom,
+and the arm's eight configurations, to find a smooth motion for the whole recording.
+Joint ranges and speeds are only reported, never enforced.
 """
 
-import warnings
+from importlib.resources import files
+import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
-from ping_pong_sim.simulation.arm_concepts import rz, ry
+from ping_pong_sim.physics.world_profile import WORLD_PROFILE
+from ping_pong_sim.simulation import tx60
 
-LINKS = (0.57, 0.57)
-TOOL_OFFSET_M = 0.10
-JOINT_LOWER = np.deg2rad([-180, -170, -170, -360, -120, -360])
-JOINT_UPPER = np.deg2rad([180, 170, 170, 360, 120, 360])
-SPEED_LIMIT = np.array([8.0, 8.0, 10.0, 15.0, 15.0, 20.0])
-ACCEL_LIMIT = np.array([80.0, 80.0, 100.0, 150.0, 150.0, 200.0])
+BASE_X_M, BASE_Z_M = 1.65, 0.0
+FLOOR_Z_M = -0.74
+HANDLE_M = 0.22
+UPPER_ARM_SIDE_M = 0.17
+REACH_TOLERANCE_M = 1e-5
+
+COARSE_ROLLS = np.linspace(-np.pi, np.pi, 24, endpoint=False)
+REFINEMENTS = 4
+GAP_WEIGHT = 1e4
+RANGE_WEIGHT = 30.0
+TABLE_WEIGHT = 3e3
+
 SCOPE = (
-    'Offline prescribed kinematic followers of recorded racket poses, selected '
-    'concept 05. Arms do not affect ball physics or controller RGB. No actuator '
-    'dynamics, collision avoidance, certified bounds or hardware validation. '
-    'Joint/rate limits are illustrative diagnostic thresholds, not hardware specs. '
+    'Offline kinematic followers of recorded racket poses with Staubli TX60 dimensions. '
+    'Arms do not affect ball physics or controller RGB. No actuator dynamics, enforced '
+    'limits, certified bounds or hardware validation. Joint ranges and speeds come from '
+    'ROS-Industrial, which cites the Staubli instruction manual. '
     'Sampled derivatives do not certify between-frame continuity or extrema.'
 )
 
@@ -27,229 +37,275 @@ SCOPE = (
 def frame(side):
     if side not in (-1, 1):
         raise ValueError('side must be +/-1')
-    return np.diag([side, side, 1.0]), np.array([side * 2.22, 0.0, 0.12])
+    # The arm's own +x axis faces the table.
+    return np.diag([-side, -side, 1.0]), np.array([side * BASE_X_M, 0.0, BASE_Z_M])
 
 
-def forward(side, q):
-    q = np.asarray(q, float)
-    if q.shape != (6,) or not np.isfinite(q).all():
+def forward(side, joints):
+    """World positions along the arm, and the racket centre and face normal it holds."""
+    joints = np.asarray(joints, float)
+    if joints.shape[-1:] != (6,) or not np.isfinite(joints).all():
         raise ValueError('six finite joint angles required')
-    mirror, base = frame(side)
-    shoulder = rz(q[0])
-    fore = shoulder @ ry(-(q[1] + q[2]))
-    elbow = base + mirror @ shoulder @ np.array(
-        [LINKS[0] * np.cos(q[1]), 0, LINKS[0] * np.sin(q[1])]
+    turn, base = frame(side)
+    pose = tx60.forward(joints)
+    rotation = turn @ pose['rotation']
+    points = {k: base + pose[k] @ turn.T for k in ('shoulder', 'elbow', 'wrist', 'flange')}
+    beside = UPPER_ARM_SIDE_M * pose['joint_2_axis'] @ turn.T
+    return dict(
+        base=base,
+        **points,
+        upper_arm_start=points['shoulder'] + beside,
+        upper_arm_end=points['elbow'] + beside,
+        tool=points['flange'] + HANDLE_M * rotation[..., 2],
+        normal=rotation[..., 0],
     )
-    wrist = elbow + mirror @ fore @ np.array([LINKS[1], 0, 0])
-    rotation = mirror @ fore @ Rotation.from_euler('ZYX', q[3:]).as_matrix()
-    tool = wrist + TOOL_OFFSET_M * rotation[:, 2]
-    return dict(base=base, elbow=elbow, wrist=wrist, tool=tool, rotation=rotation)
 
 
-def _near(q, reference):
-    return reference + (np.asarray(q) - reference + np.pi) % (2 * np.pi) - np.pi
+def _racket_poses(positions, normals, rolls):
+    """Flange poses holding each racket, with its handle turned by each roll."""
+    helper = np.where(np.abs(normals[:, 2:]) < 0.9, [[0.0, 0.0, 1.0]], [[0.0, 1.0, 0.0]])
+    across = np.cross(normals, helper)
+    across /= np.linalg.norm(across, axis=1, keepdims=True)
+    along = np.cross(normals, across)
+    handle = np.cos(rolls)[..., None] * across[:, None] + np.sin(rolls)[..., None] * along[:, None]
+    normal = np.broadcast_to(normals[:, None], handle.shape)
+    rotation = np.stack([normal, np.cross(handle, normal), handle], axis=-1)
+    return positions[:, None] - HANDLE_M * handle, rotation
 
 
-def _wrist(rotation, reference):
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore', UserWarning)
-        a, b, c = Rotation.from_matrix(rotation).as_euler('ZYX')
-    if abs(np.cos(b)) < 1e-8:
-        # At gimbal lock retain the previous wrist yaw and solve the remaining roll.
-        a = reference[0]
-        residual = ry(-b) @ rz(-a) @ rotation
-        c = np.arctan2(residual[2, 1], residual[1, 1])
-    options = [_near([a, b, c], reference), _near([a + np.pi, np.pi - b, c + np.pi], reference)]
-    return min(options, key=lambda q: np.linalg.norm(q - reference))
+def _table_overlap(pose):
+    """How deep the arm's centre lines come within their own radius of the table slab, summed."""
+    half = [WORLD_PROFILE.table_length_m / 2, WORLD_PROFILE.table_width_m / 2]
+    low = np.array([-half[0], -half[1], WORLD_PROFILE.table_surface_z_m - 0.05])
+    high = np.array([half[0], half[1], WORLD_PROFILE.table_surface_z_m])
+    total = 0.0
+    for start, end, radius in (
+        ('upper_arm_start', 'upper_arm_end', 0.07),
+        ('elbow', 'wrist', 0.06),
+        ('wrist', 'flange', 0.05),
+    ):
+        for fraction in np.linspace(0, 1, 5):
+            point = pose[start] + fraction * (pose[end] - pose[start])
+            distance = np.linalg.norm(np.maximum(np.maximum(low - point, point - high), 0), axis=-1)
+            total = total + np.maximum(radius - distance, 0.0)
+    return total
 
 
-class ArmFollower:
-    def __init__(self, side):
-        self.side = side
-        frame(side)
-        self.previous = None
+def _pose_cost(side, joints, positions):
+    """Prefer poses that hold the racket, stay in the joint ranges and clear the table."""
+    pose = forward(side, joints)
+    gap = np.linalg.norm(pose['tool'] - positions[:, None], axis=-1)
+    outside = np.maximum(tx60.JOINT_LOWER - joints, 0) + np.maximum(joints - tx60.JOINT_UPPER, 0)
+    return GAP_WEIGHT * gap + RANGE_WEIGHT * outside.sum(-1) + TABLE_WEIGHT * _table_overlap(pose)
 
-    def solve(self, position, rotation):
-        position = np.asarray(position, float)
-        rotation = np.asarray(rotation, float)
-        if (
-            position.shape != (3,)
-            or rotation.shape != (3, 3)
-            or not np.isfinite(position).all()
-            or not np.isfinite(rotation).all()
-        ):
-            raise ValueError('finite tool pose required')
-        if not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-7) or not np.isclose(
-            np.linalg.det(rotation), 1.0, atol=1e-7
-        ):
-            raise ValueError('proper tool rotation required')
-        mirror, base = frame(self.side)
-        target = mirror.T @ (position - TOOL_OFFSET_M * rotation[:, 2] - base)
-        length = np.linalg.norm(target)
-        reach = sum(LINKS)
-        # Project only the diagnostic arm endpoint; leave the racket untouched.
-        d = target * min(1.0, (reach - 1e-9) / max(length, 1e-12))
-        rho = np.linalg.norm(d[:2])
-        az = np.arctan2(d[1], d[0])
-        if rho < 1e-9:
-            az = self.previous[0] if self.previous is not None else 0.0
-        cosine = np.clip((d @ d - LINKS[0] ** 2 - LINKS[1] ** 2) / (2 * np.prod(LINKS)), -1.0, 1.0)
-        elbow_angle = np.arccos(cosine)
-        reference = (
-            self.previous if self.previous is not None else np.array([az, 0.8, -1.6, 0.0, 0.0, 0.0])
-        )
-        candidates = []
-        for yaw, radial in ((az, rho), (az + np.pi, -rho)):
-            for elbow in (-elbow_angle, elbow_angle):
-                shoulder = np.arctan2(d[2], radial) - np.arctan2(
-                    LINKS[1] * np.sin(elbow), LINKS[0] + LINKS[1] * np.cos(elbow)
-                )
-                first = _near([yaw, shoulder, elbow], reference[:3])
-                fore = mirror @ rz(first[0]) @ ry(-(first[1] + first[2]))
-                wrist = _wrist(fore.T @ rotation, reference[3:])
-                q = np.r_[first, wrist]
-                candidates.append(q)
-        q = min(candidates, key=lambda q: np.linalg.norm(q - reference))
-        self.previous = q.copy()
-        fk = forward(self.side, q)
-        error = float(np.linalg.norm(fk['tool'] - position))
-        orientation_error = float(Rotation.from_matrix(fk['rotation'].T @ rotation).magnitude())
-        margins = dict(
-            base_radius_m=float(rho),
-            elbow_sine=float(abs(np.sin(q[2]))),
-            wrist_cosine=float(abs(np.cos(q[4]))),
-        )
-        flags = []
-        if error > 1e-5:
-            flags.append('unreachable')
-        if (
-            margins['base_radius_m'] < 0.02
-            or margins['elbow_sine'] < 0.05
-            or margins['wrist_cosine'] < 0.05
-        ):
-            flags.append('near_singularity')
-        violations = np.flatnonzero((q < JOINT_LOWER) | (q > JOINT_UPPER)).tolist()
-        if violations:
-            flags.append('joint_limit')
-        return dict(
-            joints_rad=q.tolist(),
-            position_error_m=error,
-            orientation_error_rad=orientation_error,
-            reachable=error <= 1e-5,
-            singularity_margins=margins,
-            joint_limit_axes=violations,
-            flags=flags,
-        )
+
+def _smoothest_choice(joints, cost, times):
+    """Dynamic programming: one candidate per frame with least pose cost plus joint effort.
+
+    Angles are compared without wrapping, so a full turn back costs what it really takes.
+    """
+    total = cost[0]
+    previous = np.zeros(cost.shape, int)
+    for i in range(1, len(times)):
+        dt = times[i] - times[i - 1]
+        turns = (joints[i][None] - joints[i - 1][:, None]) / tx60.SPEED_LIMIT
+        through = total[:, None] + np.square(turns).sum(-1) / dt
+        previous[i] = through.argmin(axis=0)
+        total = through.min(axis=0) + cost[i] * dt
+    choice = np.empty(len(times), int)
+    choice[-1] = total.argmin()
+    for i in range(len(times) - 1, 0, -1):
+        choice[i - 1] = previous[i][choice[i]]
+    return choice
+
+
+def follow(side, times, positions, normals):
+    """Joint angles, one row per time, that carry the racket along its recorded motion."""
+    times, positions, normals = (np.asarray(v, float) for v in (times, positions, normals))
+    if len(times) < 2 or np.any(np.diff(times) <= 0):
+        raise ValueError('increasing sample times required')
+    if (
+        positions.shape != (len(times), 3)
+        or normals.shape != positions.shape
+        or not np.isfinite(positions).all()
+        or not np.allclose(np.linalg.norm(normals, axis=1), 1.0)
+    ):
+        raise ValueError('finite racket positions and unit normals required')
+    turn, base = frame(side)
+    frames = np.arange(len(times))
+
+    def candidates(rolls, configurations):
+        flange, rotation = _racket_poses(positions, normals, rolls)
+        flange, rotation = (flange - base) @ turn, turn.T @ rotation
+        return [tx60.inverse(flange, rotation, tx60.CONFIGURATIONS[c]) for c in configurations]
+
+    # First choose a configuration and a rough handle direction for every frame.
+    rolls = np.broadcast_to(COARSE_ROLLS, (len(times), len(COARSE_ROLLS)))
+    every = np.concatenate(candidates(rolls, range(8)), axis=1)
+    choice = _smoothest_choice(every, _pose_cost(side, every, positions), times)
+    configuration, column = np.divmod(choice, len(COARSE_ROLLS))
+    roll = COARSE_ROLLS[column]
+
+    # Then narrow the handle direction, keeping each frame's configuration.
+    width = COARSE_ROLLS[1] - COARSE_ROLLS[0]
+    for _ in range(REFINEMENTS):
+        rolls = roll[:, None] + np.linspace(-width, width, 9)
+        options = np.stack(candidates(rolls, range(8)))[configuration, frames]
+        choice = _smoothest_choice(options, _pose_cost(side, options, positions), times)
+        roll, joints = rolls[frames, choice], options[frames, choice]
+        width /= 4
+    return joints
+
+
+def _arm_state(joints, velocity, acceleration, gap, normal_error):
+    margins = dict(
+        elbow_sine=float(abs(np.sin(joints[2]))),
+        wrist_sine=float(abs(np.sin(joints[4]))),
+    )
+    reachable = bool(gap <= REACH_TOLERANCE_M)
+    outside = np.flatnonzero((joints < tx60.JOINT_LOWER) | (joints > tx60.JOINT_UPPER)).tolist()
+    too_fast = np.flatnonzero(np.abs(velocity) > tx60.SPEED_LIMIT).tolist()
+    checks = dict(
+        unreachable=not reachable,
+        near_singularity=min(margins.values()) < 0.05,
+        joint_limit=bool(outside),
+        joint_speed=bool(too_fast),
+    )
+    return dict(
+        joints_rad=joints.tolist(),
+        position_error_m=float(gap),
+        normal_error_rad=float(normal_error),
+        reachable=reachable,
+        singularity_margins=margins,
+        joint_limit_axes=outside,
+        speed_limit_axes=too_fast,
+        sampled_velocity_rad_s=velocity.tolist(),
+        sampled_acceleration_rad_s2=acceleration.tolist(),
+        flags=[name for name, failed in checks.items() if failed],
+    )
 
 
 def attach_arms(samples):
-    """After controller execution only: append IK/finite-difference diagnostics."""
-    followers = {s: ArmFollower(s) for s in (1, -1)}
+    """After controller execution only: append arm poses and diagnostics to each sample."""
     times = np.array([s['time_s'] for s in samples])
     if len(times) < 2 or np.any(np.diff(times) <= 0):
         raise ValueError('increasing sample times required')
+    summaries = {}
     for sample in samples:
         sample['arms'] = {}
-        for side, follower in followers.items():
-            racket = sample['rackets'][str(side)]
-            rotation = Rotation.from_quat(np.roll(racket['quaternion'], -1)).as_matrix()
-            sample['arms'][str(side)] = follower.solve(racket['position'], rotation)
-    summaries = {}
-    for side in ('1', '-1'):
-        angles = np.array([s['arms'][side]['joints_rad'] for s in samples])
-        velocity = np.gradient(angles, times, axis=0, edge_order=1)
-        acceleration = np.gradient(velocity, times, axis=0, edge_order=1)
-        for i, sample in enumerate(samples):
-            state = sample['arms'][side]
-            state['sampled_velocity_rad_s'] = velocity[i].tolist()
-            state['sampled_acceleration_rad_s2'] = acceleration[i].tolist()
-            state['speed_limit_axes'] = np.flatnonzero(abs(velocity[i]) > SPEED_LIMIT).tolist()
-            state['acceleration_limit_axes'] = np.flatnonzero(
-                abs(acceleration[i]) > ACCEL_LIMIT
-            ).tolist()
-            if state['speed_limit_axes']:
-                state['flags'].append('joint_speed')
-            if state['acceleration_limit_axes']:
-                state['flags'].append('joint_acceleration')
-        states = [s['arms'][side] for s in samples]
-        summaries[side] = dict(
-            max_position_error_m=max(s['position_error_m'] for s in states),
-            max_orientation_error_rad=max(s['orientation_error_rad'] for s in states),
-            sampled_peak_speed_rad_s=np.max(abs(velocity), axis=0).tolist(),
-            sampled_peak_acceleration_rad_s2=np.max(abs(acceleration), axis=0).tolist(),
+    for side in (1, -1):
+        rackets = [sample['rackets'][str(side)] for sample in samples]
+        positions = np.array([r['position'] for r in rackets])
+        turns = Rotation.from_quat([np.roll(r['quaternion'], -1) for r in rackets])
+        normals = turns.as_matrix()[:, :, 2]
+        joints = follow(side, times, positions, normals)
+        velocity = np.gradient(joints, times, axis=0)
+        acceleration = np.gradient(velocity, times, axis=0)
+        held = forward(side, joints)
+        gaps = np.linalg.norm(held['tool'] - positions, axis=1)
+        normal_errors = np.arctan2(
+            np.linalg.norm(np.cross(held['normal'], normals), axis=1),
+            np.sum(held['normal'] * normals, axis=1),
+        )
+        states = [
+            _arm_state(*row)
+            for row in zip(joints, velocity, acceleration, gaps, normal_errors, strict=True)
+        ]
+        for sample, state in zip(samples, states, strict=True):
+            sample['arms'][str(side)] = state
+        summaries[str(side)] = dict(
+            max_position_error_m=float(gaps.max()),
+            max_normal_error_rad=float(normal_errors.max()),
+            sampled_peak_speed_rad_s=np.abs(velocity).max(axis=0).tolist(),
+            sampled_peak_acceleration_rad_s2=np.abs(acceleration).max(axis=0).tolist(),
             flagged_samples={
                 flag: sum(flag in s['flags'] for s in states)
-                for flag in (
-                    'unreachable',
-                    'near_singularity',
-                    'joint_limit',
-                    'joint_speed',
-                    'joint_acceleration',
-                )
+                for flag in ('unreachable', 'near_singularity', 'joint_limit', 'joint_speed')
             },
         )
     return dict(
-        concept='serial6',
+        concept='staubli_tx60',
         scope=SCOPE,
-        links_m=list(LINKS),
-        tool_offset_m=TOOL_OFFSET_M,
+        links_m=[tx60.UPPER_ARM_M, tx60.FOREARM_M],
+        handle_m=HANDLE_M,
         base_positions={str(s): frame(s)[1].tolist() for s in (1, -1)},
         thresholds=dict(
-            joint_lower_rad=JOINT_LOWER.tolist(),
-            joint_upper_rad=JOINT_UPPER.tolist(),
-            speed_rad_s=SPEED_LIMIT.tolist(),
-            acceleration_rad_s2=ACCEL_LIMIT.tolist(),
+            joint_lower_rad=tx60.JOINT_LOWER.tolist(),
+            joint_upper_rad=tx60.JOINT_UPPER.tolist(),
+            speed_rad_s=tx60.SPEED_LIMIT.tolist(),
         ),
         sides=summaries,
-        collision_status='Not evaluated: arm/table/net/self collision checking and avoidance are deferred.',
+        collision_status=(
+            'Not evaluated: poses that clear the table are preferred, but arm/table/net/self '
+            'collisions are neither checked nor prevented.'
+        ),
     )
+
+
+MESH_NAMES = ('base_link', *(f'link_{i}' for i in range(1, 7)))
+COVER = [1.0, 0.61, 0.0, 1.0]
+COVER_FLAGGED = [0.95, 0.18, 0.23, 1.0]
+ALUMINIUM = [0.53, 0.52, 0.51, 1.0]
+STAND = [0.4, 0.45, 0.52, 1.0]
+MAGENTA = [1.0, 0.1, 0.8, 1.0]
+
+
+def with_arm_meshes(xml):
+    """The playback model plus the TX60 shapes as unused assets: no bodies, no collisions."""
+    root = ET.fromstring(xml)
+    asset = root.find('asset')
+    if asset is None:
+        asset = ET.SubElement(root, 'asset')
+    folder = files('ping_pong_sim.data').joinpath('models/staubli_tx60')
+    contents = {}
+    for name in MESH_NAMES:
+        ET.SubElement(asset, 'mesh', name=f'tx60_{name}', file=f'tx60_{name}.stl')
+        contents[f'tx60_{name}.stl'] = folder.joinpath(f'{name}.stl').read_bytes()
+    return ET.tostring(root, encoding='unicode'), contents
 
 
 def arm_parts(side, state, racket):
-    """Geometry is built from FK, never stretched to hide a failed IK pose."""
-    fk = forward(side, state['joints_rad'])
-    bad = bool(state['flags'])
-    blue = [0.95, 0.18, 0.23, 1.0] if bad else [0.15, 0.65, 0.95, 1.0]
-    teal = [1.0, 0.58, 0.13, 1.0] if bad else [0.1, 0.85, 0.68, 1.0]
-    parts = []
-
-    def link(a, b, r, color, role):
-        if np.linalg.norm(np.asarray(b) - a) > 1e-9:
-            parts.append(
-                dict(
-                    kind='link',
-                    a=np.asarray(a).tolist(),
-                    b=np.asarray(b).tolist(),
-                    radius=r,
-                    color=color,
-                    role=role,
-                )
-            )
-
-    base = fk['base']
-    floor = base.copy()
-    floor[2] = -0.74
-    link(floor, base, 0.045, [0.4, 0.45, 0.52, 1.0], 'stand')
+    """TX60 shapes on their joints, never stretched to hide a pose the arm cannot reach."""
+    turn, base = frame(side)
+    joints = state['joints_rad']
+    links = tx60.forward(joints)
+    pose = forward(side, joints)
+    cover = COVER_FLAGGED if state['flags'] else COVER
+    parts = [
+        dict(
+            kind='mesh',
+            mesh=f'tx60_{name}',
+            position=(base + turn @ position).tolist(),
+            rotation=(turn @ rotation).tolist(),
+            color=ALUMINIUM if name in ('link_5', 'link_6') else cover,
+        )
+        for name, position, rotation in zip(
+            MESH_NAMES, links['link_positions'], links['link_rotations'], strict=True
+        )
+    ]
+    # The stand and the racket handle are ours, not part of the robot.
+    height = base[2] - FLOOR_Z_M
     parts.append(
         dict(
             kind='box',
-            position=(floor + [0, 0, 0.02]).tolist(),
-            size=[0.14, 0.14, 0.035],
-            color=[0.4, 0.45, 0.52, 1.0],
+            position=[base[0], base[1], FLOOR_Z_M + height / 2],
+            size=[0.11, 0.11, height / 2],
+            color=STAND,
         )
     )
-    link(base, fk['elbow'], 0.052, blue, 'upper_arm')
-    link(fk['elbow'], fk['wrist'], 0.038, teal, 'forearm')
-    link(fk['wrist'], fk['tool'], 0.02, [0.6, 0.65, 0.7, 1.0], 'tool_mount')
-    for p in (base, fk['elbow'], fk['wrist']):
-        parts.append(
-            dict(kind='sphere', position=p.tolist(), radius=0.045, color=[1.0, 0.58, 0.13, 1.0])
-        )
-    # Short colored axes visualize wrist orientation and roll.
-    for j, color in enumerate(
-        ([1.0, 0.25, 0.25, 1.0], [0.25, 1.0, 0.25, 1.0], [0.25, 0.5, 1.0, 1.0])
-    ):
-        link(fk['wrist'], fk['wrist'] + 0.065 * fk['rotation'][:, j], 0.008, color, 'wrist_axis')
+    rods = [('handle', pose['flange'], pose['tool'], 0.012, ALUMINIUM)]
     if not state['reachable']:
-        link(fk['tool'], racket['position'], 0.006, [1.0, 0.1, 0.8, 1.0], 'unreachable_gap')
+        target = np.asarray(racket['position'], float)
+        rods.append(('unreachable_gap', pose['tool'], target, 0.006, MAGENTA))
+    for role, start, end, radius, color in rods:
+        parts.append(
+            dict(
+                kind='link',
+                a=start.tolist(),
+                b=end.tolist(),
+                radius=radius,
+                color=color,
+                role=role,
+            )
+        )
     return parts

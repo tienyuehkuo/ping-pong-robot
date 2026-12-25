@@ -7,7 +7,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
  const id=process.env.RALLY_RUN_ID||runs.find(r=>r.experiment==='rally')?.run_id;
  assert(id,'No completed rally recording');
  const run=await(await fetch(base+'/api/runs/'+id)).json();
- assert.equal(run.arm_kinematics.concept,'serial6');
+ assert.equal(run.arm_kinematics.concept,'staubli_tx60');
  assert(run.arm_kinematics.collision_status.startsWith('Not evaluated'));
  for(const s of run.samples){
   assert.deepEqual(Object.keys(s.arms).sort(),['-1','1']);
