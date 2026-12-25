@@ -71,18 +71,22 @@ nothing hides them: they can appear in front of an arm or the table.
   about 25 ms after it was taken. The pictures are compressed copies of the ones the
   controllers received. The TX60 arms are missing from them because the arms are
   added after the rally.
-- **Show directions measured by controller +X** and **−X** (cyan), one option for each
-  robot: what its estimator is given. A camera turns each
-  detected ball into two angles, which is a direction but not a distance. Both robots
-  measure all the time, whichever way the ball flies; that is how each one notices a
-  ball coming in. In the main view, each line starts at a camera and passes through
-  where it saw the ball, on to table height or 4 m. Lines come from each camera's three
-  newest pictures, older ones fainter, and are bright for a robot with a ball coming in
-  and faint for the other. In the camera views, a dot marks every measurement used for
-  the current incoming ball; dots clear at the hit or the next incoming ball.
-  The two lines need not meet at the ball: the cameras take pictures at different
-  times, each line appears after processing, and the ball keeps moving. The estimator
-  therefore fits a whole flight instead of crossing pairs of lines.
+- **Show directions measured by controller +X** and **−X**, one option for each robot:
+  every direction its cameras have measured since it last hit the ball. A camera turns
+  each detected ball into two angles, which is a direction but not a distance. Both
+  robots measure all the time, whichever way the ball flies; that is how each one
+  notices a ball coming in. In the main view, each line starts at a camera and passes
+  through where it saw the ball, on to table height or 4 m. The camera views show the
+  same measurements as dots.
+  - **Green** lines and dots are the ones the robot's current estimate was fitted to,
+    the same estimate as the green path. Before the bounce these are pictures from
+    safely before it. Once enough have come from after the bounce, only those count.
+  - **Cyan** ones were measured but not used: while the ball flies away, before the
+    first estimate, close to the bounce, or replaced by pictures from after the bounce.
+
+  Lines need not meet at the ball: the cameras take pictures at different times, each
+  line appears after processing, and the ball keeps moving. The estimator therefore
+  fits a whole flight instead of crossing pairs of lines.
 
 Bright lines lie ahead of the shown time and faint ones behind it. These overlays
 are computed after the rally ends and never reach a controller.

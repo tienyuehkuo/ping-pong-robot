@@ -79,6 +79,33 @@ def _hits(events, side):
     return [e['time_s'] for e in events if RACKET_SIDES.get(e['object']) == side]
 
 
+def _used_measurements(leg, estimate):
+    """The pictures an estimate was fitted to, from the estimator's own record.
+
+    Before the bounce it uses pictures from safely before it. Once enough have come from
+    after the bounce it uses only those; pictures close to the bounce are never used.
+    """
+    table_hit = estimate['result'].get('table_hit')
+    if table_hit is None:
+        return []
+    measured = [o for o in leg['observations'] if o['observation']['row'] is not None]
+    # The estimator's clock starts one second before the incoming ball does.
+    if table_hit['segment'] == 'post':
+        started_s = next(
+            job['start_s']
+            for job in leg['trace']
+            if job['stage'] == 'estimation' and job['version'] == estimate['observation_version']
+        )
+        return [
+            o['id']
+            for o in measured
+            if o['capture_s'] + 1 > table_hit['window_s'][1]
+            and o['available_s'] <= started_s + 1e-9
+        ]
+    used_s = np.asarray(table_hit['pre_capture_times_s'], float) - 1
+    return [o['id'] for o in measured if np.any(np.abs(used_s - o['capture_s']) < 1e-6)]
+
+
 def estimated_paths(legs, events):
     entries = []
     for leg in legs:
@@ -88,7 +115,15 @@ def estimated_paths(legs, events):
             begin_s = leg['origin_s'] + estimate['available_s']
             # An untrusted fit has no path, and still replaces the previous estimate.
             end_s = min(path[-1][0], hit_s) if path else hit_s
-            entries.append(dict(side=leg['side'], from_s=begin_s, to_s=end_s, path=path))
+            entries.append(
+                dict(
+                    side=leg['side'],
+                    from_s=begin_s,
+                    to_s=end_s,
+                    path=path,
+                    measurements=_used_measurements(leg, estimate) if path else [],
+                )
+            )
     return [entry for entry in _until_replaced(entries) if entry['path']]
 
 
@@ -143,37 +178,6 @@ def planned_racket_paths(racket_motion):
     )
 
 
-def incoming_measurements(legs, events):
-    """Where each robot measured one incoming ball, as its estimator was given it.
-
-    Each entry covers one incoming ball, from when the robot noticed it until its hit,
-    its next incoming ball, or the end of its time to hit.
-    """
-    entries = []
-    for leg in legs:
-        origin_s = leg['origin_s']
-        noticed_s = leg['incoming_detection']['available_s']
-        hit_s = next((t for t in _hits(events, leg['side']) if t > origin_s), np.inf)
-        measurements = [
-            dict(
-                camera=observation['camera'],
-                from_s=max(noticed_s, origin_s + observation['available_s']),
-                pixel=_rounded(observation['observation']['detection']['center']),
-            )
-            for observation in leg['observations']
-            if observation['observation']['row'] is not None
-        ]
-        entries.append(
-            dict(
-                side=leg['side'],
-                from_s=noticed_s,
-                to_s=min(hit_s, origin_s + leg['config']['hit_time_s']),
-                measurements=measurements,
-            )
-        )
-    return _until_replaced(entries)
-
-
 def rally_overlays(batch):
     return dict(
         camera=camera_projection(),
@@ -181,5 +185,5 @@ def rally_overlays(batch):
         estimated_paths=estimated_paths(batch['legs'], batch['events']),
         planned_strikes=planned_strikes(batch['legs'], batch['execution']),
         planned_racket_paths=planned_racket_paths(batch['racket_motion']),
-        incoming_measurements=incoming_measurements(batch['legs'], batch['events']),
+        racket_hits={str(side): _hits(batch['events'], side) for side in (1, -1)},
     )

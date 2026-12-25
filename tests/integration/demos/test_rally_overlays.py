@@ -119,40 +119,37 @@ def test_planned_racket_paths_are_the_commands_the_racket_followed():
         assert np.allclose(drawn, expected, atol=0.002)
 
 
-def seen(camera, available_s, row, center=(320.0, 240.0)):
-    detection = dict(center=center if row else None)
-    return dict(
-        camera=camera, available_s=available_s, observation=dict(row=row, detection=detection)
-    )
+def test_estimates_name_only_the_pictures_they_were_fitted_to():
+    def seen(name, capture_s, available_s, row=(3.0, 0.0, 0.0)):
+        return dict(
+            id=name, capture_s=capture_s, available_s=available_s, observation=dict(row=row)
+        )
 
+    def fitted(version, segment, pre, available_s):
+        entry = dict(estimate(available_s), observation_version=version)
+        entry['result']['table_hit'] = dict(
+            segment=segment, window_s=[1.25, 1.32], pre_capture_times_s=[1 + t for t in pre]
+        )
+        return entry
 
-def receiving_leg(origin_s, noticed_s, observations, side=1):
-    return leg(
-        side=side,
-        origin_s=origin_s,
-        config=dict(hit_time_s=1.2),
-        incoming_detection=dict(available_s=noticed_s),
-        observations=observations,
+    receiving = leg(
+        observations=[
+            seen('before', 0.10, 0.12),
+            seen('no ball', 0.15, 0.17, row=None),
+            seen('at the bounce', 0.29, 0.31),
+            seen('after', 0.33, 0.35),
+            seen('not processed yet', 0.36, 0.38),
+        ],
+        estimates=[fitted(1, 'pre', [0.10], 0.2), fitted(2, 'buffer', [0.10], 0.33)]
+        + [fitted(3, 'post', [0.10], 0.38)],
+        trace=[
+            dict(stage='estimation', version=version, start_s=start_s)
+            for version, start_s in ((1, 0.12), (2, 0.31), (3, 0.35))
+        ],
     )
-
-
-def test_incoming_measurements_cover_one_ball_and_skip_misses():
-    row = [np.pi, 0.0, 0.0]
-    legs = [
-        receiving_leg(1.0, 1.1, [seen(0, 0.05, row), seen(1, 0.2, row), seen(0, 0.3, None)]),
-        receiving_leg(2.0, 2.1, []),
-        receiving_leg(3.0, 3.1, []),
-    ]
-    entries = rally_overlays.incoming_measurements(
-        legs, [event('racket_geom', 1.5), event('racket_negative_geom', 1.2)]
-    )
-    # Ended by the hit, by the next incoming ball, and by the end of the time to hit.
-    assert np.allclose(
-        [(e['from_s'], e['to_s']) for e in entries], [(1.1, 1.5), (2.1, 3.1), (3.1, 4.2)]
-    )
-    # Pictures taken before the ball was noticed appear once it is.
-    assert [(m['camera'], m['from_s']) for m in entries[0]['measurements']] == [(0, 1.1), (1, 1.2)]
-    assert entries[0]['measurements'][0]['pixel'] == [320, 240]
+    paths = rally_overlays.estimated_paths([receiving], [event('racket_geom', 1.44)])
+    # The estimate made around the bounce still rests on the pictures from before it.
+    assert [p['measurements'] for p in paths] == [['before'], ['before'], ['after']]
 
 
 @pytest.mark.skipif(not os.getenv('TEST_NATIVE_RENDER'), reason='native render opt-in')

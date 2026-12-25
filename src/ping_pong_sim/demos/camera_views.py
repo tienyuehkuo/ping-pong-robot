@@ -49,7 +49,8 @@ def camera_views(batch):
     """Each camera's processed images in capture order, with the detector's answer for each.
 
     `from_s` is when detection finished, so a picture appears once the robot knows its
-    result. `line` is the direction measured from it. A slower earlier detection never makes a view step back to an older picture.
+    result. A slower earlier detection never makes a view step back to an older picture.
+    `line` is the direction measured from the picture.
     """
     views = []
     for side in (1, -1):
