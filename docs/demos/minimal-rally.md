@@ -75,18 +75,20 @@ nothing hides them: they can appear in front of an arm or the table.
   every direction its cameras have measured since it last hit the ball. A camera turns
   each detected ball into two angles, which is a direction but not a distance. Both
   robots measure all the time, whichever way the ball flies; that is how each one
-  notices a ball coming in. In the main view, each line starts at a camera and passes
-  through where it saw the ball, on to table height or 4 m. The camera views show the
-  same measurements as dots.
+  notices a ball coming in. In the main view, each line starts at a camera, follows
+  the measured direction and ends beside the simulated ball's position when the
+  picture was taken. Only that length comes from the simulation, to keep the view
+  clear; the robot never receives it. The camera views show the same measurements as
+  dots.
   - **Green** lines and dots are the ones the robot's current estimate was fitted to,
     the same estimate as the green path. Before the bounce these are pictures from
     safely before it. Once enough have come from after the bounce, only those count.
   - **Cyan** ones were measured but not used: while the ball flies away, before the
     first estimate, close to the bounce, or replaced by pictures from after the bounce.
 
-  Lines need not meet at the ball: the cameras take pictures at different times, each
-  line appears after processing, and the ball keeps moving. The estimator therefore
-  fits a whole flight instead of crossing pairs of lines.
+  Two cameras' lines need not meet: they take pictures at different times, and the ball
+  keeps moving. The estimator therefore fits a whole flight instead of crossing pairs
+  of lines. The newest line trails the ball because it appears after processing.
 
 Bright lines lie ahead of the shown time and faint ones behind it. These overlays
 are computed after the rally ends and never reach a controller.

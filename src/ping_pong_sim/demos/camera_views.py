@@ -1,7 +1,8 @@
 """What each robot's cameras saw, and where its own detector found the ball.
 
 Display only. The pictures are compressed copies of the images handed to the controllers,
-and the marks come from their recorded detections, never from the simulated ball.
+and the marks and directions come from their recorded detections. The simulated ball only
+sets how long each direction is drawn.
 """
 
 import io
@@ -10,8 +11,6 @@ import numpy as np
 from PIL import Image
 
 from ping_pong_sim.estimation.bearing_aero import directions
-
-SIGHT_LENGTH_M = 4.0
 
 
 def jpeg(image):
@@ -30,18 +29,16 @@ class CameraFilm:
         self.pictures[('camera', capture_id)] = jpeg(image)
 
 
-def sight_line(camera, row):
-    """The measured direction as a line from the camera.
+def sight_line(camera, row, ball):
+    """The measured direction as a line from the camera, ending beside the ball.
 
-    One camera cannot tell how far away the ball is, so the line does not stop at the
-    ball: it runs on to the height of the table top, or for a fixed length.
+    The direction is the robot's own measurement. One camera cannot tell how far away the
+    ball is, so only the drawn length comes from the simulated ball, to keep the view clear.
     """
     start = np.asarray(camera['position'], float)
     local = np.ravel(directions([row[0]], [row[1]]))
     direction = np.asarray(camera['rotation_to_world'], float) @ local
-    length = SIGHT_LENGTH_M
-    if direction[2] < 0:
-        length = min(length, start[2] / -direction[2])
+    length = max(0.0, (np.asarray(ball, float) - start) @ direction)
     return np.round([start, start + length * direction], 4).tolist()
 
 
@@ -53,6 +50,12 @@ def camera_views(batch):
     `line` is the direction measured from the picture.
     """
     views = []
+    sample_times = [sample['time_s'] for sample in batch.get('samples', [])]
+    positions = np.array([sample['position'] for sample in batch.get('samples', [])], float)
+
+    def ball_at(time_s):
+        return [np.interp(time_s, sample_times, axis) for axis in positions.T]
+
     for side in (1, -1):
         peer = batch.get('continuous_peers', {}).get(str(side), {})
         by_camera = {}
@@ -74,7 +77,9 @@ def camera_views(batch):
                         else [*detection['center'], detection['radius_px']],
                         line=None
                         if found['row'] is None
-                        else sight_line(peer['cameras'][camera], found['row']),
+                        else sight_line(
+                            peer['cameras'][camera], found['row'], ball_at(observation['capture_s'])
+                        ),
                     )
                 )
             label = f'Controller {"+X" if side == 1 else "−X"} · camera {camera + 1}'
