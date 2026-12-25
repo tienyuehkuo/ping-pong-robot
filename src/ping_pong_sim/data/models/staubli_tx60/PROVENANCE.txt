@@ -1,0 +1,11 @@
+Staubli TX60 visual meshes, unmodified.
+
+Source: https://github.com/ros-industrial/staubli_experimental
+Package: staubli_tx60_support (meshes/tx60/visual), version 0.1.0
+Revision: 256a71acea2161b64e12af1a6b925a7f26695007 (kinetic-devel)
+Author: Nils Melchert (Leibniz University Hannover)
+Licence: Apache 2.0, as stated in the package; see LICENSE
+
+The package bases its joint ranges, torques and speeds on the Staubli "TX series 60
+family - Instruction Manual", version D28082802D, 01/12/2016. The meshes are used for
+display only. This is not an endorsement by Staubli or ROS-Industrial.

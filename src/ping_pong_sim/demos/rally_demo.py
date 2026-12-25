@@ -259,14 +259,15 @@ def playback_camera():
 
 def render_playback(xml, samples, legs, *, events=(), progress=None, overlay_variants=False):
     """Native render-only replay; recorded poses never feed the controllers."""
-    model = m.MjModel.from_xml_string(xml)
+    from ping_pong_sim.simulation.rally_arm import arm_parts, with_arm_meshes
+
+    model = m.MjModel.from_xml_string(*with_arm_meshes(xml))
     data = m.MjData(model)
     camera = playback_camera()
     assets = {}
     in_flight = targets_in_flight(events, legs)
     from ping_pong_sim.demos.timing_render import add_target, add_path
     from ping_pong_sim.demos.arm_gallery import add_parts
-    from ping_pong_sim.simulation.rally_arm import arm_parts
 
     if progress is not None:
         progress(dict(stage='rendering', completed=0, total=len(samples)))
@@ -276,7 +277,8 @@ def render_playback(xml, samples, legs, *, events=(), progress=None, overlay_var
             m.mj_forward(model, data)
             renderer.update_scene(data, camera=camera)
             for side, state in sample.get('arms', {}).items():
-                add_parts(renderer.scene, arm_parts(int(side), state, sample['rackets'][side]))
+                parts = arm_parts(int(side), state, sample['rackets'][side])
+                add_parts(renderer.scene, parts, model)
             base_geoms = renderer.scene.ngeom
             targets = visible_targets(sample['time_s'], legs, in_flight)
             visibility = ((True, True), (True, False), (False, True), (False, False))

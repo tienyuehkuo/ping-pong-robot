@@ -2,13 +2,23 @@
 
 from copy import deepcopy
 import json
+from importlib.resources import files
 import os
+import mujoco as m
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 from ping_pong_sim.control.racket_motion import PersistentRacket
+from ping_pong_sim.demos.arm_gallery import add_parts
 from ping_pong_sim.simulation import tx60
-from ping_pong_sim.simulation.rally_arm import HANDLE_M, arm_parts, attach_arms, follow, forward
+from ping_pong_sim.simulation.rally_arm import (
+    HANDLE_M,
+    arm_parts,
+    attach_arms,
+    follow,
+    forward,
+    with_arm_meshes,
+)
 
 
 def fixture():
@@ -17,8 +27,8 @@ def fixture():
     result = []
     for t in np.linspace(0, 0.5, 121):
         sample = dict(time_s=float(t), qpos=[1, 2, 3], position=[9, 8, 7], rackets={})
-        for side, m in motion.items():
-            s, _ = m.evaluate(t)
+        for side, racket_motion in motion.items():
+            s, _ = racket_motion.evaluate(t)
             sample['rackets'][str(side)] = dict(
                 position=s.position.tolist(),
                 quaternion=np.roll(Rotation.from_matrix(s.rotation).as_quat(), 1).tolist(),
@@ -100,9 +110,37 @@ def test_unreachable_racket_shows_a_gap_instead_of_stretched_links():
         if 'role' in part
     }
     assert np.isclose(lengths['unreachable_gap'], state['position_error_m'])
-    assert np.isclose(lengths['forearm'], tx60.FOREARM_M)
     assert np.isclose(lengths['handle'], HANDLE_M)
-    assert np.isclose(lengths['upper_arm'], np.hypot(tx60.UPPER_ARM_M, tx60.FOREARM_OFFSET_M))
+
+
+def test_arm_shapes_add_nothing_to_the_physics():
+    from ping_pong_sim.simulation.rally_world import RallyWorld
+
+    xml = RallyWorld(20261207, 0).xml
+    plain = m.MjModel.from_xml_string(xml)
+    playback = m.MjModel.from_xml_string(*with_arm_meshes(xml))
+    assert (playback.nbody, playback.ngeom, playback.nq) == (plain.nbody, plain.ngeom, plain.nq)
+    assert playback.nmesh == plain.nmesh + 7
+
+
+def test_shapes_are_drawn_where_the_joints_put_them():
+    """Each drawn vertex must be the published mesh vertex carried by its link."""
+    model = m.MjModel.from_xml_string(*with_arm_meshes('<mujoco><worldbody/></mujoco>'))
+    scene = m.MjvScene(model, maxgeom=50)
+    state = dict(joints_rad=[0.3, 0.8, 1.1, 0.2, 0.4, -0.3], flags=[], reachable=True)
+    parts = [p for p in arm_parts(1, state, {}) if p['kind'] == 'mesh']
+    add_parts(scene, parts, model)
+    folder = files('ping_pong_sim.data').joinpath('models/staubli_tx60')
+    for part, geom in zip(parts, scene.geoms, strict=False):
+        raw = folder.joinpath(part['mesh'].removeprefix('tx60_') + '.stl').read_bytes()
+        corners = np.frombuffer(raw[84:], np.dtype('<12f4,<u2'))['f0'][:, 3:].reshape(-1, 3)
+        expected = part['position'] + corners @ np.transpose(part['rotation'])
+        mesh = model.mesh(part['mesh'])
+        start, count = mesh.vertadr[0], mesh.vertnum[0]
+        drawn = geom.pos + model.mesh_vert[start : start + count] @ geom.mat.T
+        assert geom.dataid == 2 * mesh.id
+        np.testing.assert_allclose(drawn.min(0), expected.min(0), atol=1e-5)
+        np.testing.assert_allclose(drawn.max(0), expected.max(0), atol=1e-5)
 
 
 def test_invalid_inputs_and_chronology_rejected():

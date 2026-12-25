@@ -35,11 +35,31 @@ def _add(scene, kind, size, position, rotation, color):
     return geom
 
 
-def add_parts(scene, parts):
+def _add_mesh(scene, model, part):
+    """MuJoCo recentres meshes when loading them, so undo that shift when placing one."""
+    mesh = model.mesh(part['mesh']).id
+    recentred = np.empty(9)
+    m.mju_quat2Mat(recentred, model.mesh_quat[mesh])
+    rotation = np.asarray(part['rotation'])
+    geom = _add(
+        scene,
+        m.mjtGeom.mjGEOM_MESH,
+        np.ones(3),
+        part['position'] + rotation @ model.mesh_pos[mesh],
+        rotation @ recentred.reshape(3, 3),
+        part['color'],
+    )
+    geom.dataid = 2 * mesh
+
+
+def add_parts(scene, parts, model=None):
+    """Draw decorative parts; mesh parts need the model that holds their assets."""
     for part in parts:
         kind = part['kind']
         color = part['color']
-        if kind == 'link':
+        if kind == 'mesh':
+            _add_mesh(scene, model, part)
+        elif kind == 'link':
             a, b = np.asarray(part['a']), np.asarray(part['b'])
             d = b - a
             length = np.linalg.norm(d)

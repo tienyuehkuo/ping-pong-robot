@@ -6,6 +6,8 @@ and the arm's eight configurations, to find a smooth motion for the whole record
 Joint ranges and speeds are only reported, never enforced.
 """
 
+from importlib.resources import files
+import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
 from ping_pong_sim.physics.world_profile import WORLD_PROFILE
@@ -26,8 +28,8 @@ TABLE_WEIGHT = 3e3
 SCOPE = (
     'Offline kinematic followers of recorded racket poses with Staubli TX60 dimensions. '
     'Arms do not affect ball physics or controller RGB. No actuator dynamics, enforced '
-    'limits, certified bounds or hardware validation. Joint ranges and speeds come from a '
-    'community TX60 model, not an official manual. '
+    'limits, certified bounds or hardware validation. Joint ranges and speeds come from '
+    'ROS-Industrial, which cites the Staubli instruction manual. '
     'Sampled derivatives do not certify between-frame continuity or extrema.'
 )
 
@@ -240,50 +242,70 @@ def attach_arms(samples):
     )
 
 
-GREY = [0.4, 0.45, 0.52, 1.0]
-SILVER = [0.6, 0.65, 0.7, 1.0]
+MESH_NAMES = ('base_link', *(f'link_{i}' for i in range(1, 7)))
+COVER = [1.0, 0.61, 0.0, 1.0]
+COVER_FLAGGED = [0.95, 0.18, 0.23, 1.0]
+ALUMINIUM = [0.53, 0.52, 0.51, 1.0]
+STAND = [0.4, 0.45, 0.52, 1.0]
 MAGENTA = [1.0, 0.1, 0.8, 1.0]
 
 
+def with_arm_meshes(xml):
+    """The playback model plus the TX60 shapes as unused assets: no bodies, no collisions."""
+    root = ET.fromstring(xml)
+    asset = root.find('asset')
+    if asset is None:
+        asset = ET.SubElement(root, 'asset')
+    folder = files('ping_pong_sim.data').joinpath('models/staubli_tx60')
+    contents = {}
+    for name in MESH_NAMES:
+        ET.SubElement(asset, 'mesh', name=f'tx60_{name}', file=f'tx60_{name}.stl')
+        contents[f'tx60_{name}.stl'] = folder.joinpath(f'{name}.stl').read_bytes()
+    return ET.tostring(root, encoding='unicode'), contents
+
+
 def arm_parts(side, state, racket):
-    """Simple shapes with TX60 dimensions, never stretched to hide a pose it cannot reach."""
-    pose = forward(side, state['joints_rad'])
-    flagged = bool(state['flags'])
-    upper = [0.95, 0.18, 0.23, 1.0] if flagged else [0.15, 0.65, 0.95, 1.0]
-    fore = [1.0, 0.58, 0.13, 1.0] if flagged else [0.1, 0.85, 0.68, 1.0]
-    base = pose['base']
-    floor = np.array([base[0], base[1], FLOOR_Z_M])
+    """TX60 shapes on their joints, never stretched to hide a pose the arm cannot reach."""
+    turn, base = frame(side)
+    joints = state['joints_rad']
+    links = tx60.forward(joints)
+    pose = forward(side, joints)
+    cover = COVER_FLAGGED if state['flags'] else COVER
     parts = [
         dict(
-            kind='box',
-            position=(floor + [0, 0, 0.02]).tolist(),
-            size=[0.18, 0.18, 0.02],
-            color=GREY,
+            kind='mesh',
+            mesh=f'tx60_{name}',
+            position=(base + turn @ position).tolist(),
+            rotation=(turn @ rotation).tolist(),
+            color=ALUMINIUM if name in ('link_5', 'link_6') else cover,
+        )
+        for name, position, rotation in zip(
+            MESH_NAMES, links['link_positions'], links['link_rotations'], strict=True
         )
     ]
-
-    def link(start, end, radius, color, role):
-        if np.linalg.norm(end - start) > 1e-9:
-            parts.append(
-                dict(
-                    kind='link',
-                    a=start.tolist(),
-                    b=end.tolist(),
-                    radius=radius,
-                    color=color,
-                    role=role,
-                )
-            )
-
-    link(floor, base, 0.075, GREY, 'stand')
-    link(base, pose['shoulder'], 0.085, upper, 'base_column')
-    # The upper arm runs beside the shoulder and elbow, as on the real robot.
-    link(pose['shoulder'], pose['upper_arm_start'], 0.07, upper, 'shoulder')
-    link(pose['upper_arm_start'], pose['upper_arm_end'], 0.06, upper, 'upper_arm')
-    link(pose['upper_arm_end'], pose['elbow'], 0.06, fore, 'elbow')
-    link(pose['elbow'], pose['wrist'], 0.05, fore, 'forearm')
-    link(pose['wrist'], pose['flange'], 0.035, SILVER, 'wrist')
-    link(pose['flange'], pose['tool'], 0.012, SILVER, 'handle')
+    # The stand and the racket handle are ours, not part of the robot.
+    height = base[2] - FLOOR_Z_M
+    parts.append(
+        dict(
+            kind='box',
+            position=[base[0], base[1], FLOOR_Z_M + height / 2],
+            size=[0.11, 0.11, height / 2],
+            color=STAND,
+        )
+    )
+    rods = [('handle', pose['flange'], pose['tool'], 0.012, ALUMINIUM)]
     if not state['reachable']:
-        link(pose['tool'], np.asarray(racket['position'], float), 0.006, MAGENTA, 'unreachable_gap')
+        target = np.asarray(racket['position'], float)
+        rods.append(('unreachable_gap', pose['tool'], target, 0.006, MAGENTA))
+    for role, start, end, radius, color in rods:
+        parts.append(
+            dict(
+                kind='link',
+                a=start.tolist(),
+                b=end.tolist(),
+                radius=radius,
+                color=color,
+                role=role,
+            )
+        )
     return parts

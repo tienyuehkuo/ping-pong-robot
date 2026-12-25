@@ -20,11 +20,12 @@ in the controllers' camera images. The moving racket is what hits the ball.
 | Flange to racket centre (our choice) | 0.22 m, handle in the plane of the face |
 | Base plate (our choice) | 0.28 m behind the table edge, level with its surface |
 
-The arm figures come from the community
-[staubli_description](https://github.com/isri-aist/staubli_description) model
-(revision `10ad56d3`), not from an official Stäubli manual. That model states no
-licence, so none of its files are included here. The shapes drawn are simple
-capsules with those lengths; their thickness is approximate.
+The arm figures and the 3D shapes come from ROS-Industrial's
+[staubli_tx60_support](https://github.com/ros-industrial/staubli_experimental)
+package (Apache 2.0), which cites Stäubli's TX60 instruction manual, D28082802D. We
+have not read that manual ourselves. The seven shape files, their licence and exact
+revision are in `src/ping_pong_sim/data/models/staubli_tx60/`. The stand, the racket
+handle and its attachment are ours; the paper's text does not describe its own.
 
 ## How an arm follows its racket
 
@@ -39,7 +40,7 @@ The code is in `simulation/tx60.py` (geometry) and `simulation/rally_arm.py`
 
 ## Colours and warnings
 
-Blue and green links have no warnings. Red and orange links have at least one:
+A yellow arm has no warnings. A red arm has at least one:
 
 - `unreachable`: the racket is beyond the arm. Links are never stretched; a magenta
   line shows the gap to the racket.

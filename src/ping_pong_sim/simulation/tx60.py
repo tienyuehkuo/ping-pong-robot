@@ -1,9 +1,9 @@
 """Staubli TX60 arm geometry: joint angles to poses and back, for many poses at once.
 
-Joint offsets, ranges and speeds are the published figures collected in the community
-model https://github.com/isri-aist/staubli_description (revision 10ad56d3). They have
-not been checked against an official Staubli manual. Lengths are in metres, angles in
-radians, and the arm frame has its origin at the base plate with z up.
+Joint offsets, ranges and speeds are those of ROS-Industrial's staubli_tx60_support, which
+cites the Staubli instruction manual D28082802D; we have not read the manual itself. See
+data/models/staubli_tx60/PROVENANCE.txt. Lengths are in metres, angles in radians, and
+the arm frame has its origin at the base plate with z up.
 """
 
 from itertools import product
@@ -34,16 +34,29 @@ def forward(joints):
     """Elbow, wrist centre, flange and orientations for joint angles of shape (..., 6)."""
     q = np.moveaxis(np.asarray(joints, float), -1, 0)
     shoulder = np.array([0.0, 0.0, SHOULDER_HEIGHT_M])
-    upper = _rotation('z', q[0]) @ _rotation('y', q[1])
+    turret = _rotation('z', q[0])
+    upper = turret @ _rotation('y', q[1])
     fore = upper @ _rotation('y', q[2])
-    flange_rotation = fore @ _rotation('z', q[3]) @ _rotation('y', q[4]) @ _rotation('z', q[5])
+    forearm_roll = fore @ _rotation('z', q[3])
+    hand = forearm_roll @ _rotation('y', q[4])
+    flange_rotation = hand @ _rotation('z', q[5])
     elbow = shoulder + upper @ np.array([0.0, FOREARM_OFFSET_M, UPPER_ARM_M])
     wrist = elbow + FOREARM_M * fore[..., 2]
+    shoulder = np.broadcast_to(shoulder, elbow.shape)
+    flange = wrist + FLANGE_M * flange_rotation[..., 2]
+    fixed = np.broadcast_to(np.eye(3), turret.shape)
     return dict(
-        shoulder=np.broadcast_to(shoulder, elbow.shape),
+        shoulder=shoulder,
         elbow=elbow,
         wrist=wrist,
-        flange=wrist + FLANGE_M * flange_rotation[..., 2],
+        flange=flange,
+        # Frames of the base and links 1 to 6, in which their meshes are defined.
+        link_positions=np.stack(
+            [np.zeros_like(elbow), shoulder, shoulder, elbow, elbow, wrist, flange], axis=-2
+        ),
+        link_rotations=np.stack(
+            [fixed, turret, upper, fore, forearm_roll, hand, flange_rotation], axis=-3
+        ),
         joint_2_axis=upper[..., 1],
         rotation=flange_rotation,
     )
