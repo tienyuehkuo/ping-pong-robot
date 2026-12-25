@@ -79,6 +79,38 @@ def _hits(events, side):
     return [e['time_s'] for e in events if RACKET_SIDES.get(e['object']) == side]
 
 
+def _used_measurements(leg, estimate):
+    """The pictures an estimate was fitted to, from the estimator's own record.
+
+    Before the bounce it uses pictures from safely before it. The first few from after the
+    bounce then correct that forecast, so both count. Once there are enough for a fit of
+    their own, only those count. Pictures close to the bounce are never used.
+    """
+    result = estimate['result']
+    table_hit = result.get('table_hit')
+    if table_hit is None:
+        return []
+    measured = [o for o in leg['observations'] if o['observation']['row'] is not None]
+    # The estimator's clock starts one second before the incoming ball does.
+    before_s = np.asarray(table_hit['pre_capture_times_s'], float) - 1
+    before = [o['id'] for o in measured if np.any(np.abs(before_s - o['capture_s']) < 1e-6)]
+    refitted = table_hit['segment'] == 'post'
+    correction = result.get('receive', {}).get('correction') or {}
+    if not refitted and not correction.get('observations'):
+        return before
+    started_s = next(
+        job['start_s']
+        for job in leg['trace']
+        if job['stage'] == 'estimation' and job['version'] == estimate['observation_version']
+    )
+    after = [
+        o['id']
+        for o in measured
+        if o['capture_s'] + 1 > table_hit['window_s'][1] and o['available_s'] <= started_s + 1e-9
+    ]
+    return after if refitted else before + after
+
+
 def estimated_paths(legs, events):
     entries = []
     for leg in legs:
@@ -88,7 +120,15 @@ def estimated_paths(legs, events):
             begin_s = leg['origin_s'] + estimate['available_s']
             # An untrusted fit has no path, and still replaces the previous estimate.
             end_s = min(path[-1][0], hit_s) if path else hit_s
-            entries.append(dict(side=leg['side'], from_s=begin_s, to_s=end_s, path=path))
+            entries.append(
+                dict(
+                    side=leg['side'],
+                    from_s=begin_s,
+                    to_s=end_s,
+                    path=path,
+                    measurements=_used_measurements(leg, estimate) if path else [],
+                )
+            )
     return [entry for entry in _until_replaced(entries) if entry['path']]
 
 
@@ -150,4 +190,5 @@ def rally_overlays(batch):
         estimated_paths=estimated_paths(batch['legs'], batch['events']),
         planned_strikes=planned_strikes(batch['legs'], batch['execution']),
         planned_racket_paths=planned_racket_paths(batch['racket_motion']),
+        racket_hits={str(side): _hits(batch['events'], side) for side in (1, -1)},
     )

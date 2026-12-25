@@ -35,13 +35,15 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const showBallState = element({checked: false}), showEstimate = element({checked: false});
   const showRacketPlan = element({checked: false}), strokes = [];
   const showCameras = element({checked: false}), cameraViews = element({hidden: true});
+  const showPositiveDirections = element({checked: false}), showNegativeDirections = element({checked: false});
+  // The other robot's sample picture 'd', with its ball at x = 9, is left out of these records.
   const pictures = [], marks = [];
-  const cameraPaint = {drawImage: image => pictures.push(image.src), clearRect() {}, save() {}, restore() {},
-    beginPath() {}, stroke() {}, arc: (x, y, radius) => marks.push([x, y, radius])};
+  const cameraPaint = {drawImage: image => image.src.endsWith('id=d') || pictures.push(image.src), clearRect() {}, save() {}, restore() {},
+    beginPath() {}, stroke() {}, fill() {}, arc: (x, y, radius) => x === 9.5 || marks.push([x, y, radius])};
   const drawing = {drawImage: image => draws.push(image.src), save() {}, restore() {}, beginPath() {}, moveTo() {},
     lineTo() {}, fill() {}, setLineDash() {}, stroke() {strokes.push(this.strokeStyle);},};
   const viewport = {getContext: () => drawing};
-  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, showCameras, cameraViews, generationProgress, progress, progressLabel,
+  const elements = {generate: button, view: viewport, playback, timeline, showPath, showTarget, showBallState, showEstimate, showRacketPlan, showCameras, showPositiveDirections, showNegativeDirections, cameraViews, generationProgress, progress, progressLabel,
     controllerTimelines, controllerTracks, controllerTime, controllerDuration};
   const sandbox = {
     document: {getElementById: id => elements[id], createElement: () => element({getContext: () => cameraPaint}), addEventListener() {}},
@@ -60,13 +62,15 @@ const script = html.split('<script>')[1].split('</script>')[0];
           camera: {position: [0, -5, 0], right: [1, 0, 0], up: [0, 0, 1], forward: [0, 1, 0], focal_px: 400, width: 640, height: 400},
           ball: Array.from({length: 61}, () => [0, 0, 0.3, 5, 0, 1, 0, 62.8, 0]),
           estimated_paths: [
-            {side: 1, from_s: 0.2, to_s: 0.4, path: [[0.1, 0, 0, 0, 2, 0, 0, 0, 30, 0], [0.6, 1, 0, 0, 2, 0, -5, 0, 30, 0]]},
-            {side: 1, from_s: 0.4, to_s: 0.6, path: [[0.3, 0, 0, 0, 3, 0, 0, 0, 30, 0], [0.6, 1, 0, 0.2, 3, 0, 0, 0, 30, 0]]}],
+            {side: 1, from_s: 0.2, to_s: 0.4, measurements: ['a'], path: [[0.1, 0, 0, 0, 2, 0, 0, 0, 30, 0], [0.6, 1, 0, 0, 2, 0, -5, 0, 30, 0]]},
+            {side: 1, from_s: 0.4, to_s: 0.6, measurements: ['c'], path: [[0.3, 0, 0, 0, 3, 0, 0, 0, 30, 0], [0.6, 1, 0, 0.2, 3, 0, 0, 0, 30, 0]]}],
           planned_strikes: [{side: 1, from_s: 0.3, to_s: 0.5, contact: [1, 0, 0.2], velocity: [-2, 0, 1], normal: [-1, 0, 0]}],
+          racket_hits: {'1': [0.32], '-1': []},
           planned_racket_paths: [{side: 1, from_s: 0.3, to_s: 0.5, path: [[0.3, 1, 0, 0], [0.5, 1, 0, 1]]}],
         },
         camera_views: [{side: 1, camera: 0, label: 'Controller +X · camera 1', frames: [
-          {id: 'a', from_s: 0.1, ball: [100, 50, 4]}, {id: 'b', from_s: 0.2, ball: null}, {id: 'c', from_s: 0.3, ball: [200, 60, 20]}]}],
+          {id: 'a', capture_s: 0.08, from_s: 0.1, ball: [100, 50, 4], line: [[0, 0, 1], [1, 0, 0]]}, {id: 'b', capture_s: 0.18, from_s: 0.2, ball: null, line: null}, {id: 'c', capture_s: 0.28, from_s: 0.3, ball: [200, 60, 20], line: [[0, 0, 1], [1, 0, 0]]}]},
+          {side: -1, camera: 0, label: 'Controller −X · camera 1', frames: [{id: 'd', capture_s: 0.08, from_s: 0.1, ball: [9, 9, 4], line: [[0, 0, 1], [1, 0, 0]]}]}],
         controller_timelines: [1, -1].map(side => ({side, label: 'Controller ' + side, intervals: [
           {stage: 'detection', start_s: 0.1, end_s: 0.2},
           {stage: 'estimation', start_s: 0.15, end_s: 0.4},
@@ -317,6 +321,22 @@ const script = html.split('<script>')[1].split('</script>')[0];
   const shownPictures = pictures.length;
   seekTo(0.4);
   assert.equal(pictures.length, shownPictures, 'An unchanged picture is not redrawn');
+  const drawnBy = action => {marks.length = strokes.length = 0; action(); return [marks.length, strokes.length];};
+  const toggleDirections = (checked, option = showPositiveDirections) => () => {option.checked = checked; option.events.change();};
+  showRacketPlan.checked = false;
+  const cyan = '#00e5ff', green = '#a6ff4d';
+  seekTo(0.15);
+  assert.deepEqual(drawnBy(toggleDirections(true)), [2, 1], 'One line, with its dot and the ball mark');
+  assert.deepEqual(strokes, [cyan], 'A measurement no estimate has used');
+  drawnBy(() => seekTo(0.31));
+  assert.deepEqual(strokes, [cyan, green], 'Every line stays, and the one the estimate used is drawn on top');
+  assert.deepEqual(drawnBy(() => seekTo(0.35)), [1, 0], 'All of them clear at that robot\'s hit');
+  drawnBy(toggleDirections(false));
+  assert.deepEqual(strokes, [], 'Each robot has its own option');
+  drawnBy(toggleDirections(true, showNegativeDirections));
+  assert.deepEqual(strokes, [cyan], 'The other robot keeps its line through this one\'s hit');
+  toggleDirections(false, showNegativeDirections)();
+  showRacketPlan.checked = true; seekTo(0.4);
   showCameras.checked = false; showCameras.events.change();
   assert.equal(cameraViews.hidden, true);
   assert.deepEqual([...vm.runInContext('rowAt([[0, 0, 0, 0, 2], [1, 4, 0, 0, 6]], 0.25)', sandbox)], [0.25, 1, 0, 0, 3]);

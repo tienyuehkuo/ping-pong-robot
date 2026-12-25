@@ -1,15 +1,20 @@
 """Live overlays replay recorded beliefs and plans without inventing or leaking any."""
 
 import os
+from types import SimpleNamespace
 
 import mujoco as m
 import numpy as np
 import pytest
 
+from ping_pong_sim.control.controller_callbacks import controller_callbacks
 from ping_pong_sim.control.racket_motion import PersistentRacket
+from ping_pong_sim.control.timing_config import TimingConfig
 from ping_pong_sim.demos import rally_overlays
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
 from ping_pong_sim.demos.rally_demo import VIEW_HEIGHT, VIEW_WIDTH, playback_camera
+from ping_pong_sim.estimation.multiview_bearing import Observer
+from ping_pong_sim.simulation.return_execution import execute_return
 
 TIMES = [0.3, 0.4, 0.5]
 
@@ -117,6 +122,62 @@ def test_planned_racket_paths_are_the_commands_the_racket_followed():
         rows = np.array(path['path'])
         drawn = [np.interp(time_s, rows[:, 0], rows[:, axis]) for axis in (1, 2, 3)]
         assert np.allclose(drawn, expected, atol=0.002)
+
+
+def test_estimates_name_every_picture_the_estimator_used():
+    """Real estimator, fed bearings to an independently simulated ball at three stages."""
+    config = TimingConfig(receive_after_bounce=True, hit_time_s=1.2)
+    flight = execute_return(20261207, 0, [], config, follow=0.05)
+    observers = [Observer([2.25, -0.6, 0.85]), Observer([2.25, 0.6, 0.85], clock_offset_s=0.023)]
+    observations = []
+    for camera, observer in enumerate(observers):
+        for index, time_s in enumerate(np.arange(0.007 * camera, 0.75, 1 / 30)):
+            ball = [
+                np.interp(time_s, flight['times'], p) for p in np.transpose(flight['positions'])
+            ]
+            ray = (np.array(ball) - observer.position) @ observer.rotation_to_world
+            ray /= np.linalg.norm(ray)
+            row = [np.arccos(-ray[2]), np.arctan2(ray[1], ray[0]), 1 + time_s]
+            row[2] -= observer.clock_offset_s
+            observations.append(
+                dict(
+                    id=f'{camera}:{index}',
+                    camera=camera,
+                    capture_s=time_s,
+                    available_s=time_s + 0.02,
+                    observation=dict(row=row),
+                )
+            )
+    observations.sort(key=lambda o: o['capture_s'])
+    solve = controller_callbacks(
+        [SimpleNamespace(observer=observer) for observer in observers], config, True, None
+    )['solve']
+    used, results = [], []
+    for version, start_s in enumerate((0.25, 0.57, 0.77)):
+        result, _ = solve([o for o in observations if o['available_s'] <= start_s])
+        receiving = leg(
+            observations=observations,
+            trace=[dict(stage='estimation', version=version, start_s=start_s)],
+        )
+        results.append(result)
+        used.append(
+            rally_overlays._used_measurements(
+                receiving, dict(result=result, observation_version=version)
+            )
+        )
+    before, corrected, refitted = used
+    assert [r['table_hit']['segment'] for r in results] == ['pre', 'buffer', 'post']
+    correction = results[1]['receive']['correction']
+    assert correction['source'] == 'sparse_camera_rebound_map' and correction['observations'] > 0
+    # The first pictures after the bounce count together with those behind the forecast.
+    assert set(before) <= set(corrected)
+    assert len(corrected) == results[1]['table_hit']['retained_pre'] + correction['observations']
+    # Then a fit of their own replaces the forecast, and only they count.
+    assert not set(before) & set(refitted) and set(corrected) & set(refitted)
+    assert [len(before), len(refitted)] == [
+        results[0]['table_hit']['retained_pre'],
+        results[2]['table_hit']['retained_post'],
+    ]
 
 
 @pytest.mark.skipif(not os.getenv('TEST_NATIVE_RENDER'), reason='native render opt-in')

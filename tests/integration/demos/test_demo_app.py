@@ -95,7 +95,7 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
         document = Document()
         document.feed(response.read().decode())
     visible = [(tag, attrs) for tag, attrs in document.tags if tag in ('button', 'canvas', 'input')]
-    assert len(visible) == 10
+    assert len(visible) == 12
     assert visible[0] == ('button', dict(id='generate', type='button'))
     assert visible[1][0] == 'canvas' and visible[1][1]['id'] == 'view'
     assert visible[2] == ('button', dict(id='playback', type='button', disabled=None))
@@ -118,6 +118,8 @@ def test_default_page_has_generate_viewport_and_time_controls(demo):
         ('input', dict(id='showEstimate', type='checkbox')),
         ('input', dict(id='showRacketPlan', type='checkbox')),
         ('input', dict(id='showCameras', type='checkbox')),
+        ('input', dict(id='showPositiveDirections', type='checkbox')),
+        ('input', dict(id='showNegativeDirections', type='checkbox')),
     ]
     assert all(
         tag

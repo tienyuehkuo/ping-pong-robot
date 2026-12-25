@@ -43,7 +43,7 @@ each controller flight, and a struck ball's target stays until just after landin
 
 ### Velocity, spin, estimates and plans
 
-Three further checkboxes start disabled. The page draws them over the native
+Further checkboxes start disabled. The page draws them over the native
 frame from data saved with the recording, so they add no rendered variants, and
 nothing hides them: they can appear in front of an arm or the table.
 
@@ -71,6 +71,25 @@ nothing hides them: they can appear in front of an arm or the table.
   about 25 ms after it was taken. The pictures are compressed copies of the ones the
   controllers received. The TX60 arms are missing from them because the arms are
   added after the rally.
+- **Show directions measured by controller +X** and **−X**, one option for each robot:
+  every direction its cameras have measured since it last hit the ball. A camera turns
+  each detected ball into two angles, which is a direction but not a distance. Both
+  robots measure all the time, whichever way the ball flies; that is how each one
+  notices a ball coming in. In the main view, each line starts at a camera, follows
+  the measured direction and ends beside the simulated ball's position when the
+  picture was taken. Only that length comes from the simulation, to keep the view
+  clear; the robot never receives it. The camera views show the same measurements as
+  dots.
+  - **Green** lines and dots are the ones the robot's current estimate was fitted to,
+    the same estimate as the green path. Before the bounce these are pictures from
+    safely before it. The first few from after the bounce correct that forecast, so both
+    count. Once there are enough for a fit of their own, only those count.
+  - **Cyan** ones were measured but not used: while the ball flies away, before the
+    first estimate, close to the bounce, or replaced by pictures from after the bounce.
+
+  Two cameras' lines need not meet: they take pictures at different times, and the ball
+  keeps moving. The estimator therefore fits a whole flight instead of crossing pairs
+  of lines. The newest line trails the ball because it appears after processing.
 
 Bright lines lie ahead of the shown time and faint ones behind it. These overlays
 are computed after the rally ends and never reach a controller.

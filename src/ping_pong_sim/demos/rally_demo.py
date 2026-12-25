@@ -99,6 +99,13 @@ def _make_batch(config, *, progress=None):
             observations=peer.observations,
             incoming_events=peer.detection_events,
             trace=peer.trace,
+            cameras=[
+                dict(
+                    position=camera.observer.position.tolist(),
+                    rotation_to_world=camera.observer.rotation_to_world.tolist(),
+                )
+                for camera in peer.cameras
+            ],
         )
         for side, peer in peers.items()
     }
