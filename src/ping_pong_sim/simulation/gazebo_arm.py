@@ -140,13 +140,19 @@ class ArmRacket(CommandedRacket):
     def __init__(self, side):
         super().__init__(side)
         ready = self.motion.ready
-        self.arm = ArmMotion(side, ready.position, ready.rotation[:, 2])
-        self.targets = []
-        self.next_index = 0
-        self.joints = self.arm.ready
-        self.speeds = np.zeros(6)
+        self._start_at(ready.position, ready.rotation[:, 2])
         self.path = []
         self.joint_links = None
+
+    def _start_at(self, position, normal):
+        self.arm = ArmMotion(self.side, position, normal)
+        self.targets, self.next_index = [], 0
+        self.joints, self.speeds = self.arm.ready, np.zeros(6)
+
+    def hold(self, position, normal):
+        """Start the game with the racket held here, instead of at the ready position."""
+        super().hold(position, normal)
+        self._start_at(np.asarray(position, float), np.asarray(normal, float))
 
     def connect(self, world, ecm):
         from gz.sim import Joint, Model

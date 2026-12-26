@@ -66,6 +66,18 @@ def test_joints_stay_smooth_when_the_racket_turns_steeply_upwards():
     assert held['tool'] == pytest.approx(np.array([place for place, _ in free]), abs=1e-6)
 
 
+@pytest.mark.parametrize('side', [1, -1])
+def test_an_arm_holds_its_racket_where_asked(side):
+    position, normal = [side * 1.5, side * 0.1, 0.3], [-side * 0.8, 0.0, 0.6]
+    racket = gazebo_arm.ArmRacket(side)
+    racket.hold(position, normal)
+    # The model starts in this pose, so the racket does not have to travel there.
+    for joints in (racket.arm.ready, racket.next_target(-1.0), racket.next_target(0.5)):
+        held = forward(side, joints)
+        assert held['tool'] == pytest.approx(position, abs=1e-6)
+        assert held['normal'] == pytest.approx(normal, abs=1e-6)
+
+
 def test_a_cancelled_preparation_brings_the_arm_back():
     commands = [(0.05, swing(1, 'prepare')), (0.2, dict(kind='cancel_preparation'))]
     joints = np.array(play(gazebo_arm.ArmRacket(1), commands, 0.6))
