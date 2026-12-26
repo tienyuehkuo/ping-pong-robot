@@ -67,7 +67,7 @@ class CameraView {
     this.picture = null;
     this.sightLines = [];  // Oldest first.
     this.changed = false;
-    this.stats = stats[this.camera] = {pictures: 0, answers: 0, drawn: 0, stamp: null, circles: 0, bold: 0};
+    this.stats = stats[this.camera] = {pictures: 0, answers: 0, drawn: 0, circles: 0};
   }
 
   async follow() {
@@ -88,16 +88,16 @@ class CameraView {
       const sizes = new DataView((await bytes.take(SIZES_BYTES)).buffer);
       const record = JSON.parse(new TextDecoder().decode(await bytes.take(sizes.getUint32(0))));
       const data = await bytes.take(sizes.getUint32(4));
-      if (record.kind === 'picture') await this.show(record.stamp, data);
+      if (record.kind === 'picture') await this.show(data);
       else this.hear(record);
       this.changed = true;
     }
   }
 
-  async show(stamp, jpeg) {
+  async show(jpeg) {
     const image = await createImageBitmap(new Blob([jpeg], {type: 'image/jpeg'}));
-    this.picture?.image.close();
-    this.picture = {stamp, image};
+    this.picture?.close();
+    this.picture = image;
     this.stats.pictures += 1;
   }
 
@@ -126,24 +126,21 @@ class CameraView {
     const width = Math.round(this.canvas.clientWidth * devicePixelRatio);
     if (!this.picture || !(this.changed || width !== this.canvas.width)) return;
     this.changed = false;
-    const {stamp, image} = this.picture, scale = width / image.width, paint = this.canvas.getContext('2d');
+    const image = this.picture, scale = width / image.width, paint = this.canvas.getContext('2d');
     this.canvas.width = width;
     this.canvas.height = Math.round(image.height * scale);
     paint.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
     paint.strokeStyle = this.color;
+    paint.lineWidth = 1.5 * devicePixelRatio;
     const lines = this.shownLines();
-    let bold = 0;
     for (const {line, alpha} of lines) {
-      const ofThisPicture = line.picture === stamp;
-      paint.globalAlpha = ofThisPicture ? 1 : alpha;
-      paint.lineWidth = (ofThisPicture ? 3 : 1) * devicePixelRatio;
+      paint.globalAlpha = alpha;
       paint.beginPath();
       // Whole numbers are pixel centres, which lie half a pixel from the pixel's edge.
       paint.arc(...line.pixel.map(at => (at + 0.5) * scale), (line.radius + CIRCLE_GAP) * scale, 0, 2 * Math.PI);
       paint.stroke();
-      bold += ofThisPicture;
     }
-    Object.assign(this.stats, {stamp, circles: lines.length, bold, drawn: this.stats.drawn + 1});
+    Object.assign(this.stats, {circles: lines.length, drawn: this.stats.drawn + 1});
   }
 }
 

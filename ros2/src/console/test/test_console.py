@@ -60,9 +60,8 @@ def wait_until(condition, limit_s=5):
         time.sleep(0.01)
 
 
-def picture(color, seconds=1, nanoseconds=0, width=32, height=16, padding=0, encoding='rgb8'):
+def picture(color, width=32, height=16, padding=0, encoding='rgb8'):
     image = Image(width=width, height=height, step=3 * width + padding, encoding=encoding)
-    image.header.stamp.sec, image.header.stamp.nanosec = seconds, nanoseconds
     image.data = array('B', (bytes(color) * width + b'\xff' * padding) * height)
     return image
 
@@ -82,15 +81,8 @@ def read(stream):
 
 def read_picture(stream):
     record, data = read(stream)
-    assert record['kind'] == 'picture'
-    return record['stamp'], Pillow.open(BytesIO(data))
-
-
-def sight_line(seconds, status=SightLine.FOUND, pixel=(0.0, 0.0), radius=0.0):
-    line = SightLine(status=status, pixel_x=pixel[0], pixel_y=pixel[1], radius_px=radius)
-    # The camera's delay makes these two differ, and only one of them names the picture.
-    line.header.stamp.sec, line.picture_stamp.sec = seconds - 1, seconds
-    return line
+    assert record == dict(kind='picture')
+    return Pillow.open(BytesIO(data))
 
 
 def assert_color(image, color):
@@ -106,17 +98,14 @@ def test_the_page_is_served_and_unknown_addresses_are_not(robot):
             urlopen(robot.address + path, timeout=5)
 
 
-def test_each_camera_shows_its_own_pictures_with_their_times(robot):
+def test_each_camera_shows_its_own_pictures(robot):
     with watching(robot, 'camera_1') as first, watching(robot, 'camera_2') as second:
-        robot.senders['camera_1'].publish(picture(RED, 1_800_000_000, 123_456_789))
-        robot.senders['camera_2'].publish(picture(GREEN, 7, 8, padding=5))
-        stamp, image = read_picture(first)
-        assert stamp == '1800000000.123456789'
+        robot.senders['camera_1'].publish(picture(RED))
+        robot.senders['camera_2'].publish(picture(GREEN, padding=5))
+        image = read_picture(first)
         assert image.size == (32, 16)
         assert_color(image, RED)
-        stamp, image = read_picture(second)
-        assert stamp == '7.000000008'
-        assert_color(image, GREEN)
+        assert_color(read_picture(second), GREEN)
 
 
 def test_two_pages_can_watch_the_same_camera(robot):
@@ -124,7 +113,7 @@ def test_two_pages_can_watch_the_same_camera(robot):
         wait_until(lambda: robot.feeds['camera_1'].watchers == 2)
         robot.senders['camera_1'].publish(picture(BLUE))
         for stream in (one, other):
-            assert_color(read_picture(stream)[1], BLUE)
+            assert_color(read_picture(stream), BLUE)
 
 
 def test_it_listens_only_while_a_page_is_open(robot):
@@ -132,35 +121,28 @@ def test_it_listens_only_while_a_page_is_open(robot):
     time.sleep(0.3)
     assert sender.get_subscription_count() == 0
     with watching(robot, 'camera_1') as stream:
-        sender.publish(picture(RED, 1))
-        assert read_picture(stream)[0] == '1.000000000'
+        sender.publish(picture(RED))
+        assert_color(read_picture(stream), RED)
         assert robot.senders['camera_2'].get_subscription_count() == 0
     wait_until(lambda: sender.get_subscription_count() == 0)
     # A page opened later must not be shown the old picture as if it were live.
     with watching(robot, 'camera_1') as stream:
-        sender.publish(picture(GREEN, 2))
-        assert read_picture(stream)[0] == '2.000000000'
+        sender.publish(picture(GREEN))
+        assert_color(read_picture(stream), GREEN)
 
 
-def test_answers_reach_the_page_and_name_their_picture(robot):
+def test_every_answer_reaches_its_own_camera_view(robot):
     with watching(robot, 'camera_1') as first, watching(robot, 'camera_2') as second:
         observer = robot.observers['camera_1']
-        observer.publish(sight_line(5, pixel=(10.5, 20.25), radius=2.5))
-        observer.publish(sight_line(6, SightLine.NOT_FOUND))
-        observer.publish(sight_line(7, SightLine.AMBIGUOUS))
-        robot.observers['camera_2'].publish(sight_line(8, SightLine.NOT_FOUND))
-        assert [read(first)[0] for _ in range(3)] == [
-            dict(
-                kind='answer',
-                status='found',
-                picture='5.000000000',
-                pixel=[10.5, 20.25],
-                radius=2.5,
-            ),
-            dict(kind='answer', status='not found', picture='6.000000000'),
-            dict(kind='answer', status='ambiguous', picture='7.000000000'),
+        found = SightLine(status=SightLine.FOUND, pixel_x=10.5, pixel_y=20.25, radius_px=2.5)
+        observer.publish(found)
+        observer.publish(SightLine(status=SightLine.NOT_FOUND))
+        robot.observers['camera_2'].publish(SightLine(status=SightLine.AMBIGUOUS))
+        assert [read(first)[0] for _ in range(2)] == [
+            dict(kind='answer', status='found', pixel=[10.5, 20.25], radius=2.5),
+            dict(kind='answer', status='not found'),
         ]
-        assert read(second)[0]['picture'] == '8.000000000'
+        assert read(second)[0] == dict(kind='answer', status='ambiguous')
 
 
 def test_a_slow_page_skips_pictures_but_not_answers():
@@ -177,10 +159,10 @@ def test_a_slow_page_skips_pictures_but_not_answers():
 
 def test_a_picture_it_cannot_show_does_not_stop_it(robot):
     with watching(robot, 'camera_1') as stream:
-        robot.senders['camera_1'].publish(picture(RED, 1, encoding='bayer_rggb8'))
-        cut_short = picture(RED, 2)
+        robot.senders['camera_1'].publish(picture(RED, encoding='bayer_rggb8'))
+        cut_short = picture(RED)
         cut_short.data = cut_short.data[:50]
         robot.senders['camera_1'].publish(cut_short)
         time.sleep(0.2)
-        robot.senders['camera_1'].publish(picture(BLUE, 3))
-        assert read_picture(stream)[0] == '3.000000000'
+        robot.senders['camera_1'].publish(picture(BLUE))
+        assert_color(read_picture(stream), BLUE)

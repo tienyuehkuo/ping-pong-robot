@@ -47,16 +47,9 @@ def jpeg(image):
     return packed.getvalue()
 
 
-def stamp_text(stamp):
-    """A whole time in nanoseconds is too long for a number in a browser."""
-    return f'{stamp.sec}.{stamp.nanosec:09d}'
-
-
 def answer_record(line):
     """What the page needs to know about one observer's answer."""
-    record = dict(
-        kind='answer', status=STATUS_NAMES[line.status], picture=stamp_text(line.picture_stamp)
-    )
+    record = dict(kind='answer', status=STATUS_NAMES[line.status])
     if line.status == SightLine.FOUND:
         record['pixel'] = [line.pixel_x, line.pixel_y]
         record['radius'] = line.radius_px
@@ -106,8 +99,7 @@ class Console(Node):
         except ValueError as error:
             self.get_logger().error(f'{camera}: {error}', throttle_duration_sec=REMIND_EVERY_S)
             return
-        record = dict(kind='picture', stamp=stamp_text(image.header.stamp))
-        self.feeds[camera].show((record, packed))
+        self.feeds[camera].show((dict(kind='picture'), packed))
 
     def destroy_node(self):
         self.server.shutdown()

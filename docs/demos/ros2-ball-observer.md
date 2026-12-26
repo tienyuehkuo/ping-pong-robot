@@ -35,7 +35,7 @@ docker compose stop gazebo-table
 | Topic | Type | Meaning |
 |---|---|---|
 | `/camera_N/image_raw` | `sensor_msgs/Image` | One `rgb8` picture, stamped when it was taken |
-| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame. `picture_stamp` names the picture |
+| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame. |
 
 Every readable picture gets an answer, also when there is no ball, so silence means that
 something has stopped. Between serves there are no pictures and so no answers.
@@ -55,8 +55,8 @@ The console shows the newest picture of each camera and what its observer last a
 found, not found or ambiguous. Every sight line shown has a circle where the ball was in the
 picture:
 
-- The thick circle belongs to the picture on screen. Thin ones are from earlier pictures and
-  fade with age. No thick circle means no sight line for this picture, or not yet.
+- Circles fade with age. Answers come a moment after their picture, so the newest circle can
+  trail the ball slightly.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
 - **Clear** forgets all of them.

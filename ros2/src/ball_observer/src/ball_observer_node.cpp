@@ -156,7 +156,6 @@ void BallObserverNode::on_picture(const Image & image)
   SightLine line;
   line.header.stamp = rclcpp::Time(image.header.stamp) - picture_delay_;
   line.header.frame_id = "table";
-  line.picture_stamp = image.header.stamp;
   line.origin.x = camera_.position().x();
   line.origin.y = camera_.position().y();
   line.origin.z = camera_.position().z();
