@@ -14,8 +14,6 @@ from ping_pong_sim.simulation.message_link import MessageLink
 HOST, PORT = 'gazebo-view', 5557
 CONNECT_LIMIT_S = 2.0
 SEND_LIMIT_S = 1.0
-# Detections finish almost in capture order, so new ones are near the end of the history.
-RECENT = 20
 
 
 def estimate_summary(result):
@@ -72,7 +70,9 @@ class BeliefFeed:
         """Note what has changed since the last call."""
         if not self.open:
             return
-        for observation in peer.observations[-RECENT:]:
+        # The history is in capture order, so a late picture can appear anywhere in it.
+        has_new = len(peer.observations) > len(self.sent_pictures)
+        for observation in peer.observations if has_new else ():
             if observation['id'] not in self.sent_pictures:
                 self.sent_pictures.add(observation['id'])
                 row = observation['observation']['row']
