@@ -306,11 +306,23 @@ class Player:
     def __init__(self, connection):
         connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.link = MessageLink(connection)
-        self.request, _ = self.link.receive()
+        message = self.link.receive()
+        if message is None:
+            raise ConnectionError('a controller left before asking for a game')
+        self.request, _ = message
         self.side = self.request.get('side', 1)
         self.racket = CommandedRacket(self.side)
         self.outgoing = SimpleQueue()
         self.sender = threading.Thread(target=self._send_all, daemon=True)
+
+    def plays_with(self, other):
+        """Whether both controllers asked for the same game. They may differ only in side."""
+        return dict(self.request, side=None) == dict(other.request, side=None)
+
+    def turn_away(self):
+        with suppress(OSError):
+            self.link.send(dict(kind='busy'))
+            self.link.connection.shutdown(socket.SHUT_RDWR)
 
     def _send_all(self):
         while (item := self.outgoing.get()) is not None:
@@ -329,12 +341,25 @@ class Player:
 
 
 def join_players(first, server):
-    """The first controller says how many robots play; wait for the others to connect."""
-    players = [first]
+    """The first controller says how many robots play; wait for the others to connect.
+
+    A controller that wants another game is turned away, and may try again later.
+    """
+    players, limit = [first], time.monotonic() + STARTUP_LIMIT_S
     while len(players) < first.request.get('robots', 1):
-        if not select.select([server], [], [], STARTUP_LIMIT_S)[0]:
+        wait = max(0.0, limit - time.monotonic())
+        ready = select.select([server, first.link.connection], [], [], wait)[0]
+        if not ready:
             raise RuntimeError('the other robot did not connect')
-        players.append(Player(server.accept()[0]))
+        if first.link.connection in ready:
+            # It has nothing to say before the game starts, so it has disconnected.
+            raise ConnectionError('the first robot left before the game started')
+        with suppress(ConnectionError):
+            player = Player(server.accept()[0])
+            if player.plays_with(first):
+                players.append(player)
+            else:
+                player.turn_away()
     if len({player.side for player in players}) < len(players):
         raise ValueError('two robots asked for the same side')
     return players

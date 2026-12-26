@@ -10,7 +10,7 @@ import pytest
 
 from ping_pong_sim.experiments.gazebo.live_robot import no_garbage_pauses
 from ping_pong_sim.experiments.gazebo.rally import cpu_shares, landing_errors, score_rally
-from ping_pong_sim.experiments.gazebo.table_client import robot_cameras
+from ping_pong_sim.experiments.gazebo.table_client import GazeboTable, robot_cameras
 from ping_pong_sim.simulation import gazebo_table
 from ping_pong_sim.simulation.message_link import MessageLink
 from ping_pong_sim.simulation.rally_world import RallyWorld
@@ -103,10 +103,10 @@ def server():
         yield listening
 
 
-def connect(server, side, robots=2):
+def connect(server, side, robots=2, seed=1, game='ours'):
     connection = socket.create_connection(server.getsockname())
     link = MessageLink(connection)
-    link.send(dict(seed=1, case=0, side=side, robots=robots))
+    link.send(dict(seed=seed, case=0, side=side, robots=robots, game=game))
     return link
 
 
@@ -126,6 +126,41 @@ def test_the_table_waits_for_both_robots_and_keeps_their_commands_apart(server):
     controllers[1].connection.shutdown(socket.SHUT_RDWR)
     with pytest.raises(ConnectionError, match='disconnected'):
         gazebo_table.wait_for_all(players, news, 'finished')
+
+
+@pytest.mark.parametrize('other', [dict(seed=2), dict(game='theirs'), dict(robots=1)])
+def test_robots_of_different_games_are_never_paired(server, other):
+    links = [connect(server, 1), connect(server, -1, **other), connect(server, -1)]
+    players = gazebo_table.join_players(gazebo_table.Player(server.accept()[0]), server)
+    assert [p.request for p in players] == [
+        dict(seed=1, case=0, side=side, robots=2, game='ours') for side in (1, -1)
+    ]
+    assert links[1].receive()[0]['kind'] == 'busy'
+    assert links[1].receive() is None
+
+
+def test_a_robot_that_was_turned_away_tries_again(server):
+    asked = []
+
+    def table():
+        for answer in ('busy', 'cameras_ready'):
+            link = MessageLink(server.accept()[0])
+            asked.append(link.receive()[0])
+            link.send(dict(kind=answer))
+
+    thread = threading.Thread(target=table, daemon=True)
+    thread.start()
+    GazeboTable(dict(seed=5), *server.getsockname()).close()
+    thread.join(5)
+    assert asked == [dict(seed=5)] * 2
+
+
+def test_the_table_does_not_wait_for_the_partner_of_a_robot_that_left(server):
+    link = connect(server, 1)
+    first = gazebo_table.Player(server.accept()[0])
+    link.connection.shutdown(socket.SHUT_RDWR)
+    with pytest.raises(ConnectionError, match='left'):
+        gazebo_table.join_players(first, server)
 
 
 def test_two_robots_cannot_take_the_same_side(server):

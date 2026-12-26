@@ -20,7 +20,7 @@ The table, its physics and its contact models are those of
   It receives the time and the pictures of its own two cameras, and can move only its own
   racket. The robots share nothing but the ball.
 - **One clock.** Both controllers follow the table's time. The ball starts only when both are
-  ready.
+  ready. Commands started at the same time take turns at the table and are never mixed.
 - **Separate processors.** With at least six processors, each robot gets three of its own.
   Gazebo may use all of them; keeping it on the remaining four made it slower.
 - **No garbage collection during play.** Python's clean-up pauses grow with the length of a

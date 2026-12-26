@@ -12,6 +12,7 @@ import multiprocessing
 import os
 from pathlib import Path
 from statistics import median
+from uuid import uuid4
 
 import numpy as np
 from threadpoolctl import threadpool_limits
@@ -35,13 +36,21 @@ def cpu_shares(cpus):
     }
 
 
-def play_side(side, cpus, seed, case, duration_s, host):
+def play_side(side, cpus, seed, case, duration_s, host, game):
     """Play one robot for a whole rally. Runs in a process of its own."""
     if cpus:
         os.sched_setaffinity(0, cpus)
     with threadpool_limits(limits=1):
-        table = GazeboTable(dict(seed=seed, case=case, side=side, robots=len(SIDES)), host)
-        return play_live(table, side, robot_cameras(side), seed=seed, case=case, until_s=duration_s)
+        request = dict(seed=seed, case=case, side=side, robots=len(SIDES), game=game)
+        table = GazeboTable(request, host)
+        return play_live(
+            table,
+            side,
+            robot_cameras(side),
+            seed=seed,
+            case=case,
+            until_s=duration_s,
+        )
 
 
 def score_rally(contacts, receiver):
@@ -93,10 +102,13 @@ def landing_errors(returns, runs):
 
 
 def play_rally(robots, shares, seed, case, duration_s, host):
-    games = [
-        robots.submit(play_side, side, shares[side], seed, case, duration_s, host) for side in SIDES
+    # Only robots that name the same game are put at the same table.
+    game = uuid4().hex
+    plays = [
+        robots.submit(play_side, side, shares[side], seed, case, duration_s, host, game)
+        for side in SIDES
     ]
-    runs = [game.result() for game in games]
+    runs = [play.result() for play in plays]
     truth = runs[0]['truth']
     score = score_rally(truth['contacts'], receiver=1 if case % 2 == 0 else -1)
     score['landing_errors_m'] = landing_errors(score['returns'], runs)

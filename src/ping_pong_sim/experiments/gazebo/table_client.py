@@ -39,6 +39,13 @@ class GazeboTable:
 
     def __init__(self, request, host=HOST, port=PORT):
         limit = time.monotonic() + CONNECT_LIMIT_S
+        while not self._join(request, host, port, limit):
+            if time.monotonic() > limit:
+                raise ConnectionError('the Gazebo table stayed busy with another game')
+            time.sleep(0.2)
+
+    def _join(self, request, host, port, limit):
+        """Ask for a game and wait until it is ready. False when another game comes first."""
         while True:
             try:
                 self.connection = socket.create_connection((host, port), timeout=CONNECT_LIMIT_S)
@@ -50,10 +57,13 @@ class GazeboTable:
         self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.link = MessageLink(self.connection)
         self.link.send(request)
-        self._next('cameras_ready')
+        if self._next('cameras_ready', 'busy')['kind'] == 'busy':
+            self.close()
+            return False
+        return True
 
-    def _next(self, kind):
-        while (record := self.receive()[0])['kind'] != kind:
+    def _next(self, *kinds):
+        while (record := self.receive()[0])['kind'] not in kinds:
             pass
         return record
 
