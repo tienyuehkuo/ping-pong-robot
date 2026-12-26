@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>ball_observer</name>
+  <version>0.1.0</version>
+  <description>Turns one camera's pictures into sight lines toward the ball.</description>
+  <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
+  <license>TODO: not chosen yet</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>eigen</depend>
+  <depend>ping_pong_interfaces</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>sensor_msgs</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

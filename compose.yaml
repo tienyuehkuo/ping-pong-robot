@@ -8,6 +8,16 @@ services:
     init: true
     shm_size: "256mb"
 
+  # A shell for building the ROS 2 controller: docker compose --profile ros run --rm ros
+  ros:
+    profiles: ["ros"]
+    image: ros:lyrical-ros-base
+    init: true
+    volumes:
+      - ./ros2:/ros2
+    working_dir: /ros2
+    command: ["bash"]
+
   # Off by default: docker compose --profile gazebo run --build --rm gazebo
   gazebo:
     profiles: ["gazebo"]
