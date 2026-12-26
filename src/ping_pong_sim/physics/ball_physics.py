@@ -33,7 +33,9 @@ class Aerodynamics:
         speed = np.linalg.norm(v)
         factor = 0.5 * self.air_density * np.pi * RADIUS**2
         drag = -factor * self.drag_coefficient * speed * v
-        cross = np.cross(omega, v)
+        # Written out because np.cross is slow and this runs at every simulation step.
+        (vx, vy, vz), (wx, wy, wz) = v.tolist(), omega.tolist()
+        cross = np.array([wy * vz - wz * vy, wz * vx - wx * vz, wx * vy - wy * vx])
         cross_norm = np.linalg.norm(cross)
         lift = np.zeros(3)
         if speed > 1e-12 and cross_norm > 1e-12:
