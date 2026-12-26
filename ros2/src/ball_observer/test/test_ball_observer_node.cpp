@@ -149,6 +149,8 @@ TEST_F(BallObserverNodeTest, StampsTheLineWithWhenThePictureWasTaken)
   // The camera's 10 ms delay is taken off.
   EXPECT_EQ(lines[0].header.stamp.sec, 6);
   EXPECT_EQ(lines[0].header.stamp.nanosec, 990'000'000u);
+  EXPECT_EQ(lines[0].picture_stamp.sec, 7);
+  EXPECT_EQ(lines[0].picture_stamp.nanosec, 0u);
 }
 
 TEST_F(BallObserverNodeTest, AnswersPicturesWithoutOneClearBall)

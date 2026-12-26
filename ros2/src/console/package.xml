@@ -6,6 +6,7 @@
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
   <license>TODO: not chosen yet</license>
 
+  <depend>ping_pong_interfaces</depend>
   <depend>rclpy</depend>
   <depend>sensor_msgs</depend>
 

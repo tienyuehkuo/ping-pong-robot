@@ -3,20 +3,23 @@
 from array import array
 from contextlib import contextmanager
 from io import BytesIO
+import json
 import threading
 import time
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from PIL import Image as Pillow
+from ping_pong_interfaces.msg import SightLine
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import HistoryPolicy, QoSProfile
 from sensor_msgs.msg import Image
 
+from console.live_feed import LONGEST_HISTORY, LiveFeed
 from console.node import Console
-from console.web_server import PICTURE_HEADER
+from console.web_server import SIZES
 
 RED, GREEN, BLUE = (220, 20, 20), (20, 200, 20), (20, 20, 220)
 
@@ -32,6 +35,10 @@ def robot():
     keep_all = QoSProfile(history=HistoryPolicy.KEEP_ALL)
     console.senders = {
         name: cameras.create_publisher(Image, f'{name}/image_raw', keep_all)
+        for name in ('camera_1', 'camera_2')
+    }
+    console.observers = {
+        name: cameras.create_publisher(SightLine, f'{name}/sight_line', keep_all)
         for name in ('camera_1', 'camera_2')
     }
     executor = SingleThreadedExecutor()
@@ -62,15 +69,28 @@ def picture(color, seconds=1, nanoseconds=0, width=32, height=16, padding=0, enc
 
 @contextmanager
 def watching(robot, camera):
-    sender = robot.senders[camera]
-    with urlopen(f'{robot.address}/pictures/{camera}', timeout=5) as stream:
-        wait_until(lambda: sender.get_subscription_count() == 1)
+    senders = robot.senders[camera], robot.observers[camera]
+    with urlopen(f'{robot.address}/cameras/{camera}', timeout=5) as stream:
+        wait_until(lambda: all(s.get_subscription_count() == 1 for s in senders))
         yield stream
 
 
 def read(stream):
-    seconds, nanoseconds, size = PICTURE_HEADER.unpack(stream.read(PICTURE_HEADER.size))
-    return (seconds, nanoseconds), Pillow.open(BytesIO(stream.read(size)))
+    text_size, picture_size = SIZES.unpack(stream.read(SIZES.size))
+    return json.loads(stream.read(text_size)), stream.read(picture_size)
+
+
+def read_picture(stream):
+    record, data = read(stream)
+    assert record['kind'] == 'picture'
+    return record['stamp'], Pillow.open(BytesIO(data))
+
+
+def sight_line(seconds, status=SightLine.FOUND, pixel=(0.0, 0.0), radius=0.0):
+    line = SightLine(status=status, pixel_x=pixel[0], pixel_y=pixel[1], radius_px=radius)
+    # The camera's delay makes these two differ, and only one of them names the picture.
+    line.header.stamp.sec, line.picture_stamp.sec = seconds - 1, seconds
+    return line
 
 
 def assert_color(image, color):
@@ -81,7 +101,7 @@ def assert_color(image, color):
 def test_the_page_is_served_and_unknown_addresses_are_not(robot):
     with urlopen(robot.address, timeout=5) as page:
         assert b'Camera 2' in page.read()
-    for path in ('/pictures/camera_3', '/pictures', '/../setup.py'):
+    for path in ('/cameras/camera_3', '/cameras', '/../setup.py'):
         with pytest.raises(HTTPError, match='404'):
             urlopen(robot.address + path, timeout=5)
 
@@ -90,21 +110,21 @@ def test_each_camera_shows_its_own_pictures_with_their_times(robot):
     with watching(robot, 'camera_1') as first, watching(robot, 'camera_2') as second:
         robot.senders['camera_1'].publish(picture(RED, 1_800_000_000, 123_456_789))
         robot.senders['camera_2'].publish(picture(GREEN, 7, 8, padding=5))
-        stamp, image = read(first)
-        assert stamp == (1_800_000_000, 123_456_789)
+        stamp, image = read_picture(first)
+        assert stamp == '1800000000.123456789'
         assert image.size == (32, 16)
         assert_color(image, RED)
-        stamp, image = read(second)
-        assert stamp == (7, 8)
+        stamp, image = read_picture(second)
+        assert stamp == '7.000000008'
         assert_color(image, GREEN)
 
 
 def test_two_pages_can_watch_the_same_camera(robot):
     with watching(robot, 'camera_1') as one, watching(robot, 'camera_1') as other:
-        wait_until(lambda: robot.pictures['camera_1']._watchers == 2)
+        wait_until(lambda: robot.feeds['camera_1'].watchers == 2)
         robot.senders['camera_1'].publish(picture(BLUE))
         for stream in (one, other):
-            assert_color(read(stream)[1], BLUE)
+            assert_color(read_picture(stream)[1], BLUE)
 
 
 def test_it_listens_only_while_a_page_is_open(robot):
@@ -113,22 +133,46 @@ def test_it_listens_only_while_a_page_is_open(robot):
     assert sender.get_subscription_count() == 0
     with watching(robot, 'camera_1') as stream:
         sender.publish(picture(RED, 1))
-        assert read(stream)[0] == (1, 0)
+        assert read_picture(stream)[0] == '1.000000000'
         assert robot.senders['camera_2'].get_subscription_count() == 0
     wait_until(lambda: sender.get_subscription_count() == 0)
     # A page opened later must not be shown the old picture as if it were live.
     with watching(robot, 'camera_1') as stream:
         sender.publish(picture(GREEN, 2))
-        assert read(stream)[0] == (2, 0)
+        assert read_picture(stream)[0] == '2.000000000'
 
 
-def test_a_slow_watcher_gets_the_newest_picture_and_holds_nobody_up(robot):
-    live = robot.pictures['camera_1']
-    with live.watch() as next_picture:
-        for number in range(100):
-            live.show(number)
-        assert next_picture(1) == 99
-        assert next_picture(0.01) is None
+def test_answers_reach_the_page_and_name_their_picture(robot):
+    with watching(robot, 'camera_1') as first, watching(robot, 'camera_2') as second:
+        observer = robot.observers['camera_1']
+        observer.publish(sight_line(5, pixel=(10.5, 20.25), radius=2.5))
+        observer.publish(sight_line(6, SightLine.NOT_FOUND))
+        observer.publish(sight_line(7, SightLine.AMBIGUOUS))
+        robot.observers['camera_2'].publish(sight_line(8, SightLine.NOT_FOUND))
+        assert [read(first)[0] for _ in range(3)] == [
+            dict(
+                kind='answer',
+                status='found',
+                picture='5.000000000',
+                pixel=[10.5, 20.25],
+                radius=2.5,
+            ),
+            dict(kind='answer', status='not found', picture='6.000000000'),
+            dict(kind='answer', status='ambiguous', picture='7.000000000'),
+        ]
+        assert read(second)[0]['picture'] == '8.000000000'
+
+
+def test_a_slow_page_skips_pictures_but_not_answers():
+    feed = LiveFeed()
+    feed.tell('before anybody watched')
+    with feed.watch() as watcher:
+        for number in range(LONGEST_HISTORY + 1):
+            feed.show(number)
+            feed.tell(number)
+        # More than the page can ever show would only pile up.
+        assert watcher.news(1) == (list(range(1, LONGEST_HISTORY + 1)), LONGEST_HISTORY)
+        assert watcher.news(0.01) == ([], None)
 
 
 def test_a_picture_it_cannot_show_does_not_stop_it(robot):
@@ -139,4 +183,4 @@ def test_a_picture_it_cannot_show_does_not_stop_it(robot):
         robot.senders['camera_1'].publish(cut_short)
         time.sleep(0.2)
         robot.senders['camera_1'].publish(picture(BLUE, 3))
-        assert read(stream)[0] == (3, 0)
+        assert read_picture(stream)[0] == '3.000000000'

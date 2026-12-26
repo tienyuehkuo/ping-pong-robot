@@ -6,20 +6,32 @@
 <title>Robot console</title>
 <style>
 body { margin: 0; padding: 16px; box-sizing: border-box; background: #fff; font: 16px system-ui; }
+.options { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; margin-bottom: 16px; }
+.options label { display: flex; gap: 8px; align-items: center; }
+output { min-width: 3ch; font-variant-numeric: tabular-nums; }
 .cameras { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
 section { flex: 1 1 320px; max-width: 800px; }
 h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+h2 span { font-weight: 400; }
 canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; }
 </style>
 </head>
 <body>
+<div class="options">
+<label>Sight lines shown per camera <input id="history" type="range" min="0" max="100" value="30"> <output id="historyValue">30</output></label>
+<button id="clear">Clear</button>
+</div>
 <div class="cameras">
-<section><h2>Camera 1</h2><canvas data-camera="camera_1"></canvas></section>
-<section><h2>Camera 2</h2><canvas data-camera="camera_2"></canvas></section>
+<section><h2>Camera 1 <span></span></h2><canvas data-camera="camera_1" data-color="#00e5ff"></canvas></section>
+<section><h2>Camera 2 <span></span></h2><canvas data-camera="camera_2" data-color="#ffe14d"></canvas></section>
 </div>
 <script>
 'use strict';
-const HEADER_BYTES = 12, RETRY_MS = 1000;
+const SIZES_BYTES = 8, RETRY_MS = 1000;
+// The ball is only a few pixels wide, so the circle leaves some room around it.
+const CIRCLE_GAP = 3;  // picture pixels
+const OLDEST_ALPHA = 0.15;
+const historySlider = document.getElementById('history');
 const stats = window.consoleStats = {};
 
 // Cuts a stream of bytes, which arrives in pieces of any size, into the lengths asked for.
@@ -47,21 +59,25 @@ class ByteReader {
 }
 
 class CameraView {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.camera = canvas.dataset.camera;
-    this.newest = null;
-    this.stats = stats[this.camera] = {received: 0, drawn: 0, stamp: null};
+  constructor(section) {
+    this.canvas = section.querySelector('canvas');
+    this.verdict = section.querySelector('h2 span');
+    this.camera = this.canvas.dataset.camera;
+    this.color = this.canvas.dataset.color;
+    this.picture = null;
+    this.sightLines = [];  // Oldest first.
+    this.changed = false;
+    this.stats = stats[this.camera] = {pictures: 0, answers: 0, drawn: 0, stamp: null, circles: 0, bold: 0};
   }
 
   async follow() {
     for (;;) {
       try {
-        const answer = await fetch(`/pictures/${this.camera}`);
+        const answer = await fetch(`/cameras/${this.camera}`);
         if (!answer.ok) throw new Error(answer.statusText);
         await this.receive(new ByteReader(answer.body));
       } catch {
-        // The console is not running, or was restarted. Keep the last picture and try again.
+        // The console is not running, or was restarted. Keep what is shown and try again.
         await new Promise(resume => setTimeout(resume, RETRY_MS));
       }
     }
@@ -69,29 +85,74 @@ class CameraView {
 
   async receive(bytes) {
     for (;;) {
-      const header = new DataView((await bytes.take(HEADER_BYTES)).buffer);
-      // Text, because a whole time in nanoseconds is too long for a JavaScript number.
-      const stamp = `${header.getUint32(0)}.${String(header.getUint32(4)).padStart(9, '0')}`;
-      const jpeg = await bytes.take(header.getUint32(8));
-      const image = await createImageBitmap(new Blob([jpeg], {type: 'image/jpeg'}));
-      this.newest?.image.close();
-      this.newest = {stamp, image};
-      this.stats.received += 1;
+      const sizes = new DataView((await bytes.take(SIZES_BYTES)).buffer);
+      const record = JSON.parse(new TextDecoder().decode(await bytes.take(sizes.getUint32(0))));
+      const data = await bytes.take(sizes.getUint32(4));
+      if (record.kind === 'picture') await this.show(record.stamp, data);
+      else this.hear(record);
+      this.changed = true;
     }
   }
 
+  async show(stamp, jpeg) {
+    const image = await createImageBitmap(new Blob([jpeg], {type: 'image/jpeg'}));
+    this.picture?.image.close();
+    this.picture = {stamp, image};
+    this.stats.pictures += 1;
+  }
+
+  hear(answer) {
+    this.verdict.textContent = `ball ${answer.status}`;
+    this.stats.answers += 1;
+    // Only an answer with a sight line adds to the history.
+    if (answer.status !== 'found') return;
+    this.sightLines.push(answer);
+    if (this.sightLines.length > Number(historySlider.max)) this.sightLines.shift();
+  }
+
+  clear() {
+    this.sightLines = [];
+    this.changed = true;
+  }
+
+  // The sight lines to draw, oldest first, each with how strongly it has faded.
+  shownLines() {
+    const most = Number(historySlider.value);
+    const shown = most ? this.sightLines.slice(-most) : [];
+    return shown.map((line, i) => ({line, alpha: 1 - (1 - OLDEST_ALPHA) * (shown.length - 1 - i) / most}));
+  }
+
   draw() {
-    if (!this.newest || this.newest.stamp === this.stats.stamp) return;
-    const {stamp, image} = this.newest;
-    this.canvas.width = image.width;
-    this.canvas.height = image.height;
-    this.canvas.getContext('2d').drawImage(image, 0, 0);
-    this.stats.stamp = stamp;
-    this.stats.drawn += 1;
+    const width = Math.round(this.canvas.clientWidth * devicePixelRatio);
+    if (!this.picture || !(this.changed || width !== this.canvas.width)) return;
+    this.changed = false;
+    const {stamp, image} = this.picture, scale = width / image.width, paint = this.canvas.getContext('2d');
+    this.canvas.width = width;
+    this.canvas.height = Math.round(image.height * scale);
+    paint.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
+    paint.strokeStyle = this.color;
+    const lines = this.shownLines();
+    let bold = 0;
+    for (const {line, alpha} of lines) {
+      const ofThisPicture = line.picture === stamp;
+      paint.globalAlpha = ofThisPicture ? 1 : alpha;
+      paint.lineWidth = (ofThisPicture ? 3 : 1) * devicePixelRatio;
+      paint.beginPath();
+      // Whole numbers are pixel centres, which lie half a pixel from the pixel's edge.
+      paint.arc(...line.pixel.map(at => (at + 0.5) * scale), (line.radius + CIRCLE_GAP) * scale, 0, 2 * Math.PI);
+      paint.stroke();
+      bold += ofThisPicture;
+    }
+    Object.assign(this.stats, {stamp, circles: lines.length, bold, drawn: this.stats.drawn + 1});
   }
 }
 
-const views = [...document.querySelectorAll('canvas')].map(canvas => new CameraView(canvas));
+const views = [...document.querySelectorAll('section')].map(section => new CameraView(section));
+historySlider.addEventListener('input', () => {
+  document.getElementById('historyValue').value = historySlider.value;
+  for (const view of views) view.changed = true;
+});
+document.getElementById('clear').addEventListener('click', () => { for (const view of views) view.clear(); });
 for (const view of views) view.follow();
 requestAnimationFrame(function drawAll() {
   for (const view of views) view.draw();

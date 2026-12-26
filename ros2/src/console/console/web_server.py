@@ -1,28 +1,34 @@
-"""Serve the console's page and stream the live pictures to it. Knows nothing about ROS."""
+"""Serve the console's page and stream the cameras' news to it. Knows nothing about ROS."""
 
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+import json
 import select
 import socket
 import struct
 
 PAGE = files('console').joinpath('web/console.html')
-# Before each picture: when it was taken (seconds, nanoseconds) and its size in bytes.
-PICTURE_HEADER = struct.Struct('!III')
+# Each message is a JSON record, then the bytes of a picture if it is one. Their sizes come first.
+SIZES = struct.Struct('!II')
 CHECK_PAGE_S = 1.0
 
 
-def web_server(host, port, pictures):
-    """A server for the given LivePictures, by camera name. The caller runs and closes it."""
+def message(record, picture=b''):
+    text = json.dumps(record).encode()
+    return SIZES.pack(len(text), len(picture)) + text + picture
+
+
+def web_server(host, port, feeds):
+    """A server for the given LiveFeeds, by camera name. The caller runs and closes it."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             folder, _, camera = self.path.removeprefix('/').partition('/')
             if self.path == '/':
                 self.send_page()
-            elif folder == 'pictures' and camera in pictures:
-                self.stream(pictures[camera])
+            elif folder == 'cameras' and camera in feeds:
+                self.stream(feeds[camera])
             else:
                 self.send_error(404)
 
@@ -34,18 +40,19 @@ def web_server(host, port, pictures):
             self.end_headers()
             self.wfile.write(body)
 
-        def stream(self, live_picture):
-            """Send pictures until the page closes."""
+        def stream(self, feed):
+            """Send news until the page closes."""
             self.send_response(200)
             self.send_header('Content-Type', 'application/octet-stream')
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
-            with suppress(OSError), live_picture.watch() as next_picture:
+            with suppress(OSError), feed.watch() as watcher:
                 while not self.page_closed():
-                    if (picture := next_picture(CHECK_PAGE_S)) is not None:
-                        (seconds, nanoseconds), jpeg = picture
-                        header = PICTURE_HEADER.pack(seconds, nanoseconds, len(jpeg))
-                        self.wfile.write(header + jpeg)
+                    answers, picture = watcher.news(CHECK_PAGE_S)
+                    for answer in answers:
+                        self.wfile.write(message(answer))
+                    if picture is not None:
+                        self.wfile.write(message(*picture))
 
         def page_closed(self):
             readable = select.select([self.connection], [], [], 0)[0]

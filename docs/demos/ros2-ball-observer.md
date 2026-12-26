@@ -35,7 +35,7 @@ docker compose stop gazebo-table
 | Topic | Type | Meaning |
 |---|---|---|
 | `/camera_N/image_raw` | `sensor_msgs/Image` | One `rgb8` picture, stamped when it was taken |
-| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame |
+| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame. `picture_stamp` names the picture |
 
 Every readable picture gets an answer, also when there is no ball, so silence means that
 something has stopped. Between serves there are no pictures and so no answers.
@@ -51,12 +51,24 @@ start if any of it is missing or not a finite number.
 
 ## The console
 
-For now the console shows the newest picture of each camera. It is made never to hold up the
-controller:
+The console shows the newest picture of each camera and what its observer last answered: ball
+found, not found or ambiguous. Every sight line shown has a circle where the ball was in the
+picture:
+
+- The thick circle belongs to the picture on screen. Thin ones are from earlier pictures and
+  fade with age. No thick circle means no sight line for this picture, or not yet.
+- The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
+  without a sight line do not count. Old ones stay until newer ones replace them.
+- **Clear** forgets all of them.
+- If the picture moves but no circles or answers appear, the camera works and its observer
+  does not.
+
+The console is made never to hold up the controller:
 
 - It runs in its own process and only listens.
-- It takes the newest picture and skips the rest if it is slow. Lost pictures are not sent
-  again for it, so a frozen console does not make the cameras hold on to pictures.
+- It takes the newest picture and skips the rest if it is slow. It asks for the last 100
+  answers. Nothing lost is sent again for it, so a frozen console does not make the cameras or
+  observers hold on to anything.
 - It receives pictures only while a page is open.
 
 It has no password. Compose opens it only to this computer (`127.0.0.1`).
