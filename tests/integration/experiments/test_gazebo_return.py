@@ -105,14 +105,17 @@ def test_late_steps_are_made_up_instead_of_lost(monkeypatch):
 def test_only_the_ball_touches_the_moving_racket():
     world = ET.fromstring(gazebo_world.world_sdf(moving_racket=True)).find('world')
 
-    def bits(name):
-        path = f"model[@name='{name}']/link/collision/surface/contact/collide_bitmask"
-        found = world.find(path)
-        return gazebo_world.SCENERY if found is None else int(found.text)
-
-    assert bits('racket') & bits('ball')
-    assert not bits('racket') & (bits('table') | bits('net') | bits('floor'))
-    assert all(bits('ball') & bits(name) for name in ('table', 'net', 'floor'))
+    bits = {}
+    for model in world.findall('model'):
+        for shape in model.findall('link/collision'):
+            found = shape.find('surface/contact/collide_bitmask')
+            # Without a mask, the SDF format lets a shape touch everything.
+            bits[model.get('name')] = 0xFFFF if found is None else int(found.text)
+    scenery = {name for name in bits if name not in ('ball', 'racket', 'racket_negative')}
+    assert {'table', 'net', 'net_top', 'floor'} < scenery and len(scenery) == 8  # and four legs
+    assert bits['racket'] & bits['ball']
+    assert not any(bits['racket'] & bits[name] for name in scenery)
+    assert all(bits['ball'] & bits[name] for name in scenery)
     assert world.find("model[@name='racket']/static").text == 'false'
 
 

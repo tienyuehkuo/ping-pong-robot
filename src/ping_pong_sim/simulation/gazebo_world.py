@@ -49,7 +49,13 @@ def _material(color):
     return f'<material><ambient>{values}</ambient><diffuse>{values}</diffuse></material>'
 
 
-def _fixed_box(name, position, size, color, *, solid=True, surface=''):
+def _touching(bits):
+    return f'<contact><collide_bitmask>{bits}</collide_bitmask></contact>'
+
+
+def _fixed_box(name, position, size, color, *, solid=True, surface=None):
+    # Without a mask, a shape would touch everything, including the free racket.
+    surface = surface or f'<surface>{_touching(SCENERY)}</surface>'
     collision = f'<collision name="c">{_box(size)}{surface}</collision>' if solid else ''
     transparency = 1 - color[3]
     return (
@@ -61,7 +67,7 @@ def _fixed_box(name, position, size, color, *, solid=True, surface=''):
 
 def _surface(restitution, touches=SCENERY):
     return (
-        f'<surface><contact><collide_bitmask>{touches}</collide_bitmask></contact><bounce>'
+        f'<surface>{_touching(touches)}<bounce>'
         f'<restitution_coefficient>{restitution}</restitution_coefficient>'
         '<threshold>0.01</threshold></bounce>'
         '<friction><ode><mu>0.3</mu><mu2>0.3</mu2></ode></friction></surface>'
