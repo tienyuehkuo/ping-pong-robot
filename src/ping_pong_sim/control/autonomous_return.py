@@ -295,6 +295,8 @@ class AutonomousReturnPeer:
         leg['commitment'] = dict(
             update_id=chosen['id'], cutoff_s=cutoff, source='own_completed_camera_history'
         )
+        planned_hit_s = leg['origin_s'] + chosen['result']['return_plan']['deadline_s']
+        self.detector.own_shot_lands_s = planned_hit_s + leg['target']['duration_s']
         # Exclude newer captures from this immutable receive segment, while
         # retaining and processing them in the continuous camera history.
         leg['observations'] = [o for o in leg['observations'] if o['capture_s'] < cutoff]

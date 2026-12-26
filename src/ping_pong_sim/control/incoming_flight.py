@@ -83,6 +83,9 @@ class IncomingFlightDetector:
         self._drop_reversal_boundary = False
         # Signed world-X direction from the latest usable camera-only fit.
         self.direction = 0
+        # When this side's own planned shot should land. The ball cannot return sooner,
+        # so earlier pictures never count as evidence of a new incoming ball.
+        self.own_shot_lands_s = -math.inf
 
     @property
     def incoming(self):
@@ -151,6 +154,9 @@ class IncomingFlightDetector:
             self._last_candidate = None
             return None
         velocity, inlier_rays, rms, position_latest, vx_sigma = fit
+        if self.side * velocity[0] > 0 and inlier_rays[0].time < self.own_shot_lands_s:
+            self._streak = 0
+            return None
         signature = tuple(r.capture_id for r in inlier_rays)
         if signature == self._last_fit_signature:
             return None

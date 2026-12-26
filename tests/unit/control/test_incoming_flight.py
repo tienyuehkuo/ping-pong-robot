@@ -87,6 +87,33 @@ def test_outgoing_does_not_trigger_and_camera_observed_reversal_rearms_suffix():
     assert detector.observe(_record('i-final', CAM_B, 0.34, _position(0.215, -0.35, 0.8))) is None
 
 
+def test_ball_cannot_return_before_own_shot_lands():
+    def incoming(prefix, start_s):
+        times = [start_s + i * 0.025 for i in range(8)]
+        return [
+            _record(
+                f'{prefix}{i}', CAM_A if i % 2 == 0 else CAM_B, t, _position(t - start_s, -0.7, 0.8)
+            )
+            for i, t in enumerate(times)
+        ]
+
+    outgoing = [
+        _record(f'o{i}', CAM_A if i % 2 == 0 else CAM_B, i * 0.025, _position(i * 0.025, 0.3, -0.8))
+        for i in range(6)
+    ]
+    lands_s = 0.5
+    without_rule = IncomingFlightDetector(CAMERAS, 1)
+    assert _feed(without_rule, outgoing + incoming('false', 0.2))
+
+    detector = IncomingFlightDetector(CAMERAS, 1)
+    detector.own_shot_lands_s = lands_s
+    assert not _feed(detector, outgoing + incoming('false', 0.2))
+    assert detector.direction == -1
+    events = _feed(detector, incoming('real', 0.6))
+    assert len(events) == 1
+    assert events[0]['segment_start_s'] >= lands_s
+
+
 def test_rejects_one_bearing_outlier_and_tolerates_small_noise():
     detector = IncomingFlightDetector(CAMERAS, 1, angular_tolerance_rad=0.035)
     records = []
