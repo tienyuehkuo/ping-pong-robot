@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>console</name>
+  <version>0.1.0</version>
+  <description>A web page for watching the controller live.</description>
+  <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
+  <license>TODO: not chosen yet</license>
+
+  <depend>ping_pong_interfaces</depend>
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+
+  <exec_depend>python3-pil</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

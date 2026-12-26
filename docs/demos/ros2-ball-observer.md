@@ -2,7 +2,7 @@
 
 The first part of the new controller: each camera has a **ball observer** that turns every
 picture into a sight line, a line in space from the camera toward the ball. Gazebo stands in
-for the two cameras.
+for the two cameras, and a web page, the **console**, shows what they see.
 
 Build, and start the Gazebo table:
 
@@ -11,16 +11,17 @@ docker compose --profile ros run --rm ros colcon build
 docker compose --profile gazebo up --build -d gazebo-table
 ```
 
-Start the cameras and observers. Serves come one after another until Ctrl-C:
+Start the cameras, observers and console, then open <http://localhost:8778>. Serves come one
+after another until Ctrl-C:
 
 ```sh
-docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 launch gazebo_cameras watch_ball.launch.py"
+docker compose --profile ros run --rm --service-ports ros bash -c "source install/setup.bash && ros2 launch gazebo_cameras watch_ball.launch.py"
 ```
 
-In a second terminal, watch the lines of camera 1 that found the ball:
+In a second terminal, read the lines of camera 1 that found the ball:
 
 ```sh
-docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 topic echo --filter 'm.status == 1' /camera_1/sight_line"
+docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 topic echo --filter 'm.status == 1' /camera_1/sight_line ping_pong_interfaces/msg/SightLine"
 ```
 
 Afterwards, stop the table:
@@ -34,7 +35,7 @@ docker compose stop gazebo-table
 | Topic | Type | Meaning |
 |---|---|---|
 | `/camera_N/image_raw` | `sensor_msgs/Image` | One `rgb8` picture, stamped when it was taken |
-| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame |
+| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame. |
 
 Every readable picture gets an answer, also when there is no ball, so silence means that
 something has stopped. Between serves there are no pictures and so no answers.
@@ -48,6 +49,52 @@ in order.
 Calibration comes from `ros2/src/gazebo_cameras/config/cameras.yaml`. An observer refuses to
 start if any of it is missing or not a finite number.
 
+## The console
+
+The console shows the newest picture of each camera and what its observer last answered: ball
+found, not found or ambiguous. Every sight line shown appears twice in its camera's color: as a
+line in the 3D view, and as a circle where the ball was in the picture.
+
+- Both fade with age. Answers come a moment after their picture, so the newest circle can
+  trail the ball slightly.
+- The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
+  without a sight line do not count. Old ones stay until newer ones replace them.
+- **Clear** forgets all of them.
+- In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
+  its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
+  like railway tracks, so they can seem to stop. The tabletop hides what is below it.
+- One camera cannot tell how far away the ball is. It is where lines of both cameras from the
+  same moment cross. The console does not work that point out.
+- If the picture moves but no circles or answers appear, the camera works and its observer
+  does not.
+
+The console is made never to hold up the controller:
+
+- It runs in its own process and only listens.
+- It takes the newest picture and skips the rest if it is slow. It asks for the last 100
+  answers. Nothing lost is sent again for it, so a frozen console does not make the cameras or
+  observers hold on to anything.
+- It receives pictures only while a page is open.
+
+It has no password. Compose opens it only to this computer (`127.0.0.1`).
+
+## Shared memory
+
+The ROS image sets `FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA`, which passes pictures between
+processes through shared memory. Every process must have the same setting, on a real robot too.
+Measured with test pictures from two cameras, 30 per second each:
+
+| | Usual mode | Shared memory |
+|---|---|---|
+| Pictures that reached the console | 41-48% | all |
+| Median time from sending a picture to its sight line | 11-12 ms | 1-3 ms |
+
+With live Gazebo pictures, counted from the moment the picture shows, the median went from 18 ms
+to 10 ms. That includes the time Gazebo needs to draw the picture.
+
+In this mode, ROS tools need up to 3 seconds to find the topics, so an immediate
+`ros2 topic list` may show nothing.
+
 ## What was measured
 
 On an Apple M4, five serves, 450 pictures from both cameras: all 450 were answered, 327 with a
@@ -58,9 +105,7 @@ sight line. The true ball path was used only for scoring, after the serves.
 | Distance from the line to the true ball centre | 0.34 mm | 1.15 mm | 2.05 mm |
 | Time from the camera node to the received line | 11.2 ms | 12.2 ms | 13.1 ms |
 
-Most of the time goes into moving pictures of 0.9 MB between processes: a 64×48 picture took
-1.6 ms. A camera node in the same process as its observer should avoid that; this is not built
-or measured yet.
+These times are from the usual mode; see above for shared memory.
 
 These are clean, simulated pictures with a perfect lens and exact calibration. Real cameras
 have not been tried.

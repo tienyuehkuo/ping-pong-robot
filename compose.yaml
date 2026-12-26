@@ -11,8 +11,16 @@ services:
   # A shell for building the ROS 2 controller: docker compose --profile ros run --rm ros
   ros:
     profiles: ["ros"]
-    image: ros:lyrical-ros-base
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ros
+    # The console's web page. Only `run --service-ports` opens it.
+    ports:
+      - "127.0.0.1:8778:8778"
     init: true
+    # Pictures travel between nodes through shared memory; Docker's usual 64 MB is too little.
+    shm_size: "512mb"
     volumes:
       - ./ros2:/ros2
     working_dir: /ros2

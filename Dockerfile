@@ -18,6 +18,15 @@ ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 LIBGL_ALWAYS_SOFTWARE=1
 RUN useradd --create-home --uid 10001 gazebo
 USER gazebo
 
+# The shell for building and running the ROS 2 controller. Pillow packs the console's pictures.
+FROM ros:lyrical-ros-base AS ros
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pil \
+    && rm -rf /var/lib/apt/lists/*
+# Pass pictures between processes through shared memory. Without this, pictures are cut into
+# many small messages: 10 ms slower, and a listener that must not be waited for loses half.
+ENV FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA
+WORKDIR /ros2
+
 FROM python:3.13-slim AS demo
 RUN apt-get update && apt-get install -y --no-install-recommends libosmesa6 libgl1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

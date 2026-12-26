@@ -10,6 +10,7 @@
   <depend>sensor_msgs</depend>
 
   <exec_depend>ball_observer</exec_depend>
+  <exec_depend>console</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rclcpp_components</exec_depend>
 

@@ -421,6 +421,8 @@ def main():
                     play(connection, server, feed_server)
                 except Exception as error:  # noqa: BLE001 - report it, then serve the next one
                     print(f'serve failed: {error!r}', file=sys.stderr, flush=True)
+                    # Leaving this block would let Python take Gazebo apart, which can hang.
+                    os._exit(1)
                 finally:
                     os._exit(1)
             connection.close()

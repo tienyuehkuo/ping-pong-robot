@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Robot console</title>
+<style>
+body { margin: 0; padding: 16px; box-sizing: border-box; background: #fff; font: 16px system-ui; }
+.options { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; margin-bottom: 16px; }
+.options label { display: flex; gap: 8px; align-items: center; }
+output { min-width: 3ch; font-variant-numeric: tabular-nums; }
+/* The table beside the two pictures; on a narrow screen, below them. */
+main { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+.cameras { display: grid; gap: 16px; align-content: start; }
+@media (max-width: 800px) { main { grid-template-columns: 1fr; } .cameras { order: -1; grid-template-columns: 1fr 1fr; } }
+h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+h2 span { font-weight: 400; }
+canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; }
+#table { height: 100%; min-height: 360px; aspect-ratio: auto; cursor: grab; touch-action: none; }
+#table:active { cursor: grabbing; }
+</style>
+</head>
+<body>
+<div class="options">
+<label>Sight lines shown per camera <input id="history" type="range" min="0" max="100" value="30"> <output id="historyValue">30</output></label>
+<button id="clear">Clear</button>
+</div>
+<main>
+<canvas id="table" title="Drag to turn, scroll to zoom, double-click to reset"></canvas>
+<div class="cameras">
+<section><h2>Camera 1 <span></span></h2><canvas data-camera="camera_1" data-color="#00e5ff"></canvas></section>
+<section><h2>Camera 2 <span></span></h2><canvas data-camera="camera_2" data-color="#ffe14d"></canvas></section>
+</div>
+</main>
+<script>
+'use strict';
+const SIZES_BYTES = 8, RETRY_MS = 1000;
+// The ball is only a few pixels wide, so the circle leaves some room around it.
+const CIRCLE_GAP = 3;  // picture pixels
+const OLDEST_ALPHA = 0.15;
+// The table frame: metres from the middle of the tabletop, x toward the opponent, z up.
+const TABLE_X = 1.37, TABLE_Y = 0.7625, NET_Y = 0.915, NET_Z = 0.1525;
+const FIRST_VIEW = {turn: 255 * Math.PI / 180, rise: 25 * Math.PI / 180, distance: 7};
+const FOCAL = 1.5;  // in heights of the canvas
+const NEAR = 0.05;  // metres; nothing closer to the eye is drawn
+// A line this long ends less than a pixel from where an endless one would.
+const ENDLESS = 1e4;
+const historySlider = document.getElementById('history');
+const stats = window.consoleStats = {};
+
+// Cuts a stream of bytes, which arrives in pieces of any size, into the lengths asked for.
+class ByteReader {
+  constructor(stream) {
+    this.stream = stream.getReader();
+    this.pieces = [];
+    this.waiting = 0;
+  }
+
+  async take(length) {
+    while (this.waiting < length) {
+      const {done, value} = await this.stream.read();
+      if (done) throw new Error('the console stopped');
+      this.pieces.push(value);
+      this.waiting += value.length;
+    }
+    const all = new Uint8Array(this.waiting);
+    let end = 0;
+    for (const piece of this.pieces) { all.set(piece, end); end += piece.length; }
+    this.pieces = [all.subarray(length)];
+    this.waiting -= length;
+    return all.slice(0, length);
+  }
+}
+
+class CameraView {
+  constructor(section) {
+    this.canvas = section.querySelector('canvas');
+    this.verdict = section.querySelector('h2 span');
+    this.camera = this.canvas.dataset.camera;
+    this.color = this.canvas.dataset.color;
+    this.picture = null;
+    this.sightLines = [];  // Oldest first.
+    this.origin = null;  // Where the camera is, once an answer has said so.
+    this.changed = false;
+    this.stats = stats[this.camera] = {pictures: 0, answers: 0, drawn: 0, circles: 0};
+  }
+
+  async follow() {
+    for (;;) {
+      try {
+        const answer = await fetch(`/cameras/${this.camera}`);
+        if (!answer.ok) throw new Error(answer.statusText);
+        await this.receive(new ByteReader(answer.body));
+      } catch {
+        // The console is not running, or was restarted. Keep what is shown and try again.
+        await new Promise(resume => setTimeout(resume, RETRY_MS));
+      }
+    }
+  }
+
+  async receive(bytes) {
+    for (;;) {
+      const sizes = new DataView((await bytes.take(SIZES_BYTES)).buffer);
+      const record = JSON.parse(new TextDecoder().decode(await bytes.take(sizes.getUint32(0))));
+      const data = await bytes.take(sizes.getUint32(4));
+      if (record.kind === 'picture') {
+        await this.show(data);
+        this.changed = true;
+      } else {
+        this.hear(record);
+        redrawLines();
+      }
+    }
+  }
+
+  async show(jpeg) {
+    const image = await createImageBitmap(new Blob([jpeg], {type: 'image/jpeg'}));
+    this.picture?.close();
+    this.picture = image;
+    this.stats.pictures += 1;
+  }
+
+  hear(answer) {
+    this.verdict.textContent = `ball ${answer.status}`;
+    this.stats.answers += 1;
+    this.origin = answer.origin;
+    // Only an answer with a sight line adds to the history.
+    if (answer.status !== 'found') return;
+    this.sightLines.push(answer);
+    if (this.sightLines.length > Number(historySlider.max)) this.sightLines.shift();
+  }
+
+  // The sight lines to draw, oldest first, each with how strongly it has faded.
+  shownLines() {
+    const most = Number(historySlider.value);
+    const shown = most ? this.sightLines.slice(-most) : [];
+    return shown.map((line, i) => ({line, alpha: 1 - (1 - OLDEST_ALPHA) * (shown.length - 1 - i) / most}));
+  }
+
+  draw() {
+    const width = Math.round(this.canvas.clientWidth * devicePixelRatio);
+    if (!this.picture || !(this.changed || width !== this.canvas.width)) return;
+    this.changed = false;
+    const image = this.picture, scale = width / image.width, paint = this.canvas.getContext('2d');
+    this.canvas.width = width;
+    this.canvas.height = Math.round(image.height * scale);
+    paint.drawImage(image, 0, 0, this.canvas.width, this.canvas.height);
+    paint.strokeStyle = this.color;
+    paint.lineWidth = 1.5 * devicePixelRatio;
+    const lines = this.shownLines();
+    for (const {line, alpha} of lines) {
+      paint.globalAlpha = alpha;
+      paint.beginPath();
+      // Whole numbers are pixel centres, which lie half a pixel from the pixel's edge.
+      paint.arc(...line.pixel.map(at => (at + 0.5) * scale), (line.radius + CIRCLE_GAP) * scale, 0, 2 * Math.PI);
+      paint.stroke();
+    }
+    Object.assign(this.stats, {circles: lines.length, drawn: this.stats.drawn + 1});
+  }
+}
+
+const dot = (a, b) => a.reduce((sum, value, axis) => sum + value * b[axis], 0);
+const along = (from, direction, metres) => from.map((value, axis) => value + metres * direction[axis]);
+
+// The table and both cameras' sight lines, seen from a point that can be moved around it.
+class TableView {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.paint = canvas.getContext('2d');
+    this.changed = true;
+    this.stats = stats.table = {drawn: 0, lines: 0};
+    this.reset();
+    canvas.addEventListener('pointerdown', event => canvas.setPointerCapture(event.pointerId));
+    canvas.addEventListener('pointermove', event => {
+      if (event.buttons) this.move({turn: -event.movementX * 0.005, rise: event.movementY * 0.005});
+    });
+    canvas.addEventListener('wheel', event => {
+      event.preventDefault();
+      this.move({zoom: Math.exp(event.deltaY * 0.001)});
+    }, {passive: false});
+    canvas.addEventListener('dblclick', () => this.reset());
+  }
+
+  reset() {
+    Object.assign(this, FIRST_VIEW);
+    this.changed = true;
+  }
+
+  move({turn = 0, rise = 0, zoom = 1}) {
+    this.turn += turn;
+    // Always from above the tabletop, which the drawing order relies on.
+    this.rise = Math.min(1.55, Math.max(0.05, this.rise + rise));
+    this.distance = Math.min(20, Math.max(1, this.distance * zoom));
+    this.changed = true;
+  }
+
+  // Work out the eye's place and its three directions. It always looks at the table's middle.
+  aim() {
+    const {turn, rise} = this;
+    const outward = [Math.cos(rise) * Math.cos(turn), Math.cos(rise) * Math.sin(turn), Math.sin(rise)];
+    this.eye = outward.map(value => value * this.distance);
+    this.forward = outward.map(value => -value);
+    this.right = [-Math.sin(turn), Math.cos(turn), 0];
+    this.up = [-Math.sin(rise) * Math.cos(turn), -Math.sin(rise) * Math.sin(turn), Math.cos(rise)];
+  }
+
+  depth(point) {
+    return dot(along(point, this.eye, -1), this.forward);
+  }
+
+  project(point) {
+    const offset = along(point, this.eye, -1), scale = FOCAL * this.canvas.height / dot(offset, this.forward);
+    return [this.canvas.width / 2 + scale * dot(offset, this.right), this.canvas.height / 2 - scale * dot(offset, this.up)];
+  }
+
+  // The ends on the canvas of a line from one distance to another, or null if all of it is behind the eye.
+  stretch(origin, direction, from, to) {
+    const start = this.depth(origin), growth = dot(direction, this.forward);
+    if (growth > 0) from = Math.max(from, (NEAR - start) / growth);
+    else if (growth < 0) to = Math.min(to, (NEAR - start) / growth);
+    else if (start < NEAR) return null;
+    return from < to ? [from, to].map(metres => this.project(along(origin, direction, metres))) : null;
+  }
+
+  trace(ends) {
+    this.paint.beginPath();
+    ends.forEach(([x, y], i) => i ? this.paint.lineTo(x, y) : this.paint.moveTo(x, y));
+  }
+
+  // One side of the tabletop's plane at a time, so that the table can hide what is below it.
+  drawSightLines(above) {
+    let count = 0;
+    for (const view of views) {
+      this.paint.strokeStyle = view.color;
+      for (const {line: {origin, direction}, alpha} of view.shownLines()) {
+        count += 1;
+        const crossing = -origin[2] / direction[2];
+        const crosses = crossing > 0 && crossing < ENDLESS;
+        const parts = crosses ? [[0, crossing], [crossing, ENDLESS]] : [[0, ENDLESS]];
+        for (const [from, to] of parts) {
+          if ((along(origin, direction, (from + to) / 2)[2] >= 0) !== above) continue;
+          const ends = this.stretch(origin, direction, from, to);
+          if (!ends) continue;
+          this.paint.globalAlpha = alpha;
+          this.trace(ends);
+          this.paint.stroke();
+        }
+      }
+    }
+    this.paint.globalAlpha = 1;
+    return count;
+  }
+
+  // A flat shape; left out while any corner is behind the eye.
+  drawFlat(corners, fill, edge) {
+    if (corners.some(corner => this.depth(corner) < NEAR)) return;
+    this.trace(corners.map(corner => this.project(corner)));
+    this.paint.closePath();
+    this.paint.fillStyle = fill;
+    this.paint.fill();
+    this.paint.strokeStyle = edge;
+    this.paint.stroke();
+  }
+
+  drawTable() {
+    const x = TABLE_X, y = TABLE_Y;
+    this.drawFlat([[-x, -y, 0], [x, -y, 0], [x, y, 0], [-x, y, 0]], '#143266e6', '#fff');
+    this.drawFlat([[-x, 0, 0], [x, 0, 0]], '#fff', '#fff8');
+    this.drawFlat([[0, -NET_Y, 0], [0, NET_Y, 0], [0, NET_Y, NET_Z], [0, -NET_Y, NET_Z]], '#fff2', '#fffa');
+  }
+
+  drawCameras() {
+    for (const view of views) {
+      if (!view.origin || this.depth(view.origin) < NEAR) continue;
+      this.paint.fillStyle = view.color;
+      this.paint.beginPath();
+      this.paint.arc(...this.project(view.origin), 6 * devicePixelRatio, 0, 2 * Math.PI);
+      this.paint.fill();
+    }
+  }
+
+  draw() {
+    const width = Math.round(this.canvas.clientWidth * devicePixelRatio);
+    const height = Math.round(this.canvas.clientHeight * devicePixelRatio);
+    if (!this.changed && width === this.canvas.width && height === this.canvas.height) return;
+    this.changed = false;
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.aim();
+    this.paint.lineWidth = devicePixelRatio;
+    this.drawSightLines(false);
+    this.drawTable();
+    this.stats.lines = this.drawSightLines(true);
+    this.drawCameras();
+    this.stats.drawn += 1;
+  }
+}
+
+const views = [...document.querySelectorAll('section')].map(section => new CameraView(section));
+historySlider.addEventListener('input', () => {
+  document.getElementById('historyValue').value = historySlider.value;
+  redrawLines();
+});
+document.getElementById('clear').addEventListener('click', () => {
+  for (const view of views) view.sightLines = [];
+  redrawLines();
+});
+const table = new TableView(document.getElementById('table'));
+
+// The circles and the 3D lines show the same sight lines, so they always change together.
+function redrawLines() {
+  for (const view of views) view.changed = true;
+  table.changed = true;
+}
+
+for (const view of views) view.follow();
+requestAnimationFrame(function drawAll() {
+  for (const view of views) view.draw();
+  table.draw();
+  requestAnimationFrame(drawAll);
+});
+</script>
+</body>
+</html>
