@@ -146,7 +146,7 @@ def replay_side(recording, side):
                 )
             loop.run(recording['duration_s'] + AFTER_RECORDING_S)
         finally:
-            peer.lanes.shutdown()
+            peer.lanes.stop()
     arrivals = {p['id']: p['arrival_s'] for p in recorded['pictures']}
     calculations = {
         stage: [t['end_s'] - t['start_s'] for t in peer.trace if t['stage'] == stage]

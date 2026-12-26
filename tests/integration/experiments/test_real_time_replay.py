@@ -2,11 +2,14 @@
 
 from concurrent.futures import Future
 import json
+import time
 import zipfile
 
 import numpy as np
 import pytest
 
+from ping_pong_sim.control import real_time_return
+from ping_pong_sim.control.incoming_flight import IncomingFlightDetector
 from ping_pong_sim.control.real_time_return import RealTimeLoop
 from ping_pong_sim.experiments.control import real_time_replay as experiment
 
@@ -29,6 +32,45 @@ def test_loop_does_not_wait_for_a_calculation_that_never_finishes():
     loop.post(0.01, 0, lambda: ready.set_result('done'))
     loop.run(0.03)
     assert results == ['done']
+
+
+def stuck_callbacks(*_):
+    return dict(solve=lambda job: time.sleep(60), plan=lambda job: None)
+
+
+def test_replay_reports_a_calculation_still_running_at_the_end(monkeypatch):
+    def notice(detector, observation):
+        if observation['id'] == '1':
+            return dict(segment_start_s=0.0, capture_ids=['0', '1'], latest_capture_s=0.02)
+
+    monkeypatch.setattr(real_time_return, 'leg_callbacks', stuck_callbacks)
+    monkeypatch.setattr(IncomingFlightDetector, 'observe', notice)
+    camera = dict(
+        width=64, height=48, fx=50, fy=50, cx=31.5, cy=23.5, observer=dict(position=[0, 0, 1])
+    )
+    pictures = [
+        dict(
+            id=str(i),
+            camera=i % 2,
+            capture_s=i * 0.02,
+            arrival_s=i * 0.02 + 0.01,
+            image=np.zeros((48, 64, 3), np.uint8),
+        )
+        for i in range(4)
+    ]
+    rally = dict(
+        seed=1,
+        case=0,
+        duration_s=0.1,
+        timing={},
+        sides={'1': dict(cameras=[camera, camera], pictures=pictures)},
+    )
+    began = time.perf_counter()
+    run = experiment.replay_side(rally, 1)
+    # Far below the 60 s calculation, with room for slow worker startup.
+    assert time.perf_counter() - began < 30
+    assert run['unfinished'] == ['estimation']
+    assert run['pictures_processed'] == 4
 
 
 def recording(events, ball=None):
