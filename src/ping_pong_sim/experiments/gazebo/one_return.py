@@ -14,6 +14,7 @@ from statistics import median
 import numpy as np
 from threadpoolctl import threadpool_limits
 
+from ping_pong_sim.experiments.gazebo.belief_feed import HOST as VIEWER
 from ping_pong_sim.experiments.gazebo.live_robot import controller_summary, play_live
 from ping_pong_sim.experiments.gazebo.table_client import HOST, GazeboTable, robot_cameras
 
@@ -24,7 +25,7 @@ SERVE_TYPES = 12
 
 def play_serve(seed, case, cameras, host):
     table = GazeboTable(dict(seed=seed, case=case), host)
-    return play_live(table, SIDE, cameras, seed=seed, case=case, until_s=PLAY_S)
+    return play_live(table, SIDE, cameras, seed=seed, case=case, until_s=PLAY_S, viewer=VIEWER)
 
 
 def ball_at(path, when):
