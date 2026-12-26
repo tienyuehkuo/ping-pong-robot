@@ -38,6 +38,17 @@ def _carried_handles(normals, handle):
     return carried
 
 
+def _handles_between(times, normals, known_times, known_handles):
+    """The carried handle at every time, still square to the face.
+
+    This follows the handle itself. Its roll cannot be followed instead, because the
+    directions it is measured from change suddenly when the face passes a certain tilt.
+    """
+    handles = np.stack([np.interp(times, known_times, axis) for axis in known_handles.T], axis=1)
+    handles -= np.sum(handles * normals, axis=1, keepdims=True) * normals
+    return handles / np.linalg.norm(handles, axis=1, keepdims=True)
+
+
 def _roll(normals, handles):
     across, along = _face_axes(normals)
     return np.arctan2(np.sum(along * handles, axis=1), np.sum(across * handles, axis=1))
@@ -68,8 +79,8 @@ class ArmMotion:
         duration = times[-1]
         handle = handle_direction(self.side, joints)
         picked = np.unique(np.linspace(0, len(times) - 1, CHECKPOINTS).round().astype(int))
-        rolls = _roll(normals[picked], _carried_handles(normals[picked], handle))
-        rolls = np.unwrap(np.r_[_roll(normals[:1], handle[None]), rolls])[1:]
+        handles = _carried_handles(normals[picked], handle)
+        rolls = _roll(normals[picked], handles)
         rate = self._turning_speed(joints, joint_speeds) * duration
         progress = times / duration
         options = rolls[:, None] + _ease(progress[picked], np.asarray(turns, float), rate)
@@ -84,7 +95,7 @@ class ArmMotion:
             )
             previous = row
         best = int(np.argmin(effort))
-        fine = np.interp(times, times[picked], np.unwrap(rolls))
+        fine = _roll(normals, _handles_between(times, normals, times[picked], handles))
         chosen = fine[:, None] + _ease(progress, np.asarray(turns, float)[best : best + 1], rate)
         path = self._joints(positions, normals, chosen)[:, 0]
         return np.unwrap(np.vstack([joints, path]), axis=0)[1:]

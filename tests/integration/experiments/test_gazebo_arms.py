@@ -53,6 +53,19 @@ def test_an_arm_brings_its_racket_along_the_commanded_path(side):
     assert held['tool'][-1] == pytest.approx(PersistentRacket(side).ready.position, abs=1e-6)
 
 
+def test_joints_stay_smooth_when_the_racket_turns_steeply_upwards():
+    steep = swing(1)
+    steep['plan'].update(contact_position=[1.5, 0.1, 0.3], normal=[-0.4, 0.0, 0.84**0.5])
+    arm = gazebo_arm.ArmRacket(1)
+    joints = np.array(play(arm, [(0.0, steep)], 1.2))
+    held = forward(1, joints)
+    # The face passes the tilt where the directions for measuring handle turns change.
+    assert held['normal'][:, 2].min() < 0.9 < held['normal'][:, 2].max()
+    assert np.abs(np.diff(joints, axis=0)).max() < 0.05
+    free = play(CommandedRacket(1), [(0.0, steep)], 1.2)
+    assert held['tool'] == pytest.approx(np.array([place for place, _ in free]), abs=1e-6)
+
+
 def test_a_cancelled_preparation_brings_the_arm_back():
     commands = [(0.05, swing(1, 'prepare')), (0.2, dict(kind='cancel_preparation'))]
     joints = np.array(play(gazebo_arm.ArmRacket(1), commands, 0.6))
