@@ -37,11 +37,16 @@ docker compose stop gazebo-table
 | `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame |
 
 Every readable picture gets an answer, also when there is no ball, so silence means that
-something has stopped. Between serves there are no pictures and so no answers. Up to 30
-pictures wait in line if an observer is busy; none is skipped to catch up.
+something has stopped. Between serves there are no pictures and so no answers.
+
+If an observer is busy or frozen, pictures wait in line, and none is skipped to catch up. When
+its answers are more than 0.2 s late it says so in the log. Waiting pictures cost memory, about
+28 MB per camera for each second, so an observer that is always too slow is a fault to fix. In
+a test that froze the observer for 3 seconds, all 90 waiting pictures were answered afterwards,
+in order.
 
 Calibration comes from `ros2/src/gazebo_cameras/config/cameras.yaml`. An observer refuses to
-start if any of it is missing.
+start if any of it is missing or not a finite number.
 
 ## What was measured
 

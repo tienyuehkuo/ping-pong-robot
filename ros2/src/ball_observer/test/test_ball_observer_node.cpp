@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <rcutils/logging.h>
 
 #include "ball_observer/ball_observer_node.hpp"
 
@@ -20,6 +22,7 @@ namespace
 {
 
 constexpr int kWidth = 101, kHeight = 81;
+const rclcpp::QoS kKeepAll{rclcpp::KeepAll()};
 
 /// A camera 2 m behind the net and 1 m up, looking level toward the opponent.
 std::vector<rclcpp::Parameter> level_camera()
@@ -86,6 +89,7 @@ protected:
   static void TearDownTestSuite() {rclcpp::shutdown();}
 
   /// Publishes the pictures all at once and collects what the observer answers.
+  /// The observer cannot run until the last one is out, as if it had been stalled.
   std::vector<SightLine> answers(
     const std::vector<Image> & pictures, std::size_t expected,
     const std::vector<rclcpp::Parameter> & settings = level_camera())
@@ -93,9 +97,9 @@ protected:
     const auto node = observer(settings);
     const auto tester = std::make_shared<rclcpp::Node>("tester");
     std::vector<SightLine> lines;
-    const auto publisher = tester->create_publisher<Image>("image_raw", rclcpp::QoS(30));
+    const auto publisher = tester->create_publisher<Image>("image_raw", kKeepAll);
     const auto subscription = tester->create_subscription<SightLine>(
-      "sight_line", rclcpp::QoS(30), [&lines](const SightLine & line) {lines.push_back(line);});
+      "sight_line", kKeepAll, [&lines](const SightLine & line) {lines.push_back(line);});
 
     rclcpp::executors::SingleThreadedExecutor executor;
     executor.add_node(node);
@@ -158,17 +162,47 @@ TEST_F(BallObserverNodeTest, AnswersPicturesWithoutOneClearBall)
   EXPECT_EQ(lines[1].status, SightLine::AMBIGUOUS);
 }
 
-TEST_F(BallObserverNodeTest, AnswersEveryPictureOfASuddenBurstInOrder)
+TEST_F(BallObserverNodeTest, AnswersEveryPictureInOrderAfterALongStall)
 {
-  std::vector<Image> burst;
-  for (int i = 0; i < 25; ++i) {
-    burst.push_back(dark_picture(i + 1));
+  constexpr int kPictures = 90;  // Three seconds of one camera.
+  std::vector<Image> waiting;
+  for (int i = 0; i < kPictures; ++i) {
+    waiting.push_back(dark_picture(i + 1));
   }
-  const auto lines = answers(burst, burst.size());
-  ASSERT_EQ(lines.size(), burst.size());
-  for (int i = 0; i < 25; ++i) {
+  const auto lines = answers(waiting, waiting.size());
+  ASSERT_EQ(lines.size(), waiting.size());
+  for (int i = 0; i < kPictures; ++i) {
     EXPECT_EQ(lines[i].header.stamp.sec, i);
   }
+}
+
+int warnings_counted = 0;
+
+void count_warnings(
+  const rcutils_log_location_t *, int severity, const char *, rcutils_time_point_value_t,
+  const char *, va_list *)
+{
+  warnings_counted += severity == RCUTILS_LOG_SEVERITY_WARN;
+}
+
+TEST_F(BallObserverNodeTest, WarnsWhenItsAnswersAreLate)
+{
+  auto fresh = dark_picture(0);
+  fresh.header.stamp = rclcpp::Clock().now();
+  auto old = fresh;
+  old.header.stamp = rclcpp::Time(fresh.header.stamp) - rclcpp::Duration(1s);
+
+  const auto usual_output = rcutils_logging_get_output_handler();
+  rcutils_logging_set_output_handler(count_warnings);
+  warnings_counted = 0;
+  EXPECT_EQ(answers({fresh}, 1).size(), 1u);
+  EXPECT_EQ(warnings_counted, 0);
+  // Once for a whole backlog, but each observer speaks for itself.
+  EXPECT_EQ(answers({old, old, old}, 3).size(), 3u);
+  EXPECT_EQ(warnings_counted, 1);
+  EXPECT_EQ(answers({old}, 1).size(), 1u);
+  EXPECT_EQ(warnings_counted, 2);
+  rcutils_logging_set_output_handler(usual_output);
 }
 
 TEST_F(BallObserverNodeTest, IgnoresPicturesItCannotRead)

@@ -1,5 +1,6 @@
 #include "ball_observer/ball_observer_node.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -14,10 +15,9 @@ namespace ball_observer
 
 namespace
 {
-// Pictures wait in line while the node is busy; none is skipped to catch up. This is about
-// a second of pictures. If the line ever gets longer, the oldest are lost.
-constexpr int kWaitingPictures = 30;
-constexpr int kWarnEveryMs = 5000;
+// An observer that keeps up answers within a few hundredths of a second.
+constexpr double kLateS = 0.2;
+constexpr std::chrono::seconds kRemindEvery{5};
 
 rcl_interfaces::msg::ParameterDescriptor fixed_after_start()
 {
@@ -115,25 +115,39 @@ bool is_readable(const sensor_msgs::msg::Image & image)
 
 }  // namespace
 
+bool Reminder::due()
+{
+  const auto now = std::chrono::steady_clock::now();
+  if (last_ && now - *last_ < kRemindEvery) {
+    return false;
+  }
+  last_ = now;
+  return true;
+}
+
 BallObserverNode::BallObserverNode(const rclcpp::NodeOptions & options)
 : Node("ball_observer", options),
   camera_(read_lens(*this), read_pose(*this)),
   finder_(read_look(*this)),
   picture_delay_(read_picture_delay(*this))
 {
-  const auto line = rclcpp::QoS(kWaitingPictures).reliable();
-  publisher_ = create_publisher<SightLine>("sight_line", line);
+  // Pictures wait in line while the node is busy, and none is skipped to catch up: an old
+  // picture still tells where the ball was. A node that is always too slow would fill the
+  // memory, which is why on_picture() warns about late answers.
+  const auto keep_all = rclcpp::QoS(rclcpp::KeepAll()).reliable();
+  publisher_ = create_publisher<SightLine>("sight_line", keep_all);
   subscription_ = create_subscription<Image>(
-    "image_raw", line, [this](const Image::ConstSharedPtr & image) {on_picture(*image);});
+    "image_raw", keep_all, [this](const Image::ConstSharedPtr & image) {on_picture(*image);});
 }
 
 void BallObserverNode::on_picture(const Image & image)
 {
   if (!is_readable(image)) {
-    RCLCPP_ERROR_THROTTLE(
-      get_logger(), *get_clock(), kWarnEveryMs,
-      "Ignoring a picture that is not complete rgb8: %ux%u '%s' with %zu bytes",
-      image.width, image.height, image.encoding.c_str(), image.data.size());
+    if (unreadable_.due()) {
+      RCLCPP_ERROR(
+        get_logger(), "Ignoring a picture that is not complete rgb8: %ux%u '%s' with %zu bytes",
+        image.width, image.height, image.encoding.c_str(), image.data.size());
+    }
     return;
   }
   const auto ball = finder_.find(
@@ -161,6 +175,12 @@ void BallObserverNode::on_picture(const Image & image)
     }
   }
   publisher_->publish(line);
+
+  const double age_s = (now() - image.header.stamp).seconds();
+  if (age_s > kLateS && late_.due()) {
+    RCLCPP_WARN(
+      get_logger(), "Falling behind: just answered a picture taken %.2f s ago", age_s);
+  }
 }
 
 }  // namespace ball_observer

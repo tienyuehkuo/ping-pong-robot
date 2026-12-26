@@ -1,5 +1,8 @@
 #pragma once
 
+#include <chrono>
+#include <optional>
+
 #include <ping_pong_interfaces/msg/sight_line.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
@@ -9,6 +12,18 @@
 
 namespace ball_observer
 {
+
+/// Keeps a repeated complaint from flooding the log. ROS has this built in, but there two
+/// observers in one process share a timer, and one camera's trouble would hide the other's.
+class Reminder
+{
+public:
+  /// True the first time, then at most every few seconds.
+  bool due();
+
+private:
+  std::optional<std::chrono::steady_clock::time_point> last_;
+};
 
 /// Connects the ball finder and the camera model of one camera to ROS topics.
 ///
@@ -29,6 +44,7 @@ private:
   CameraModel camera_;
   BallFinder finder_;
   rclcpp::Duration picture_delay_;
+  Reminder unreadable_, late_;
   rclcpp::Publisher<SightLine>::SharedPtr publisher_;
   rclcpp::Subscription<Image>::SharedPtr subscription_;
 };

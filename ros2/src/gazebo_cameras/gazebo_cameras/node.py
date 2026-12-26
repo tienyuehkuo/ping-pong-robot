@@ -15,7 +15,7 @@ import time
 import rclpy
 from rclpy.duration import Duration
 from rclpy.node import Node
-from rclpy.qos import QoSProfile
+from rclpy.qos import HistoryPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Image
 
@@ -70,8 +70,10 @@ class GazeboCameras(Node):
         self.host = self.declare_parameter('host', 'gazebo-table').value
         self.port = self.declare_parameter('port', PORT).value
         self.seed = self.declare_parameter('seed', 701).value
+        # Hold every picture until the observer has it, however long that takes.
+        keep_all = QoSProfile(history=HistoryPolicy.KEEP_ALL)
         self.pictures = [
-            self.create_publisher(Image, f'camera_{number}/image_raw', QoSProfile(depth=30))
+            self.create_publisher(Image, f'camera_{number}/image_raw', keep_all)
             for number in (1, 2)
         ]
 
