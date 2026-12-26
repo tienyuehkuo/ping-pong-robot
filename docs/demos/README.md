@@ -20,6 +20,7 @@ Open http://localhost:8776 and select physical camera return, RGB estimation, ti
 - [Physical return](closed-loop.md)
 - [Simple two-sided rally prototype](rally.md)
 - [Stäubli TX60 arms holding the rally rackets](rally-arms.md)
+- [Live view of a Gazebo rally](gazebo-live-view.md)
 - [Ten ping-pong arm designs and movement animations](arms.md)
 - [RGB observations](rgb.md)
 - [Timing scope](timing.md)

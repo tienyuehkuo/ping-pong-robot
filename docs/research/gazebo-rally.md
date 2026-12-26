@@ -5,11 +5,11 @@ swing misses.
 
 ```sh
 docker compose --profile gazebo run --build --rm rally --free-rackets
-docker compose stop gazebo-table
+docker compose stop gazebo-table gazebo-view
 ```
 
 This plays the 12 rally serve types for 6 seconds each. Add `--seeds 951 952` to choose the
-serves and `--duration 10` for longer rallies. The results are text; there is no window.
+serves and `--duration 10` for longer rallies. The results are text. [Watch it live](../demos/gazebo-live-view.md) at <http://localhost:8777>.
 
 Without `--free-rackets`, [TX60 arms hold the rackets](gazebo-arms.md). This page is about
 rackets that fly by themselves.

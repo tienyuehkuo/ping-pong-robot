@@ -6,7 +6,7 @@ joints turn.
 
 ```sh
 docker compose --profile gazebo run --build --rm rally
-docker compose stop gazebo-table
+docker compose stop gazebo-table gazebo-view
 ```
 
 Add `--free-rackets` to play without arms.
