@@ -136,13 +136,14 @@ def measure(name, duration_s, save_pictures=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('variants', nargs='*', default=list(VARIANTS), choices=list(VARIANTS))
+    parser.add_argument('variants', nargs='*', choices=list(VARIANTS), help='default: all')
     parser.add_argument('--duration', type=float, default=10.0, help='real seconds to measure')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--save-pictures', type=Path, help='folder for one picture per camera')
     args = parser.parse_args()
     results = dict(cpus=os.cpu_count(), variants={})
-    for name in args.variants:
+    # Not an argparse default: before Python 3.14 it can reject a list as an invalid choice.
+    for name in args.variants or VARIANTS:
         row = measure(name, args.duration, args.save_pictures)
         results['variants'][name] = row
         print(name, json.dumps(row), flush=True)

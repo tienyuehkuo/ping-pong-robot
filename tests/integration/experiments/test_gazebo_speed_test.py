@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 
+from ping_pong_sim.experiments.gazebo import speed_test
 from ping_pong_sim.experiments.gazebo.speed_test import summarize
 from ping_pong_sim.physics.world_profile import WORLD_PROFILE
 from ping_pong_sim.simulation import gazebo_world
@@ -60,3 +61,30 @@ def test_real_time_pictures_have_only_their_own_delay():
     )
     assert result['speed'] == pytest.approx(1)
     assert result['picture_late_ms']['median'] == pytest.approx(20)
+
+
+@pytest.fixture
+def measured(monkeypatch):
+    """Names of the settings the command measures, without starting Gazebo."""
+    names = []
+    monkeypatch.setattr(speed_test, 'measure', lambda name, *_: names.append(name) or {})
+    return names
+
+
+@pytest.mark.parametrize(
+    'arguments, expected',
+    [([], list(speed_test.VARIANTS)), (['one_robot', 'plain'], ['one_robot', 'plain'])],
+)
+def test_command_measures_the_named_settings_or_all(monkeypatch, measured, arguments, expected):
+    monkeypatch.setattr('sys.argv', ['speed_test', *arguments])
+    speed_test.main()
+    assert measured == expected
+
+
+def test_command_rejects_an_unknown_setting(monkeypatch, measured, capsys):
+    monkeypatch.setattr('sys.argv', ['speed_test', 'one_robot', 'wrong'])
+    with pytest.raises(SystemExit) as stopped:
+        speed_test.main()
+    assert stopped.value.code == 2
+    assert "invalid choice: 'wrong'" in capsys.readouterr().err
+    assert measured == []
