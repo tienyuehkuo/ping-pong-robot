@@ -118,6 +118,13 @@ def run_peer(outgoing_at=None):
     return peer, preparations, commands
 
 
+def test_committed_swing_tells_the_detector_when_its_own_shot_lands():
+    peer, _, commands = run_peer()
+    command, leg = commands[0], peer.legs[0]
+    planned_hit_s = command['origin_s'] + command['update']['result']['return_plan']['deadline_s']
+    assert peer.detector.own_shot_lands_s == planned_hit_s + leg['target']['duration_s']
+
+
 def test_effective_solutions_update_preparation_but_never_change_final_commitment():
     peer, preparations, commands = run_peer()
     assert len(commands) == 1

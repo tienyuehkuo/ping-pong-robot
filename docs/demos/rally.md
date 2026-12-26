@@ -13,6 +13,9 @@ Two identical private return controllers receive only their own rendered RGB,
 calibration and capture timestamps. A short asynchronous multi-camera bearing
 window estimates signed motion. Repeated approaching observations start a
 private flight segment; camera-observed outgoing motion rearms recognition.
+After committing a swing, a controller also ignores any apparent incoming ball seen
+before its own planned shot is due to land, because the ball cannot return sooner. The
+landing time comes from its own plan, never from the simulated ball.
 Missing frames cannot confirm repeated old evidence. Calibrated RGB cameras
 use pixel-derived angular precision to reject uncertain fitted velocity signs;
 ideal observer-only synthetic bearings can specify their precision explicitly.
