@@ -101,6 +101,18 @@ TEST(CameraModel, GivesNoDirectionWhereDistortionCannotBeUndone)
   EXPECT_FALSE(camera.direction({std::nan(""), 240}).has_value());
 }
 
+TEST(CameraModel, NeverAnswersWithTheOppositeSideOfThePicture)
+{
+  // This formula also has a solution at x = -2, where the lens would flip the picture over.
+  Lens lens = kPlainLens;
+  lens.k1 = -0.5;
+  const CameraModel camera(lens, level_pose());
+  EXPECT_FALSE(camera.direction({320 + 600 * 2.0, 240}).has_value());
+  for (int i = 0; i < 100000; ++i) {
+    ASSERT_FALSE(camera.direction({1500 + i * 1e-3, 240}).has_value()) << "at step " << i;
+  }
+}
+
 TEST(CameraModel, RejectsCalibrationsThatCannotBeRight)
 {
   Lens no_zoom = kPlainLens;

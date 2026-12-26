@@ -70,7 +70,8 @@ std::optional<Eigen::Vector2d> CameraModel::undistort(const Eigen::Vector2d & di
       return std::nullopt;
     }
     if (moved < kCloseEnough) {
-      return guess;
+      // The formula can also have a false solution that flips the point to the other side.
+      return stretch > 0 ? std::optional(guess) : std::nullopt;
     }
   }
   return std::nullopt;
