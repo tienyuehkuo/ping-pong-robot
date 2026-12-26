@@ -71,6 +71,14 @@ class AutonomousReturnPeer:
         self.trace.append(dict(stage=stage, start_s=now, end_s=end, **detail))
         self.post(end, 0, lambda: action(end))
 
+    def _calculate(self, stage, leg, value, now, finish, detail):
+        """Run a leg's calculation, then finish it once its measured time has passed."""
+        name = dict(estimation='solve', planning='plan')[stage]
+        result = leg['_callbacks'][name](value)
+        output, cost = (None, 0.0) if result is None else result
+        extra = self.config.solver_extra_ms / 1000 if stage == 'planning' else 0.0
+        self._schedule(stage, now, cost + extra, lambda end: finish(output, cost, end), detail)
+
     def capture(self, capture, delivery_s):
         # Every acquired image delivers, even after commitment or segment reset.
         self.acquisition.append(
@@ -194,10 +202,8 @@ class AutonomousReturnPeer:
         leg['_version'] += 1
         version = leg['_version']
         snapshot = deepcopy(leg['observations'])
-        result = leg['_callbacks']['solve'](snapshot)
-        value, cost = (None, 0.0) if result is None else result
 
-        def completed(end):
+        def completed(value, _cost, end):
             self.busy['estimation'] = False
             leg['drain_until_s'] = max(leg['drain_until_s'], end)
             if value is not None:
@@ -220,10 +226,11 @@ class AutonomousReturnPeer:
             self._plan_next(end)
             self._estimate_next(end)
 
-        self._schedule(
+        self._calculate(
             'estimation',
+            leg,
+            snapshot,
             now,
-            cost,
             completed,
             dict(side=self.side, segment=len(self.legs) - 1, version=version),
         )
@@ -240,12 +247,9 @@ class AutonomousReturnPeer:
             return
         value['_planning_dispatch_s'] = now - origin
         value['_planning_allowance_s'] = max(0.01, 1.25 * self.planning_cost_s)
-        result = leg['_callbacks']['plan'](value)
-        planned, cost = (None, 0.0) if result is None else result
-        self.planning_cost_s = cost
-        cost += self.config.solver_extra_ms / 1000
 
-        def completed(end):
+        def completed(planned, cost, end):
+            self.planning_cost_s = cost
             self.busy['planning'] = False
             leg['drain_until_s'] = max(leg['drain_until_s'], end)
             if planned is not None and version > leg['_blocked']:
@@ -269,7 +273,9 @@ class AutonomousReturnPeer:
                         self._check_later(leg, origin + when)
             self._plan_next(end)
 
-        self._schedule('planning', now, cost, completed, dict(side=self.side, version=version))
+        self._calculate(
+            'planning', leg, value, now, completed, dict(side=self.side, version=version)
+        )
 
     def _check_later(self, leg, when):
         self.post(when, 0.5, lambda: self._check(leg, when))
