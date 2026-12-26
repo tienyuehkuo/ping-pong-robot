@@ -29,6 +29,7 @@ from ping_pong_sim.simulation.gazebo_arm import ArmRacket, arm_sdf
 from ping_pong_sim.simulation.gazebo_rackets import STEP_S, CommandedRacket, find_link
 from ping_pong_sim.simulation.gazebo_world import SIDE_CAMERAS, camera_topic, world_sdf
 from ping_pong_sim.simulation.message_link import MessageLink
+from ping_pong_sim.simulation.picture_feed import PORT as FEED_PORT, PictureFeed
 from ping_pong_sim.simulation.table_scene import launch
 
 PORT = 5555
@@ -288,7 +289,7 @@ def wait_for_all(players, news, kind):
         waiting.discard(side)
 
 
-def play(connection, server):
+def play(connection, server, feed_server):
     """Play one ball, send its true path once every controller is finished, and exit."""
     from gz.msgs.image_pb2 import Image
     from gz.sim import TestFixture
@@ -310,6 +311,7 @@ def play(connection, server):
         for player in players:
             player.outgoing.put((dict(kind='clock', time_s=now), b''))
 
+    feed = PictureFeed(feed_server)
     game = LiveBall(start, {player.side: player.racket for player in players}, send_clock)
     seen = {}
 
@@ -318,6 +320,9 @@ def play(connection, server):
 
         def receive(message):
             seen[player.side, camera] += 1
+            data = message.data
+            if camera == 0:
+                feed.offer(player.side, message.width, message.height, data)
             if game.serve_at_s is None:
                 return
             stamp = message.header.stamp
@@ -325,7 +330,7 @@ def play(connection, server):
             if when >= 0:
                 size = dict(width=message.width, height=message.height)
                 player.outgoing.put(
-                    (dict(kind='picture', camera=camera, time_s=when, **size), message.data)
+                    (dict(kind='picture', camera=camera, time_s=when, **size), data)
                 )
 
         return receive
@@ -401,7 +406,10 @@ def main():
     args = parser.parse_args()
     os.environ.setdefault('GZ_IP', '127.0.0.1')
     os.environ.setdefault('LP_NUM_THREADS', '3')
-    with socket.create_server((args.host, args.port)) as server:
+    with (
+        socket.create_server((args.host, args.port)) as server,
+        socket.create_server((args.host, FEED_PORT)) as feed_server,
+    ):
         print('Gazebo table is waiting for a controller', flush=True)
         while True:
             connection, _ = server.accept()
@@ -410,7 +418,7 @@ def main():
             if child == 0:
                 sys.setswitchinterval(0.0005)
                 try:
-                    play(connection, server)
+                    play(connection, server, feed_server)
                 except Exception as error:  # noqa: BLE001 - report it, then serve the next one
                     print(f'serve failed: {error!r}', file=sys.stderr, flush=True)
                 finally:
