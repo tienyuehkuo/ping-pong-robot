@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>gazebo_cameras</name>
+  <version>0.1.0</version>
+  <description>Stands in for one robot's two real cameras, using the Gazebo table.</description>
+  <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
+  <license>TODO: not chosen yet</license>
+
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+
+  <exec_depend>ball_observer</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rclcpp_components</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
