@@ -13,8 +13,9 @@ import pytest
 from ping_pong_sim.control.racket_motion import PersistentRacket
 from ping_pong_sim.control.real_time_return import RealTimeLoop
 from ping_pong_sim.control.timing_config import TimingConfig
-from ping_pong_sim.experiments.gazebo import calibrate_contacts, one_return
-from ping_pong_sim.experiments.gazebo.one_return import TableClock, racket_command, score
+from ping_pong_sim.experiments.gazebo import calibrate_contacts, live_robot, one_return
+from ping_pong_sim.experiments.gazebo.live_robot import TableClock, racket_command
+from ping_pong_sim.experiments.gazebo.one_return import score
 from ping_pong_sim.experiments.gazebo.table_client import GazeboTable, robot_cameras
 from ping_pong_sim.physics.calibrated_contact import predict_calibrated_contact
 from ping_pong_sim.physics.calibrated_table_bounce import frozen_table_bounce
@@ -104,7 +105,7 @@ def test_late_steps_are_made_up_instead_of_lost(monkeypatch):
 
 
 def test_only_the_ball_touches_the_moving_racket():
-    world = ET.fromstring(gazebo_world.world_sdf(moving_racket=True)).find('world')
+    world = ET.fromstring(gazebo_world.world_sdf(moving_rackets=(1, -1))).find('world')
 
     bits = {}
     for model in world.findall('model'):
@@ -114,10 +115,12 @@ def test_only_the_ball_touches_the_moving_racket():
             bits[model.get('name')] = 0xFFFF if found is None else int(found.text)
     scenery = {name for name in bits if name not in ('ball', 'racket', 'racket_negative')}
     assert {'table', 'net', 'net_top', 'floor'} < scenery and len(scenery) == 8  # and four legs
-    assert bits['racket'] & bits['ball']
-    assert not any(bits['racket'] & bits[name] for name in scenery)
+    for racket in ('racket', 'racket_negative'):
+        assert bits[racket] & bits['ball']
+        assert not any(bits[racket] & bits[name] for name in scenery)
+        assert world.find(f"model[@name='{racket}']/static").text == 'false'
+    assert not bits['racket'] & bits['racket_negative']
     assert all(bits['ball'] & bits[name] for name in scenery)
-    assert world.find("model[@name='racket']/static").text == 'false'
 
 
 def test_controller_cameras_match_the_rally():
@@ -203,9 +206,7 @@ def test_only_a_clean_landing_on_the_other_half_counts(after, outcome):
     path = [[t, 1.4 - t, 0.0, 0.3] for t in (0.0, 1.0)]
     run = dict(
         truth=dict(contacts=[contact('table', 0.3, 0.8), contact('racket', 0.5, 1.4), *after]),
-        swings=[PLAN],
-        target=[[-0.9, 0.0, 0.02]],
-        duration_s=[0.4],
+        swings=[dict(PLAN, target=dict(x=-0.9, y=0.0, duration_s=0.4))],
     )
     run['truth']['path'] = path
     result = score(run)
@@ -251,7 +252,7 @@ def play_against(table_messages, monkeypatch, *, disconnect):
         def capture(self, *_):
             raise RuntimeError('the controller failed')
 
-    monkeypatch.setattr(one_return, 'RealTimeReturnPeer', Peer)
+    monkeypatch.setattr(live_robot, 'RealTimeReturnPeer', Peer)
     server, done, errors = socket.create_server(('127.0.0.1', 0)), threading.Event(), []
     monkeypatch.setattr(
         one_return,

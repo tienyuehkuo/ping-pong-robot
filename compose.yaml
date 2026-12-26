@@ -19,6 +19,7 @@ services:
     command: ["python3", "-m", "ping_pong_sim.experiments.gazebo.speed_test"]
 
   # One robot returns served balls: docker compose --profile gazebo run --build --rm one-return
+  # Two robots rally: docker compose --profile gazebo run --build --rm rally
   gazebo-table:
     profiles: ["gazebo"]
     build:
@@ -37,4 +38,15 @@ services:
     init: true
     depends_on: ["gazebo-table"]
     entrypoint: ["python", "-m", "ping_pong_sim.experiments.gazebo.one_return"]
+    command: []
+
+  rally:
+    profiles: ["gazebo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: demo
+    init: true
+    depends_on: ["gazebo-table"]
+    entrypoint: ["python", "-m", "ping_pong_sim.experiments.gazebo.rally"]
     command: []

@@ -20,8 +20,8 @@ VARIANTS = {
     'plain': dict(draw_threads=None),
     'plain_3_threads': dict(),
     'medium_pictures': dict(width=480, height=360),
-    'one_robot': dict(cameras=2),
-    'no_cameras': dict(cameras=0),
+    'one_robot': dict(cameras=(0, 1)),
+    'no_cameras': dict(cameras=()),
 }
 STARTUP_LIMIT_S = 60
 SETTLE_S = 2.0
@@ -83,7 +83,7 @@ def measure(name, duration_s, save_pictures=None):
     options = dict(VARIANTS[name])
     threads = options.pop('draw_threads', DRAW_THREADS)
     environment = dict(os.environ, **({'LP_NUM_THREADS': str(threads)} if threads else {}))
-    cameras = options.get('cameras', 4)
+    cameras = len(options.get('cameras', range(4)))
     clock, pictures, latest = [], [[] for _ in range(cameras)], {}
     node = Node()
 
