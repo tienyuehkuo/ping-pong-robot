@@ -79,6 +79,15 @@ CameraPose read_pose(rclcpp::Node & node)
     orientation.normalized().toRotationMatrix()};
 }
 
+rclcpp::Duration read_picture_delay(rclcpp::Node & node)
+{
+  const double seconds = required<double>(node, "picture_delay_s");
+  if (!std::isfinite(seconds)) {
+    throw std::invalid_argument("the setting 'picture_delay_s' must be finite");
+  }
+  return rclcpp::Duration::from_seconds(seconds);
+}
+
 BallLook read_look(rclcpp::Node & node)
 {
   BallLook look;
@@ -110,7 +119,7 @@ BallObserverNode::BallObserverNode(const rclcpp::NodeOptions & options)
 : Node("ball_observer", options),
   camera_(read_lens(*this), read_pose(*this)),
   finder_(read_look(*this)),
-  picture_delay_(rclcpp::Duration::from_seconds(required<double>(*this, "picture_delay_s")))
+  picture_delay_(read_picture_delay(*this))
 {
   const auto line = rclcpp::QoS(kWaitingPictures).reliable();
   publisher_ = create_publisher<SightLine>("sight_line", line);

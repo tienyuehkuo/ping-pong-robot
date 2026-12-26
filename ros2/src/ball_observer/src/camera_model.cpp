@@ -19,10 +19,18 @@ constexpr double kRotationTolerance = 1e-6;
 CameraModel::CameraModel(const Lens & lens, const CameraPose & pose)
 : lens_(lens), pose_(pose)
 {
-  // Written so that a NaN also fails.
+  const Eigen::Array<double, 9, 1> lens_numbers{
+    lens.fx, lens.fy, lens.cx, lens.cy, lens.k1, lens.k2, lens.p1, lens.p2, lens.k3};
+  if (!lens_numbers.isFinite().all()) {
+    throw std::invalid_argument("the lens calibration has a number that is not finite");
+  }
+  if (!pose.position.allFinite()) {
+    throw std::invalid_argument("the camera position has a number that is not finite");
+  }
   if (!(lens.fx > 0 && lens.fy > 0)) {
     throw std::invalid_argument("the lens zoom must be positive");
   }
+  // Written so that a NaN also fails.
   const Eigen::Matrix3d & r = pose.rotation;
   const bool right_angles =
     (r.transpose() * r - Eigen::Matrix3d::Identity()).cwiseAbs().maxCoeff() < kRotationTolerance;

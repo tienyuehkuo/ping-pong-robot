@@ -1,4 +1,5 @@
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -126,4 +127,25 @@ TEST(CameraModel, RejectsCalibrationsThatCannotBeRight)
   CameraPose mirrored = level_pose();
   mirrored.rotation.col(0) *= -1;
   EXPECT_THROW(CameraModel(kPlainLens, mirrored), std::invalid_argument);
+}
+
+TEST(CameraModel, RejectsNumbersThatAreNotFinite)
+{
+  constexpr double kInfinity = std::numeric_limits<double>::infinity();
+  for (const double bad : {std::numeric_limits<double>::quiet_NaN(), kInfinity, -kInfinity}) {
+    SCOPED_TRACE(bad);
+    for (const auto field : {
+        &Lens::fx, &Lens::fy, &Lens::cx, &Lens::cy,
+        &Lens::k1, &Lens::k2, &Lens::p1, &Lens::p2, &Lens::k3})
+    {
+      Lens lens = kPlainLens;
+      lens.*field = bad;
+      EXPECT_THROW(CameraModel(lens, level_pose()), std::invalid_argument);
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+      CameraPose lost = level_pose();
+      lost.position[axis] = bad;
+      EXPECT_THROW(CameraModel(kPlainLens, lost), std::invalid_argument);
+    }
+  }
 }

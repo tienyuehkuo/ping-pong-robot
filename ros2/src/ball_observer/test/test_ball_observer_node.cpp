@@ -209,6 +209,7 @@ TEST_F(BallObserverNodeTest, RefusesToStartWithoutGoodCalibration)
     }
   }
   const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double infinity = std::numeric_limits<double>::infinity();
   using Numbers = std::vector<double>;
   EXPECT_THROW(observer(level_camera_with({"lens.fx", 0.0})), std::invalid_argument);
   EXPECT_THROW(
@@ -218,6 +219,24 @@ TEST_F(BallObserverNodeTest, RefusesToStartWithoutGoodCalibration)
   EXPECT_THROW(
     observer(level_camera_with({"pose.orientation", Numbers{0, 0, 0, nan}})),
     std::invalid_argument);
+  for (const double bad : {nan, infinity, -infinity}) {
+    SCOPED_TRACE(bad);
+    for (const std::string name : {"lens.fx", "lens.fy", "lens.cx", "lens.cy", "picture_delay_s"}) {
+      EXPECT_THROW(observer(level_camera_with({name, bad})), std::invalid_argument) << name;
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+      Numbers position{-2, 0, 1};
+      position[i] = bad;
+      EXPECT_THROW(
+        observer(level_camera_with({"pose.position", position})), std::invalid_argument);
+    }
+    for (std::size_t i = 0; i < 5; ++i) {
+      Numbers distortion(5, 0.0);
+      distortion[i] = bad;
+      EXPECT_THROW(
+        observer(level_camera_with({"lens.distortion", distortion})), std::invalid_argument);
+    }
+  }
 }
 
 }  // namespace
