@@ -10,6 +10,9 @@ small orange-ball baseline, **not a general recognizer or a working rally contro
 2. `observe_ball` thresholds orange pixels and finds connected components. Tiny,
    elongated, sparse and frame-edge components are rejected. One accepted blob
    returns a pixel centroid; none returns missing; multiple returns ambiguous.
+   A yellow robot arm passes the same loose color test, so at least a third of a
+   blob must also be clearly orange. Where a ball overlaps the arm in the picture,
+   only its orange part is measured, which can move the center by a pixel or more.
 3. `CameraCalibration.pixel_ray` subtracts principal point, divides by focal
    lengths, numerically inverts Brown–Conrady distortion, and normalizes [x,y,1].
 4. `frame_to_bearing` produces theta from local -Z and phi from +X toward +Y,
@@ -33,6 +36,20 @@ must be validated over their image domain. No fisheye/rolling-shutter model.
 Known clock offset means world_time = capture_time + clock_offset_s. It is
 applied exactly once, by the solver. This detector currently requires nonnegative
 camera timestamps; choose a shared positive reference for relative-clock inputs.
+
+### Telling the ball from a yellow arm
+
+The dividing hue (`ORANGE_MAX_GREEN`) is a calibration for this ball and arm under
+white light, not a general rule. A real robot needs it checked for its own camera,
+ball, arm paint and lighting.
+
+It was chosen on two four-second rallies and then checked on four others, with the
+arms drawn into recorded camera pictures afterwards. Of 1,449 pictures in those four
+where at least 95% of the ball was visible, 98% gave its position within 3 pixels and
+none a wrong one. The previous rule managed 37%. Without arms the new rule finds
+99.3%, against 99.6% before. It also held up with green shifted by 10% either way,
+30% less light and mild pixel noise. A ball hidden by an arm is still not seen, and
+the center of a partly hidden one is often 2 to 4 pixels off.
 
 ## Python use
 

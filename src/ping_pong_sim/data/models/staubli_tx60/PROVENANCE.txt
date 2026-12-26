@@ -7,5 +7,5 @@ Author: Nils Melchert (Leibniz University Hannover)
 Licence: Apache 2.0, as stated in the package; see LICENSE
 
 The package bases its joint ranges, torques and speeds on the Staubli "TX series 60
-family - Instruction Manual", version D28082802D, 01/12/2016. The meshes are used for
-display only. This is not an endorsement by Staubli or ROS-Industrial.
+family - Instruction Manual", version D28082802D, 01/12/2016. The meshes are only
+drawn, in the viewer and in simulated camera pictures; they never take part in physics. This is not an endorsement by Staubli or ROS-Industrial.

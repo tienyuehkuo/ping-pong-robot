@@ -131,10 +131,10 @@ viewer remains outside this change's scope.
 
 ## TX60 arms
 
-Stäubli TX60 arms follow both recorded rackets in playback. Reach, singularity and
-joint range/speed warnings are shown without changing ball physics, swings or
-controller images. See [TX60 arms in the rally demo](rally-arms.md). This is offline
-and display only, with no collision checks or actuator dynamics.
+Stäubli TX60 arms follow both rackets during the rally and appear in the controllers'
+camera pictures, where they can hide the ball. Reach, singularity and joint range/speed
+warnings are shown in playback without changing ball physics or swings. There are no
+collision checks or actuator dynamics. See [TX60 arms in the rally demo](rally-arms.md).
 
 ## Evaluation and acceptance
 

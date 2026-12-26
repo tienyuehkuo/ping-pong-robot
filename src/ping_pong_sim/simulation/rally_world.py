@@ -11,6 +11,8 @@ from ping_pong_sim.physics.world_profile import WORLD_PROFILE
 from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
 from ping_pong_sim.perception.camera_bearing import CameraCalibration
 from ping_pong_sim.estimation.multiview_bearing import Observer
+from ping_pong_sim.simulation.live_arms import LiveArms
+from ping_pong_sim.simulation.rally_arm import with_arm_meshes
 from ping_pong_sim.simulation.table_scene import launch
 
 
@@ -44,13 +46,15 @@ def rally_xml():
 class RallyWorld:
     def __init__(self, seed, case):
         self.xml = rally_xml()
-        self.model = m.MjModel.from_xml_string(self.xml)
+        # The arm shapes are only pictures for the cameras: no bodies, joints or contacts.
+        self.model = m.MjModel.from_xml_string(*with_arm_meshes(self.xml))
         self.data = m.MjData(self.model)
         self.aero = Aerodynamics()
         self.ball = self.model.body('ball').id
         self.bq, self.bv = self.address('ball')
         self.rackets = {s: self.address(n) for s, n in ((1, 'racket'), (-1, 'racket_negative'))}
         self.motion = {s: PersistentRacket(s) for s in (1, -1)}
+        self.arms = LiveArms(self.motion)
         self.strokes = {}
         self.events = []
         self.samples = []
