@@ -161,7 +161,7 @@ def test_estimates_name_every_picture_the_estimator_used():
         )
         results.append(result)
         used.append(
-            rally_overlays._used_measurements(
+            rally_overlays.used_measurements(
                 receiving, dict(result=result, observation_version=version)
             )
         )

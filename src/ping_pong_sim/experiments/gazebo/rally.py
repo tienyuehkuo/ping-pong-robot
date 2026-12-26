@@ -18,6 +18,7 @@ import numpy as np
 from threadpoolctl import threadpool_limits
 
 from ping_pong_sim.experiments.gazebo.arm_limits import compare_swings, summarize_swings
+from ping_pong_sim.experiments.gazebo.belief_feed import HOST as VIEWER
 from ping_pong_sim.experiments.gazebo.live_robot import controller_summary, play_live
 from ping_pong_sim.experiments.gazebo.table_client import HOST, GazeboTable, robot_cameras
 
@@ -52,6 +53,7 @@ def play_side(side, cpus, seed, case, duration_s, host, game, arms):
             case=case,
             until_s=duration_s,
             pin_workers=bool(cpus),
+            viewer=VIEWER,
         )
 
 

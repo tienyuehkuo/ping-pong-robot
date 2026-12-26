@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Gazebo rally</title>
+<style>
+body { margin: 0; padding: 16px; box-sizing: border-box; min-height: 100vh; background: #fff; font: 16px system-ui; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.display-options { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; }
+.display-options label::after { content: ''; display: inline-block; width: 10px; height: 10px; margin-left: 4px; border: 1px solid #888; border-radius: 50%; background: var(--key, transparent); }
+.controllers { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; width: 100%; }
+section { flex: 1 1 440px; max-width: 900px; }
+h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+canvas, img { display: block; width: 100%; background: #15181c; }
+canvas { aspect-ratio: 16 / 10; }
+img { aspect-ratio: 4 / 3; margin-top: 8px; }
+[hidden] { display: none; }
+@media (max-aspect-ratio: 1/1) { section { flex-basis: 100%; max-width: min(100%, 64vh); } }
+</style>
+</head>
+<body>
+<div class="display-options">
+<label style="--key:#a6ff4d"><input id="showBall" type="checkbox" checked> Estimated ball position</label>
+<label style="--key:#a6ff4d"><input id="showBallPath" type="checkbox" checked> Estimated ball path</label>
+<label style="--key:#a6ff4d"><input id="showBallMotion" type="checkbox"> Estimated ball velocity and spin</label>
+<label style="--key:#b79cff"><input id="showRacketPlan" type="checkbox" checked> Planned racket path, velocity and normal</label>
+<label style="--key:#ff33b3"><input id="showTarget" type="checkbox" checked> Target position</label>
+<label style="--key:#00e5ff"><input id="showLines" type="checkbox"> Camera tracking lines</label>
+<label><input id="showPictures" type="checkbox"> Camera pictures</label>
+</div>
+<div class="controllers">
+<section><h2>Controller +X (red racket)</h2><canvas data-side="1"></canvas><img data-side="1" alt="One camera of controller +X" hidden></section>
+<section><h2>Controller −X (blue racket)</h2><canvas data-side="-1"></canvas><img data-side="-1" alt="One camera of controller −X" hidden></section>
+</div>
+<script>
+'use strict';
+// Colors and arrow scales match the recorded rally demo.
+const ESTIMATED = '#a6ff4d', RACKET_PLAN = '#b79cff', DETECTED = '#00e5ff', TARGET = '#ff33b3';
+const VELOCITY_SCALE = 0.06, SPIN_SCALE = 0.004, NORMAL_LENGTH = 0.2;
+const TABLE_X = 1.37, TABLE_Y = 0.7625, NET_Y = 0.915, NET_Z = 0.1525;
+const BALL_RADIUS = 0.02, RACKET_RADIUS = 0.12, FOCAL = 1.5;
+const SHOW_LANDED_S = 0.15, CLOCK_READINGS = 60;
+const option = Object.fromEntries([...document.querySelectorAll('.display-options input')].map(box => [box.id, box]));
+const stats = window.liveStats = {messages: 0, drawn: 0};
+const add = (a, b, scale = 1) => a.map((value, axis) => value + scale * b[axis]);
+const dot = (a, b) => a.reduce((sum, value, axis) => sum + value * b[axis], 0);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = a => a.map(value => value / Math.hypot(...a));
+
+class View {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.paint = canvas.getContext('2d');
+    this.side = Number(canvas.dataset.side);
+    // Each controller is seen from above and behind its own end of the table.
+    this.eye = [4.5 * this.side, -1.7 * this.side, 2.4];
+    this.forward = unit(add([0.75 * this.side, 0, 0.1], this.eye, -1));
+    this.right = unit(cross(this.forward, [0, 0, 1]));
+    this.up = cross(this.right, this.forward);
+    this.mind = null;
+    this.readings = [];
+  }
+
+  hear(mind) {
+    const ended = this.mind && this.mind.end_s !== null;
+    if (!this.mind || ended !== (mind.end_s !== null) || mind.now_s < this.mind.now_s) this.readings = [];
+    this.mind = mind;
+    this.readings.push(performance.now() / 1000 - mind.now_s);
+    if (this.readings.length > CLOCK_READINGS) this.readings.shift();
+  }
+
+  // The controller's time now, carried forward from its least delayed recent message.
+  time() {
+    if (this.mind.end_s !== null) return this.mind.end_s;
+    return performance.now() / 1000 - Math.min(...this.readings);
+  }
+
+  project(point) {
+    const offset = add(point, this.eye, -1), scale = FOCAL * this.canvas.height / dot(offset, this.forward);
+    return [this.canvas.width / 2 + scale * dot(offset, this.right), this.canvas.height / 2 - scale * dot(offset, this.up), scale];
+  }
+
+  trace(points) {
+    this.paint.beginPath();
+    points.map(point => this.project(point)).forEach(([x, y], i) => i ? this.paint.lineTo(x, y) : this.paint.moveTo(x, y));
+  }
+
+  line(points, color, {width = 2, alpha = 1, dash = []} = {}) {
+    if (points.length < 2) return;
+    const {paint} = this;
+    paint.save();
+    paint.strokeStyle = color; paint.lineWidth = width * this.density; paint.globalAlpha = alpha;
+    paint.setLineDash(dash.map(length => length * this.density));
+    this.trace(points);
+    paint.stroke();
+    paint.restore();
+  }
+
+  fill(points, color, alpha = 1) {
+    const {paint} = this;
+    paint.save();
+    paint.fillStyle = color; paint.globalAlpha = alpha;
+    this.trace(points);
+    paint.fill();
+    paint.restore();
+  }
+
+  dot(point, radius, color) {
+    const [x, y, scale] = this.project(point), {paint} = this;
+    paint.fillStyle = color;
+    paint.beginPath();
+    paint.arc(x, y, Math.max(4 * this.density, radius * scale), 0, 2 * Math.PI);
+    paint.fill();
+  }
+
+  arrow(from, vector, scale, color, dash = []) {
+    const to = add(from, vector, scale);
+    this.line([from, to], color, {width: 2.5, dash});
+    const [x0, y0] = this.project(from), [x1, y1] = this.project(to), angle = Math.atan2(y1 - y0, x1 - x0);
+    const head = Math.min(8 * this.density, Math.hypot(x1 - x0, y1 - y0)), {paint} = this;
+    paint.fillStyle = color;
+    paint.beginPath();
+    paint.moveTo(x1, y1);
+    for (const turn of [-0.45, 0.45]) paint.lineTo(x1 - head * Math.cos(angle + turn), y1 - head * Math.sin(angle + turn));
+    paint.fill();
+  }
+
+  // The part already passed is faint; the part still ahead is bright.
+  timedPath(path, now, time, color) {
+    const position = row => row.slice(1, 4), here = now ? [position(now)] : [];
+    this.line([...path.filter(row => row[0] <= time).map(position), ...here], color, {alpha: 0.35});
+    this.line([...here, ...path.filter(row => row[0] > time).map(position)], color, {width: 2.5});
+  }
+
+  table() {
+    const corners = (x, y) => [[-x, -y, 0], [x, -y, 0], [x, y, 0], [-x, y, 0]];
+    this.fill(corners(TABLE_X, TABLE_Y), '#17457f');
+    this.line([...corners(TABLE_X, TABLE_Y), [-TABLE_X, -TABLE_Y, 0]], '#e8edf2');
+    this.line([[-TABLE_X, 0, 0], [TABLE_X, 0, 0]], '#e8edf2', {width: 1, alpha: 0.7});
+    const net = [[0, -NET_Y, 0], [0, NET_Y, 0], [0, NET_Y, NET_Z], [0, -NET_Y, NET_Z]];
+    this.fill(net, '#c8d0d8', 0.22);
+    this.line([net[3], net[2]], '#e8edf2', {width: 1.5});
+  }
+
+  racket(row) {
+    const centre = row.slice(1, 4), normal = unit(row.slice(4, 7));
+    const across = unit(cross(normal, Math.abs(normal[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0])), along = cross(normal, across);
+    const rim = Array.from({length: 33}, (_, i) => i * Math.PI / 16).map(turn =>
+      add(add(centre, across, RACKET_RADIUS * Math.cos(turn)), along, RACKET_RADIUS * Math.sin(turn)));
+    this.fill(rim, RACKET_PLAN, 0.45);
+    this.line(rim, RACKET_PLAN, {width: 1.5});
+  }
+
+  lines(time) {
+    const lastHit = this.mind.hits.filter(hit => hit <= time).at(-1) ?? -Infinity;
+    const shown = this.mind.lines.filter(entry => entry.capture_s > lastHit);
+    for (const {line, used} of shown.sort((a, b) => a.used - b.used)) {
+      this.line(line, used ? ESTIMATED : DETECTED, {width: used ? 1.5 : 1, alpha: used ? 0.7 : 0.3});
+    }
+  }
+
+  draw() {
+    this.density = window.devicePixelRatio || 1;
+    const width = Math.round(this.canvas.clientWidth * this.density), height = Math.round(this.canvas.clientHeight * this.density);
+    if (this.canvas.width !== width || this.canvas.height !== height) { this.canvas.width = width; this.canvas.height = height; }
+    this.paint.clearRect(0, 0, width, height);
+    this.table();
+    if (!this.mind) return;
+    const {mind} = this, time = this.time();
+    if (option.showLines.checked) this.lines(time);
+    if (option.showTarget.checked && mind.target && (mind.target.until_s === null || time < mind.target.until_s + SHOW_LANDED_S)) {
+      this.dot(mind.target.position, BALL_RADIUS * 1.5, TARGET);
+    }
+    if (option.showRacketPlan.checked) {
+      const held = time < mind.racket[0][0] ? mind.racket[0] : mind.racket.at(-1);
+      const now = rowAt(mind.racket, time);
+      if (now) this.timedPath(mind.racket, now, time, RACKET_PLAN);
+      this.racket(now || held);
+      if (mind.strike && time < mind.strike.until_s) {
+        this.arrow(mind.strike.contact, mind.strike.velocity, VELOCITY_SCALE, RACKET_PLAN);
+        this.arrow(mind.strike.contact, mind.strike.normal, NORMAL_LENGTH, RACKET_PLAN, [4, 3]);
+      }
+    }
+    // Once the planned hit has passed, the old estimate no longer says where the ball is.
+    const hit = mind.hits.filter(when => when <= time).at(-1) ?? -Infinity;
+    const ball = mind.estimate.length && mind.estimate[0][0] > hit ? rowAt(mind.estimate, time) : null;
+    if (!ball) return;
+    if (option.showBallPath.checked) this.timedPath(mind.estimate, ball, time, ESTIMATED);
+    if (option.showBallMotion.checked) {
+      this.arrow(ball.slice(1, 4), ball.slice(4, 7), VELOCITY_SCALE, ESTIMATED);
+      this.arrow(ball.slice(1, 4), ball.slice(7, 10), SPIN_SCALE, ESTIMATED, [4, 3]);
+    }
+    if (option.showBall.checked) this.dot(ball.slice(1, 4), BALL_RADIUS, ESTIMATED);
+  }
+}
+
+// A path's rows are [time, x, y, z, ...]; interpolates every column, or null outside the path.
+function rowAt(path, time) {
+  const next = path.findIndex(row => row[0] > time);
+  if (next < 1) return null;
+  const before = path[next - 1], after = path[next], fraction = (time - before[0]) / (after[0] - before[0]);
+  return before.map((value, column) => value + fraction * (after[column] - value));
+}
+
+const views = [...document.querySelectorAll('canvas')].map(canvas => new View(canvas));
+new EventSource('/minds').onmessage = message => {
+  const mind = JSON.parse(message.data);
+  views.find(view => view.side === mind.side).hear(mind);
+  stats.messages++;
+};
+// The table sends camera pictures only while they are shown.
+function showPictures() {
+  for (const image of document.querySelectorAll('img')) {
+    image.hidden = !option.showPictures.checked;
+    if (image.hidden) image.removeAttribute('src');
+    else image.src = '/robot/' + image.dataset.side;
+  }
+}
+option.showPictures.addEventListener('change', showPictures);
+showPictures();
+// Drawing faster than this takes processor time from the game and shows nothing more.
+const DRAW_EVERY_MS = 1000 / 60;
+let nextDraw = 0;
+requestAnimationFrame(function animate(now) {
+  requestAnimationFrame(animate);
+  if (now < nextDraw - 2) return;
+  nextDraw = Math.max(nextDraw + DRAW_EVERY_MS, now);
+  views.forEach(view => view.draw());
+  stats.drawn++;
+});
+</script>
+</body>
+</html>

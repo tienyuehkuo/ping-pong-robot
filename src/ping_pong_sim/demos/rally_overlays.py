@@ -51,7 +51,7 @@ def _predicted_rows(state, end_s, origin_s):
     return [[origin_s + s.time, *s.position, *s.velocity, *s.spin] for s in states]
 
 
-def _estimated_motion(result, origin_s):
+def estimated_motion(result, origin_s):
     """The believed flight: up to the bounce, then from the rebound to the next surface."""
     receive = result.get('receive')
     if receive is None or not result.get('curve_times_s'):
@@ -79,7 +79,7 @@ def _hits(events, side):
     return [e['time_s'] for e in events if RACKET_SIDES.get(e['object']) == side]
 
 
-def _used_measurements(leg, estimate):
+def used_measurements(leg, estimate):
     """The pictures an estimate was fitted to, from the estimator's own record.
 
     Before the bounce it uses pictures from safely before it. The first few from after the
@@ -116,7 +116,7 @@ def estimated_paths(legs, events):
     for leg in legs:
         hit_s = next((t for t in _hits(events, leg['side']) if t > leg['origin_s']), np.inf)
         for estimate in leg['estimates']:
-            path = _estimated_motion(estimate['result'], leg['origin_s'])
+            path = estimated_motion(estimate['result'], leg['origin_s'])
             begin_s = leg['origin_s'] + estimate['available_s']
             # An untrusted fit has no path, and still replaces the previous estimate.
             end_s = min(path[-1][0], hit_s) if path else hit_s
@@ -126,7 +126,7 @@ def estimated_paths(legs, events):
                     from_s=begin_s,
                     to_s=end_s,
                     path=path,
-                    measurements=_used_measurements(leg, estimate) if path else [],
+                    measurements=used_measurements(leg, estimate) if path else [],
                 )
             )
     return [entry for entry in _until_replaced(entries) if entry['path']]

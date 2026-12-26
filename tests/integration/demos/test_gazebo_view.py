@@ -10,7 +10,7 @@ from urllib.request import urlopen
 from PIL import Image
 import pytest
 
-from ping_pong_sim.demos.gazebo_view import LiveViews, handler
+from ping_pong_sim.demos.gazebo_view import LiveMinds, LiveViews, handler
 from ping_pong_sim.simulation.picture_feed import PictureFeed
 
 SIZE = 64, 48
@@ -37,12 +37,14 @@ def table():
 @pytest.fixture
 def page(table):
     views = LiveViews(*table.getsockname())
-    server = ThreadingHTTPServer(('127.0.0.1', 0), handler(views))
+    notes = socket.create_server(('127.0.0.1', 0))
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler(views, LiveMinds(notes)))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield views, f'http://127.0.0.1:{server.server_port}'
     server.shutdown()
     server.server_close()
+    notes.close()
 
 
 def next_picture(stream):
@@ -54,7 +56,7 @@ def next_picture(stream):
 
 def test_the_page_shows_each_robot_its_own_live_pictures(table, page):
     _, address = page
-    assert b'/robot/1' in urlopen(address, timeout=5).read()
+    assert b'data-side="-1"' in urlopen(address, timeout=5).read()
     feed = PictureFeed(table)
     streams = {side: urlopen(f'{address}/robot/{side}', timeout=5) for side in (1, -1)}
     wait_until(lambda: feed.watchers)

@@ -96,6 +96,7 @@ class RealTimeReturnPeer(AutonomousReturnPeer):
         case,
         preparation_sink=lambda command: None,
         pin_workers=True,
+        on_update=None,
     ):
         super().__init__(
             side,
@@ -108,6 +109,7 @@ class RealTimeReturnPeer(AutonomousReturnPeer):
             preparation_sink=preparation_sink,
         )
         self.loop = loop
+        self.on_update = on_update
         self.check_s = []
         args = (cameras, self.config, seed, case, side)
         self.lanes = ProcessLanes(
@@ -120,6 +122,12 @@ class RealTimeReturnPeer(AutonomousReturnPeer):
 
     def _deliver(self, capture, now):
         super()._deliver(capture, max(now, self.loop.clock()))
+
+    def _estimate_next(self, now):
+        # The controller comes here after every detection and every estimate.
+        super()._estimate_next(now)
+        if self.on_update is not None:
+            self.on_update(self)
 
     def _schedule(self, stage, now, cost, action, detail):
         # Detection already ran on the real clock, so its cost has passed.

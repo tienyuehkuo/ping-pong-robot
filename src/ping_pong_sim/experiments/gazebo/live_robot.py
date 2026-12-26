@@ -14,6 +14,7 @@ import numpy as np
 
 from ping_pong_sim.control.real_time_return import RealTimeLoop, RealTimeReturnPeer
 from ping_pong_sim.control.timing_config import TimingConfig
+from ping_pong_sim.experiments.gazebo.belief_feed import BeliefFeed
 from ping_pong_sim.experiments.gazebo.table_client import picture_array
 
 # The table sends its time every 4 ms, so a longer silence means that it has stopped.
@@ -61,15 +62,24 @@ def no_garbage_pauses():
         gc.enable()
 
 
-def play_live(table, side, cameras, *, seed, case, until_s, pin_workers=True):
-    """Return what the controller did, then the table's record of what happened."""
+def play_live(table, side, cameras, *, seed, case, until_s, pin_workers=True, viewer=None):
+    """Return what the controller did, then the table's record of what happened.
+
+    `viewer` names a host that may show this controller's beliefs while it plays.
+    """
     clock = TableClock()
     loop = RealTimeLoop(clock)
     swings, picture_delay_s = [], []
+    beliefs = None if viewer is None else BeliefFeed(side, cameras, viewer)
+
+    def move_racket(command):
+        table.link.send(command)
+        if beliefs is not None:
+            beliefs.racket(command, loop.clock())
 
     def swing(command):
         planned = racket_command('swing', command)
-        table.link.send(planned)
+        move_racket(planned)
         cutoff_s = command['origin_s'] + command['cutoff_s']
         swings.append(
             dict(
@@ -81,7 +91,7 @@ def play_live(table, side, cameras, *, seed, case, until_s, pin_workers=True):
 
     def prepare(command):
         kind = 'prepare' if command['kind'] == 'prepare' else 'cancel_preparation'
-        table.link.send(racket_command(kind, command))
+        move_racket(racket_command(kind, command))
 
     config = TimingConfig(surfaces='gazebo')
     peer = RealTimeReturnPeer(
@@ -94,6 +104,7 @@ def play_live(table, side, cameras, *, seed, case, until_s, pin_workers=True):
         case=case,
         preparation_sink=prepare,
         pin_workers=pin_workers,
+        on_update=None if beliefs is None else lambda peer: beliefs.update(peer, loop.clock()),
     )
 
     def deliver(record, payload):
@@ -136,6 +147,8 @@ def play_live(table, side, cameras, *, seed, case, until_s, pin_workers=True):
             table.close()
             listener.join()
         peer.lanes.stop()
+        if beliefs is not None:
+            beliefs.finish(min(until_s, loop.clock()))
     truth = table.finish()
     return dict(
         side=side,
