@@ -9,7 +9,7 @@ only after every controller has said that it is finished.
 """
 
 import argparse
-from collections import deque
+from bisect import bisect_left
 from contextlib import suppress
 import gc
 import math
@@ -23,21 +23,17 @@ import threading
 import time
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
-from ping_pong_sim.control.racket_motion import PersistentRacket, rest
 from ping_pong_sim.physics.ball_physics import RADIUS, Aerodynamics
-from ping_pong_sim.simulation.gazebo_world import RACKETS, SIDE_CAMERAS, camera_topic, world_sdf
-from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
+from ping_pong_sim.simulation.gazebo_rackets import STEP_S, CommandedRacket, find_link
+from ping_pong_sim.simulation.gazebo_world import SIDE_CAMERAS, camera_topic, world_sdf
 from ping_pong_sim.simulation.message_link import MessageLink
 from ping_pong_sim.simulation.table_scene import launch
 
 PORT = 5555
-STEP_S = 0.0005
 CLOCK_EVERY_STEPS = 8
 SERVE_AFTER_S = 0.2
 STARTUP_LIMIT_S = 60
-RACKET_HALF_THICKNESS_M = 0.008
 # Gravity and air change the ball's speed by about 0.01 m/s per step; contacts by far more.
 CONTACT_SPEED_CHANGE_M_S = 0.2
 PRACTICE_SWING = dict(
@@ -49,78 +45,6 @@ PRACTICE_SWING = dict(
         surface_velocity=[-1.0, 0.0, 0.5],
     ),
 )
-
-
-def racket_pose(plan):
-    """Racket centre and face direction that put its surface at the planned contact."""
-    normal = np.asarray(plan['normal'], float)
-    centre = np.asarray(plan['contact_position'], float)
-    return centre - (RADIUS + RACKET_HALF_THICKNESS_M) * normal, normal
-
-
-class CommandedRacket:
-    """Apply the controller's commands to the racket's motion when they arrive.
-
-    Each motion is worked out once, for every physics step. Gazebo never catches up
-    lost time, so calculating it step by step would slow the table down.
-    """
-
-    def __init__(self, side):
-        self.motion = PersistentRacket(side, report_peaks=False)
-        self.received = []
-        self.poses = deque()
-        self.aimed = None
-        self.largest_error_m = 0.0
-
-    def hold(self, position, normal):
-        rotation = Rotation.from_quat(np.roll(_quat_from_z(normal), -1)).as_matrix()
-        self.motion.hold = rest(position, rotation)
-
-    def _prepare_poses(self, now):
-        """List the pose after each coming step; the last one is then held."""
-        self.poses.clear()
-        for segment in self.motion.segments:
-            first, last = (
-                math.floor((when - now) / STEP_S + 1e-6)
-                for when in (max(now, segment.start), segment.end)
-            )
-            if last <= first:
-                continue
-            times = now + STEP_S * np.arange(first + 1, last + 1)
-            positions, rotations = segment.poses(times)
-            self.poses.extend(zip(positions.tolist(), rotations.as_quat().tolist()))
-        hold = self.motion.hold
-        self.poses.append(
-            (hold.position.tolist(), Rotation.from_matrix(hold.rotation).as_quat().tolist())
-        )
-
-    def next_pose(self, position, now):
-        """Where the racket should be after this step, given where it is now."""
-        if not self.poses:
-            self._prepare_poses(now)
-        if self.aimed is not None:
-            self.largest_error_m = max(self.largest_error_m, math.dist(self.aimed, position))
-        pose = self.poses.popleft() if len(self.poses) > 1 else self.poses[0]
-        self.aimed = pose[0]
-        return pose
-
-    def command(self, record, now):
-        kind = record['kind']
-        entry = dict(kind=kind, arrived_s=now, accepted=True)
-        self.received.append(entry)
-        if kind == 'cancel_preparation':
-            self.motion.cancel_preparation(now)
-            self._prepare_poses(now)
-            return
-        plan = record['plan']
-        entry['hit_time_s'] = plan['hit_time_s']
-        if plan['hit_time_s'] <= now + STEP_S:
-            entry['accepted'] = False
-            return
-        position, normal = racket_pose(plan)
-        act = self.motion.prepare if kind == 'prepare' else self.motion.install
-        act(now, plan['hit_time_s'], position, normal, plan['surface_velocity'])
-        self._prepare_poses(now)
 
 
 class RealTimePace:
@@ -159,31 +83,27 @@ class LiveBall:
         self.commands = SimpleQueue()
         self.serve_at_s = None
         self.serve_requested = False
-        self.links = None
+        self.ball = None
         self.steps = 0
         self.path = []
         self.racket_paths = {side: [] for side in rackets}
         self.real_s = []
         self.pace = RealTimePace()
 
-    def _find_links(self, ecm):
-        from gz.sim import Link, Model, World, world_entity
+    def _connect(self, ecm):
+        from gz.sim import World, world_entity
 
         world = World(world_entity(ecm))
-
-        def link(name):
-            model = Model(world.model_by_name(ecm, name))
-            return Link(model.link_by_name(ecm, 'link'))
-
-        self.links = {side: link(RACKETS[side][0]) for side in self.rackets}
-        self.links['ball'] = link('ball')
-        self.links['ball'].enable_velocity_checks(ecm, True)
+        for racket in self.rackets.values():
+            racket.connect(world, ecm)
+        self.ball = find_link(world, ecm, 'ball', 'link')
+        self.ball.enable_velocity_checks(ecm, True)
 
     def step(self, info, ecm):
         from gz.math import Vector3d
 
-        if self.links is None:
-            self._find_links(ecm)
+        if self.ball is None:
+            self._connect(ecm)
         after = info.sim_time.total_seconds()
         self.pace.wait_until(after)
         if self.serve_requested and self.serve_at_s is None:
@@ -193,8 +113,8 @@ class LiveBall:
         while not self.commands.empty():
             side, record = self.commands.get()
             self.rackets[side].command(record, now)
-        places = {side: self._move_racket(ecm, side, now) for side in self.rackets}
-        ball = self.links['ball']
+        places = {side: racket.move(ecm, now) for side, racket in self.rackets.items()}
+        ball = self.ball
         if now < -STEP_S / 2:
             ball.set_linear_velocity(ecm, Vector3d(0, 0, 0))
         else:
@@ -223,28 +143,6 @@ class LiveBall:
         force, torque = self.air.wrench(velocity, spin)
         ball.add_world_wrench(ecm, Vector3d(*force), Vector3d(*torque))
         return place.x(), place.y(), place.z(), *velocity, *spin
-
-    def _move_racket(self, ecm, side, now):
-        """Choose the velocities that bring a racket to its next pose in one step."""
-        from gz.math import Quaterniond, Vector3d
-
-        link = self.links[side]
-        pose = link.world_pose(ecm)
-        place, turn = pose.pos(), pose.rot()
-        position = (place.x(), place.y(), place.z())
-        (x, y, z), (qx, qy, qz, qw) = self.rackets[side].next_pose(position, now)
-        velocity = Vector3d(
-            (x - place.x()) / STEP_S, (y - place.y()) / STEP_S, (z - place.z()) / STEP_S
-        )
-        # One step turns the racket very little, so twice the vector part is the angle.
-        change = turn.inverse() * Quaterniond(qw, qx, qy, qz)
-        scale = math.copysign(2 / STEP_S, change.w())
-        # Gazebo takes both commands in the racket's own axes.
-        link.set_linear_velocity(ecm, turn.rotate_vector_reverse(velocity))
-        link.set_angular_velocity(
-            ecm, Vector3d(scale * change.x(), scale * change.y(), scale * change.z())
-        )
-        return position
 
 
 def contacts(path, racket_paths):
@@ -284,6 +182,20 @@ def contacts(path, racket_paths):
             )
         )
     return found
+
+
+def strokes(commands, path, racket_path):
+    """How far each swing's racket was from its planned place at the planned hit."""
+    times = [row[0] for row in path]
+    made = []
+    for command in commands:
+        if command['kind'] != 'swing' or not command['accepted']:
+            continue
+        index = bisect_left(times, command['hit_time_s'] - STEP_S / 2)
+        if index < len(times):
+            off = math.dist(racket_path[index], command['racket_position'])
+            made.append(dict(hit_time_s=command['hit_time_s'], racket_off_m=off))
+    return made
 
 
 def measured_speed(path, real_s):
@@ -381,8 +293,8 @@ def play(connection, server):
     from gz.transport import Node
 
     # The first command would otherwise load its code while the ball is flying.
-    CommandedRacket(1).command(PRACTICE_SWING, 0.0)
-    CommandedRacket(1).command(dict(PRACTICE_SWING, kind='prepare'), 0.0)
+    for kind in ('swing', 'prepare'):
+        CommandedRacket(1).command(dict(PRACTICE_SWING, kind=kind), 0.0)
     players = join_players(Player(connection), server)
     request = players[0].request
     start = starting_state(request)
@@ -466,7 +378,8 @@ def play(connection, server):
             dict(
                 report,
                 commands=player.racket.received,
-                racket_error_m=player.racket.largest_error_m,
+                racket_error_m=player.racket.tracking_error_m() if path else 0.0,
+                strokes=strokes(player.racket.received, path, game.racket_paths[player.side]),
             )
         )
         player.link.connection.shutdown(socket.SHUT_WR)
