@@ -13,7 +13,6 @@ import math
 
 from ping_pong_sim.control.bounce_receive import (
     ReceiveAcquisition,
-    select_receive_commit,
     STROKE_BUFFER_S,
 )
 from ping_pong_sim.control.controller_callbacks import controller_callbacks
@@ -164,6 +163,7 @@ class AutonomousReturnPeer:
             _ids=set(),
             _closed=False,
             _prepared=None,
+            _alarm_s=None,
         )
         leg['_acquisition'] = ReceiveAcquisition(self.config, leg['updates'], leg['estimates'])
         self.legs.append(leg)
@@ -268,9 +268,8 @@ class AutonomousReturnPeer:
                     activated=effective <= self.config.hit_time_s,
                 )
                 leg['updates'].append(update)
-                for when in leg['_acquisition'].prepare(update):
-                    if origin + when >= end:
-                        self._check_later(leg, origin + when)
+                leg['_acquisition'].prepare(update)
+                self._check_later(leg, origin + effective)
             self._plan_next(end)
 
         self._calculate(
@@ -288,6 +287,7 @@ class AutonomousReturnPeer:
         commitment = acquisition.check(now - leg['origin_s'] + 1e-9)
         if commitment is None:
             self._prepare(leg, now)
+            self._set_alarm(leg, now)
             return
         # Existing policy may replay an earlier cutoff. A live world cannot
         # retrospectively execute it: reject rather than time-travel a stroke.
@@ -312,16 +312,24 @@ class AutonomousReturnPeer:
         self.commands.append(command)
         self.command_sink(command)
 
+    def _set_alarm(self, leg, now):
+        """Check again when the current plan is due; an alarm for an older plan is ignored."""
+        cutoff = leg['_acquisition'].selector.next_cutoff_s()
+        if cutoff == leg['_alarm_s'] or cutoff is None or leg['origin_s'] + cutoff < now:
+            return
+        leg['_alarm_s'] = cutoff
+        when = leg['origin_s'] + cutoff
+
+        def ring():
+            if leg['_alarm_s'] == cutoff:
+                self._check(leg, when)
+
+        self.post(when, 0.5, ring)
+
     def _prepare(self, leg, now):
         if self.preparation_sink is None:
             return
-        chosen, _, _ = select_receive_commit(
-            leg['updates'],
-            leg['estimates'],
-            self.config,
-            until_s=now - leg['origin_s'] + 1e-9,
-            allow_preparation=True,
-        )
+        chosen = leg['_acquisition'].plan_to_prepare(now - leg['origin_s'] + 1e-9)
         if chosen is None:
             self._cancel_preparation(leg, now, 'no_eligible_plan')
             return

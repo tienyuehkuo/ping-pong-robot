@@ -5,6 +5,7 @@ can invalidate it; missing bounce confirmation alone cannot. No simulator import
 """
 
 from dataclasses import asdict, dataclass
+import heapq
 import numpy as np
 from ping_pong_sim.physics.ball_physics import RADIUS
 from ping_pong_sim.physics.calibrated_table_bounce import frozen_table_bounce
@@ -312,6 +313,122 @@ def confirmed_match(update, evidence):
     )
 
 
+class ReceiveSelector:
+    """Keep the one plan that would be executed now, updated as results take effect.
+
+    `updates` and `estimates` are the controller's own growing lists. Each entry is
+    applied once, in the order it takes effect, so a check near the hit only looks
+    at what is new. Evidence receives the same command/reaction delay as a plan.
+    """
+
+    def __init__(self, updates, estimates, config, policy='aware'):
+        self.updates, self.estimates = updates, estimates
+        self.config, self.policy = config, policy
+        self.delay_s = (config.command_ms + config.reaction_ms) / 1000
+        self._restart()
+
+    def _restart(self):
+        self.pending, self.evidence, self.committed = None, None, None
+        self._agrees = None
+        self._last_hold = -float('inf')
+        self._applied = (-float('inf'), 0, 0)
+        self._waiting = []
+        self._plans_seen = self._estimates_seen = 0
+
+    def _collect(self):
+        new = [
+            ((e['available_s'] + self.delay_s, 0, i), e['result'])
+            for i, e in enumerate(self.estimates[self._estimates_seen :], self._estimates_seen)
+        ]
+        new += [
+            ((u['effective_s'], 1, i), u)
+            for i, u in enumerate(self.updates[self._plans_seen :], self._plans_seen)
+        ]
+        self._plans_seen, self._estimates_seen = len(self.updates), len(self.estimates)
+        for entry in new:
+            heapq.heappush(self._waiting, entry)
+        return min((key for key, _ in new), default=None)
+
+    def _pending_agrees(self):
+        """Compare the current plan with the current evidence once, until either changes."""
+        if self._agrees is None:
+            self._agrees = self.evidence is None or estimate_match(self.pending, self.evidence)
+        return self._agrees
+
+    def _set_pending(self, plan, agrees=None):
+        self.pending, self._agrees = plan, agrees
+
+    def _cutoff(self):
+        return self.pending['result']['return_plan']['deadline_s'] - STROKE_BUFFER_S
+
+    def _choice(self):
+        confirmed = self.evidence is not None and self.evidence['receive'].get('confirmed')
+        reason = 'camera_confirmed_matching_plan' if confirmed else 'prediction_based_plan'
+        return self.pending, self._cutoff(), reason
+
+    def _apply_evidence(self, at, result):
+        self.evidence, self._agrees = result, None
+        if result.get('blocks_previous_plan'):
+            self._set_pending(None)
+            self._last_hold = at
+
+    def _apply_plan(self, at, update):
+        if update['result'].get('blocks_previous_plan'):
+            self._set_pending(None)
+            self._last_hold = at
+        elif at > self._last_hold and self._is_receivable(at, update):
+            agrees = self.evidence is None or estimate_match(update, self.evidence)
+            if self.pending is None or agrees or not self._pending_agrees():
+                self._set_pending(update, agrees)
+
+    def _is_receivable(self, at, update):
+        plan = update['result'].get('return_plan')
+        receive = update['result'].get('receive')
+        if plan is None or not receive or update.get(self.policy + '_point') is None:
+            return False
+        hit = plan['deadline_s']
+        cutoff = hit - STROKE_BUFFER_S
+        return (
+            receive.get('receiving_side') == self.config.receiving_side
+            and hit > receive.get('bounce_time_s', float('inf')) + 0.04
+            and hit < receive.get('valid_until_s', float('inf')) - 0.02
+            and hit <= self.config.hit_time_s
+            and 0 <= cutoff <= self.config.hit_time_s
+            and at <= cutoff
+        )
+
+    def _advance(self, until_s):
+        earliest = self._collect()
+        if until_s < self._applied[0] or (earliest is not None and earliest < self._applied):
+            # Something belongs before what was already applied: replay from the start.
+            self._restart()
+            self._collect()
+        while self.committed is None and self._waiting and self._waiting[0][0][0] <= until_s:
+            key, value = heapq.heappop(self._waiting)
+            if self.pending is not None and self._cutoff() < key[0]:
+                if self._pending_agrees():
+                    self.committed = self._choice()
+                    return
+                self._set_pending(None)
+            self._applied = key
+            (self._apply_plan if key[1] else self._apply_evidence)(key[0], value)
+        if self.committed is None and self.pending is not None and self._cutoff() <= until_s:
+            if self._pending_agrees():
+                self.committed = self._choice()
+
+    def next_cutoff_s(self):
+        """When the current plan must be committed, if there is one."""
+        return None if self.pending is None else self._cutoff()
+
+    def select(self, until_s, allow_preparation=False):
+        self._advance(until_s)
+        if self.committed is not None:
+            return self.committed
+        if allow_preparation and self.pending is not None and self._pending_agrees():
+            return self._choice()
+        return None, None, 'no_valid_plan_before_commit'
+
+
 def select_receive_commit(
     updates, estimates, config, policy='aware', *, until_s=float('inf'), allow_preparation=False
 ):
@@ -319,69 +436,10 @@ def select_receive_commit(
 
     allow_preparation returns an eligible pending plan before its cutoff, without
     committing it. The same evidence/invalidation rules apply to preparation.
-    Evidence receives the same command/reaction delay as a plan. Later
-    commands cannot retrospectively replace a stroke committed earlier.
+    Later commands cannot retrospectively replace a stroke committed earlier.
     """
-    delay = (config.command_ms + config.reaction_ms) / 1000
-    events = [(u['effective_s'], 1, 'plan', u) for u in updates]
-    events += [(e['available_s'] + delay, 0, 'evidence', e['result']) for e in estimates]
-    pending, evidence = None, None
-    last_hold = -float('inf')
-    for at, _, kind, value in sorted(events, key=lambda e: (e[0], e[1])):
-        if at > until_s:
-            break
-        if pending is not None:
-            cutoff = pending['result']['return_plan']['deadline_s'] - STROKE_BUFFER_S
-            if cutoff < at and cutoff <= until_s:
-                if evidence is None or estimate_match(pending, evidence):
-                    reason = (
-                        'camera_confirmed_matching_plan'
-                        if evidence is not None and confirmed_match(pending, evidence)
-                        else 'prediction_based_plan'
-                    )
-                    return pending, cutoff, reason
-                pending = None
-        if kind == 'evidence':
-            evidence = value
-            if value.get('blocks_previous_plan'):
-                pending = None
-                last_hold = at
-        elif value['result'].get('blocks_previous_plan'):
-            pending = None
-            last_hold = at
-        elif value['effective_s'] > last_hold and value['result'].get('return_plan') is not None:
-            plan = value['result']['return_plan']
-            receive = value['result'].get('receive') or {}
-            cutoff = plan['deadline_s'] - STROKE_BUFFER_S
-            if (
-                value.get(policy + '_point') is not None
-                and receive
-                and receive.get('receiving_side') == config.receiving_side
-                and plan['deadline_s'] > receive.get('bounce_time_s', float('inf')) + 0.04
-                and plan['deadline_s'] < receive.get('valid_until_s', float('inf')) - 0.02
-                and plan['deadline_s'] <= config.hit_time_s
-                and 0 <= cutoff <= config.hit_time_s
-                and at <= cutoff
-            ):
-                if (
-                    pending is None
-                    or evidence is None
-                    or not estimate_match(pending, evidence)
-                    or estimate_match(value, evidence)
-                ):
-                    pending = value
-    if pending is not None:
-        cutoff = pending['result']['return_plan']['deadline_s'] - STROKE_BUFFER_S
-        if (allow_preparation or cutoff <= until_s) and (
-            evidence is None or estimate_match(pending, evidence)
-        ):
-            reason = (
-                'camera_confirmed_matching_plan'
-                if evidence is not None and confirmed_match(pending, evidence)
-                else 'prediction_based_plan'
-            )
-            return pending, cutoff, reason
-    return None, None, 'no_valid_plan_before_commit'
+    selector = ReceiveSelector(updates, estimates, config, policy)
+    return selector.select(until_s, allow_preparation)
 
 
 class ReceiveAcquisition:
@@ -392,7 +450,7 @@ class ReceiveAcquisition:
     """
 
     def __init__(self, config, updates, estimates):
-        self.config, self.updates, self.estimates = config, updates, estimates
+        self.selector = ReceiveSelector(updates, estimates, config)
         self.commitment = None
 
     def prepare(self, update):
@@ -406,12 +464,14 @@ class ReceiveAcquisition:
 
     def check(self, when):
         if self.commitment is None:
-            chosen, cutoff, reason = select_receive_commit(
-                self.updates, self.estimates, self.config, until_s=when
-            )
+            chosen, cutoff, reason = self.selector.select(when)
             if chosen is not None:
                 self.commitment = dict(update_id=chosen['id'], capture_end_s=cutoff, reason=reason)
         return self.commitment
+
+    def plan_to_prepare(self, when):
+        """The plan to get ready for, before its commitment is due."""
+        return self.selector.select(when, allow_preparation=True)[0]
 
     def accepts(self, capture_s):
         return self.commitment is None or capture_s < self.commitment['capture_end_s']

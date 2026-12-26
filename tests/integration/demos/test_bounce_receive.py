@@ -11,6 +11,7 @@ from ping_pong_sim.control.bounce_receive import (
     rebound_prediction,
     choose_interception,
     confirmed_match,
+    ReceiveSelector,
     select_receive_commit,
     _state_at,
     CAPTURE_END_S,
@@ -236,6 +237,50 @@ def test_latest_valid_prediction_and_no_retrospective_replacement():
     assert select_receive_commit([old, fresh, late], [], config())[0] is fresh
     fresh['result']['receive']['valid_until_s'] = 0.91
     assert select_receive_commit([old, fresh], [], config())[0] is old
+
+
+@pytest.mark.parametrize('seed', range(20))
+def test_current_plan_always_equals_replaying_the_whole_flight(seed):
+    rng = np.random.default_rng(seed)
+    plans, estimates = [], []
+    kept = ReceiveSelector(plans, estimates, config())
+    for step in range(60):
+        at = 0.4 + 0.01 * step
+        if rng.random() < 0.6:
+            offset = rng.choice([0, 0.02, 0.1])
+            estimates.append(evidence(at, offset=offset, blocked=rng.random() < 0.05))
+        if rng.random() < 0.4:
+            plan = prepared(hit=0.9 + rng.choice([-0.01, 0, 0.01]), at=at + 0.015, name=str(step))
+            plan['result']['return_plan']['contact_position'][0] += rng.choice([0, 0.02, 0.1])
+            plans.append(plan)
+        for preparing in (False, True):
+            replayed = select_receive_commit(
+                plans, estimates, config(), until_s=at, allow_preparation=preparing
+            )
+            current = kept.select(at, allow_preparation=preparing)
+            assert current[0] is replayed[0] and current[1:] == replayed[1:]
+        if kept.committed is not None:
+            return
+
+
+def test_checking_again_does_not_repeat_old_comparisons(monkeypatch):
+    from ping_pong_sim.control import bounce_receive
+
+    compared = []
+    compare = bounce_receive.estimate_match
+    monkeypatch.setattr(
+        bounce_receive,
+        'estimate_match',
+        lambda *pair: compared.append(pair) or compare(*pair),
+    )
+    plans = [prepared(at=0.4 + 0.01 * i, name=str(i)) for i in range(20)]
+    selector = ReceiveSelector(plans, [evidence(0.3)], config())
+    selector.select(0.7, allow_preparation=True)
+    done = len(compared)
+    assert done <= 2 * len(plans)
+    for _ in range(20):
+        selector.select(0.7, allow_preparation=True)
+    assert len(compared) == done
 
 
 def test_receive_detector_missing_samples_do_not_timeout_as_contradiction():
