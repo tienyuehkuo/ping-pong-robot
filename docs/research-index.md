@@ -25,6 +25,10 @@ These studies are reproducibility records, not a list of equally recommended pro
 - [bearing solver goal](research/bearing-solver-goal.md)
 - [bearing uncertainty study](research/bearing-uncertainty-study.md)
 
+## Controller timing
+
+- [Real-time replay](research/real-time-replay.md): recorded camera pictures played to one controller on a real clock; open loop.
+
 ## Robot mechanisms
 
 - [Arm design exploration](research/arm-design-exploration.md): initial requirements audit and candidate mechanisms; no hardware selection or dynamic arm validation yet.

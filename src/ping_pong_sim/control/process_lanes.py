@@ -92,3 +92,17 @@ class ProcessLanes:
     def shutdown(self):
         for pool in self.pools.values():
             pool.shutdown(wait=True, cancel_futures=True)
+
+    def stop(self, timeout_s=1.0):
+        """End the workers now, abandoning any calculation that is still running."""
+        # Python 3.11 has no public way to end a pool's workers. They are ours alone.
+        workers = [w for pool in self.pools.values() for w in (pool._processes or {}).values()]
+        for worker in workers:
+            worker.terminate()
+        for pool in self.pools.values():
+            pool.shutdown(wait=False, cancel_futures=True)
+        deadline = time.perf_counter() + timeout_s
+        for worker in workers:
+            worker.join(max(0.0, deadline - time.perf_counter()))
+            if worker.is_alive():
+                worker.kill()
