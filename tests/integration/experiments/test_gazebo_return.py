@@ -104,7 +104,7 @@ def test_late_steps_are_made_up_instead_of_lost(monkeypatch):
 
 
 def test_only_the_ball_touches_the_moving_racket():
-    world = ET.fromstring(gazebo_world.world_sdf(moving_racket=True)).find('world')
+    world = ET.fromstring(gazebo_world.world_sdf(moving_rackets=(1, -1))).find('world')
 
     bits = {}
     for model in world.findall('model'):
@@ -114,10 +114,12 @@ def test_only_the_ball_touches_the_moving_racket():
             bits[model.get('name')] = 0xFFFF if found is None else int(found.text)
     scenery = {name for name in bits if name not in ('ball', 'racket', 'racket_negative')}
     assert {'table', 'net', 'net_top', 'floor'} < scenery and len(scenery) == 8  # and four legs
-    assert bits['racket'] & bits['ball']
-    assert not any(bits['racket'] & bits[name] for name in scenery)
+    for racket in ('racket', 'racket_negative'):
+        assert bits[racket] & bits['ball']
+        assert not any(bits[racket] & bits[name] for name in scenery)
+        assert world.find(f"model[@name='{racket}']/static").text == 'false'
+    assert not bits['racket'] & bits['racket_negative']
     assert all(bits['ball'] & bits[name] for name in scenery)
-    assert world.find("model[@name='racket']/static").text == 'false'
 
 
 def test_controller_cameras_match_the_rally():

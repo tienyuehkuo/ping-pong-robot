@@ -8,18 +8,18 @@ import numpy as np
 
 from ping_pong_sim.estimation.multiview_bearing import Observer
 from ping_pong_sim.perception.camera_bearing import CameraCalibration
-from ping_pong_sim.simulation.gazebo_world import CAMERA_VERTICAL_FOV_RAD, CAMERAS
+from ping_pong_sim.simulation.gazebo_world import CAMERA_VERTICAL_FOV_RAD, CAMERAS, SIDE_CAMERAS
 from ping_pong_sim.simulation.message_link import MessageLink
 
 HOST, PORT = 'gazebo-table', 5555
 CONNECT_LIMIT_S = 60
 
 
-def robot_cameras(width=640, height=480):
-    """Calibration of the two cameras belonging to the robot at side +1."""
+def robot_cameras(side=1, width=640, height=480):
+    """Calibration of the two cameras belonging to the robot on one side."""
     focal = 0.5 * height / np.tan(CAMERA_VERTICAL_FOV_RAD / 2)
     cameras = []
-    for position, direction in CAMERAS[:2]:
+    for position, direction in (CAMERAS[index] for index in SIDE_CAMERAS[side]):
         forward = np.array(direction) / np.linalg.norm(direction)
         right = np.cross(forward, [0.0, 0.0, 1.0])
         right /= np.linalg.norm(right)

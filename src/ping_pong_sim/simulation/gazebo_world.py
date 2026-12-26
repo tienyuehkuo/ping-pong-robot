@@ -12,9 +12,13 @@ FLOOR_Z_M = -0.76
 BALL_RADIUS_M, BALL_MASS_KG = 0.02, 0.0027
 CAMERA_VERTICAL_FOV_RAD = math.radians(58)
 CAMERA_RATE_HZ = 30
+SIDE_CAMERAS = {1: (0, 1), -1: (2, 3)}
+# Side: its racket's name and display color.
+RACKETS = {1: ('racket', (0.8, 0.12, 0.18, 1)), -1: ('racket_negative', (0.12, 0.7, 0.8, 1))}
 # Two shapes touch when they share a bit. The ball touches everything; as in the MuJoCo
-# rally, a free racket touches only the ball.
-SCENERY, RACKETS = 1, 2
+# rally, a free racket touches only the ball, and not the other racket.
+SCENERY, RACKET_BITS = 1, {1: 2, -1: 4}
+EVERYTHING = SCENERY | RACKET_BITS[1] | RACKET_BITS[-1]
 CAMERAS = [
     # Position, then the direction it looks in. Cameras 0-1 serve side +1; 2-3 serve -1.
     ((2.25, -0.6, 0.85), (-0.75, 0.2, -0.2)),
@@ -112,12 +116,13 @@ def _ball(position):
     return (
         f'<model name="ball"><pose>{_numbers(position)} 0 0 0</pose><link name="link">'
         f'<inertial><mass>{BALL_MASS_KG}</mass><inertia>{moments}</inertia></inertial>'
-        f'<collision name="c">{sphere}{_surface(1, SCENERY | RACKETS)}</collision>'
+        f'<collision name="c">{sphere}{_surface(1, EVERYTHING)}</collision>'
         f'<visual name="v">{sphere}{_material((1, 0.4, 0.05, 1))}</visual></link></model>'
     )
 
 
-def _racket(name, side, color, *, moving):
+def _racket(side, *, moving):
+    name, color = RACKETS[side]
     position = (1.9 * side, -0.55 * side, 0.55)
     # Moved by commanded velocity; heavy, so the ball cannot push it.
     body = (
@@ -128,7 +133,7 @@ def _racket(name, side, color, *, moving):
     return (
         f'<model name="{name}"><static>{str(not moving).lower()}</static>'
         f'<pose>{_numbers(position)} 0 {-side * math.pi / 2:.9g} 0</pose><link name="link">'
-        f'{body if moving else ""}<collision name="c">{disc}{_surface(0.86, RACKETS)}</collision>'
+        f'{body if moving else ""}<collision name="c">{disc}{_surface(0.86, RACKET_BITS[side])}</collision>'
         f'<visual name="v">{disc}{_material(color)}</visual></link></model>'
     )
 
@@ -151,20 +156,20 @@ def _camera(index, width, height, smoothing):
 
 def world_sdf(
     *,
-    cameras=4,
+    cameras=(0, 1, 2, 3),
     width=640,
     height=480,
     shadows=False,
     smoothing=0,
     step_s=0.0005,
     ball=(-0.7, 0.1, 0.5),
-    moving_racket=False,
+    moving_rackets=(),
     speed=1,
 ):
     """The scene at rest, with a ball that drops onto the table and bounces.
 
-    `moving_racket` lets an add-on move the racket of side +1. A `speed` of 0 runs
-    as fast as possible, for an add-on that keeps time itself.
+    An add-on may move the rackets of the sides in `moving_rackets`. A `speed` of 0
+    runs as fast as possible, for an add-on that keeps time itself.
 
     Shadows and edge smoothing are off because the processor draws every picture.
     """
@@ -185,8 +190,7 @@ def world_sdf(
         '<scene><ambient>0.5 0.5 0.5 1</ambient><background>0 0 0 1</background>'
         f'<shadows>{str(shadows).lower()}</shadows></scene>{light}{_table()}'
         f'{_ball(ball)}'
-        f'{_racket("racket", 1, (0.8, 0.12, 0.18, 1), moving=moving_racket)}'
-        f'{_racket("racket_negative", -1, (0.12, 0.7, 0.8, 1), moving=False)}'
-        f'{"".join(_camera(index, width, height, smoothing) for index in range(cameras))}'
+        f'{"".join(_racket(side, moving=side in moving_rackets) for side in RACKETS)}'
+        f'{"".join(_camera(index, width, height, smoothing) for index in cameras)}'
         '</world></sdf>'
     )
