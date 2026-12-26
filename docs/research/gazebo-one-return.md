@@ -71,7 +71,7 @@ incoming ball, whose spin the cameras cannot see directly.
 
 ## Limits
 
-- One robot and one ball per serve. This is not a rally.
+- One robot and one ball per serve. For two robots, see the [rally](gazebo-rally.md).
 - The racket floats and moves without limits. A real arm could not follow every swing.
 - The controller's air model has the same formula and values as the simulated air.
 - Pictures arrive faster than the 20 ms assumed in the MuJoCo rally. Real cameras may be slower.
