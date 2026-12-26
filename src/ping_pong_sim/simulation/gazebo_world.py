@@ -121,20 +121,27 @@ def _ball(position):
     )
 
 
+def racket_disc(side, pose=''):
+    """The shape and look of a racket, whose face normal is the z axis of `pose`."""
+    disc = '<geometry><cylinder><radius>0.12</radius><length>0.016</length></cylinder></geometry>'
+    return (
+        f'<collision name="racket">{pose}{disc}{_surface(0.86, RACKET_BITS[side])}</collision>'
+        f'<visual name="racket">{pose}{disc}{_material(RACKETS[side][1])}</visual>'
+    )
+
+
 def _racket(side, *, moving):
-    name, color = RACKETS[side]
+    name, _ = RACKETS[side]
     position = (1.9 * side, -0.55 * side, 0.55)
     # Moved by commanded velocity; heavy, so the ball cannot push it.
     body = (
         '<gravity>false</gravity><inertial><mass>1000</mass><inertia><ixx>1000</ixx>'
         '<iyy>1000</iyy><izz>1000</izz></inertia></inertial>'
     )
-    disc = '<geometry><cylinder><radius>0.12</radius><length>0.016</length></cylinder></geometry>'
     return (
         f'<model name="{name}"><static>{str(not moving).lower()}</static>'
         f'<pose>{_numbers(position)} 0 {-side * math.pi / 2:.9g} 0</pose><link name="link">'
-        f'{body if moving else ""}<collision name="c">{disc}{_surface(0.86, RACKET_BITS[side])}</collision>'
-        f'<visual name="v">{disc}{_material(color)}</visual></link></model>'
+        f'{body if moving else ""}{racket_disc(side)}</link></model>'
     )
 
 
@@ -164,15 +171,18 @@ def world_sdf(
     step_s=0.0005,
     ball=(-0.7, 0.1, 0.5),
     moving_rackets=(),
+    arms=None,
     speed=1,
 ):
     """The scene at rest, with a ball that drops onto the table and bounces.
 
-    An add-on may move the rackets of the sides in `moving_rackets`. A `speed` of 0
+    An add-on may move the rackets of the sides in `moving_rackets`. `arms` gives, for
+    a side, the model of an arm that holds its racket. A `speed` of 0
     runs as fast as possible, for an add-on that keeps time itself.
 
     Shadows and edge smoothing are off because the processor draws every picture.
     """
+    arms = arms or {}
     systems = (
         '<plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>'
         '<plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">'
@@ -190,7 +200,7 @@ def world_sdf(
         '<scene><ambient>0.5 0.5 0.5 1</ambient><background>0 0 0 1</background>'
         f'<shadows>{str(shadows).lower()}</shadows></scene>{light}{_table()}'
         f'{_ball(ball)}'
-        f'{"".join(_racket(side, moving=side in moving_rackets) for side in RACKETS)}'
+        f'{"".join(arms.get(side) or _racket(side, moving=side in moving_rackets) for side in RACKETS)}'
         f'{"".join(_camera(index, width, height, smoothing) for index in cameras)}'
         '</world></sdf>'
     )

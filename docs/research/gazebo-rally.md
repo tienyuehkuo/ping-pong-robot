@@ -4,12 +4,15 @@ Two camera-only controllers play each other live in Gazebo. Nothing waits for th
 swing misses.
 
 ```sh
-docker compose --profile gazebo run --build --rm rally
+docker compose --profile gazebo run --build --rm rally --free-rackets
 docker compose stop gazebo-table
 ```
 
 This plays the 12 rally serve types for 6 seconds each. Add `--seeds 951 952` to choose the
 serves and `--duration 10` for longer rallies. The results are text; there is no window.
+
+Without `--free-rackets`, [TX60 arms hold the rackets](gazebo-arms.md). This page is about
+rackets that fly by themselves.
 
 ## How it works
 
@@ -60,8 +63,8 @@ By the true path, every counted return crossed above the net; one brushed it.
 
 ## Limits
 
-- Both rackets float and move without limits, and pass through the table. Real arms could not
-  follow every swing, and are not shown.
+- Both rackets float and move without limits, and pass through the table. Real arms could
+  not [follow every swing](gazebo-arms.md).
 - Rallies were stopped after 10 seconds, so the longest possible rally is unknown.
 - Results vary between runs, because calculation times differ slightly each time.
 - Both robots, the table and the drawing of four cameras share one computer. A slower one may

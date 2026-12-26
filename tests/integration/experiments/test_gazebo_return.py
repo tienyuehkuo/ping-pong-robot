@@ -22,7 +22,7 @@ from ping_pong_sim.physics.calibrated_table_bounce import frozen_table_bounce
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
 from ping_pong_sim.physics.surface_contact import SurfaceContact
 from ping_pong_sim.planning.return_planning import frozen_contact_law
-from ping_pong_sim.simulation import gazebo_table, gazebo_world
+from ping_pong_sim.simulation import gazebo_rackets, gazebo_table, gazebo_world
 from ping_pong_sim.simulation.message_link import MessageLink
 from ping_pong_sim.simulation.rally_world import RallyWorld
 
@@ -51,7 +51,7 @@ def test_commanded_racket_meets_the_ball_as_planned():
     racket.command(dict(kind='swing', plan=PLAN), 0.46)
     poses = follow(racket, 0.46, 0.52)
     hit = round(PLAN['hit_time_s'] / gazebo_table.STEP_S)
-    centre, _ = gazebo_table.racket_pose(PLAN)
+    centre, _ = gazebo_rackets.racket_pose(PLAN)
     assert poses[hit] == pytest.approx(centre, abs=1e-6)
     speed = (np.array(poses[hit]) - poses[hit - 1]) / gazebo_table.STEP_S
     assert speed == pytest.approx(PLAN['surface_velocity'], abs=1e-6)
@@ -66,7 +66,7 @@ def test_a_swing_after_its_hit_time_is_refused():
 
 def test_listed_poses_match_the_step_by_step_motion():
     motion = PersistentRacket(1, report_peaks=False)
-    motion.install(0.0, 0.3, *gazebo_table.racket_pose(PLAN), PLAN['surface_velocity'])
+    motion.install(0.0, 0.3, *gazebo_rackets.racket_pose(PLAN), PLAN['surface_velocity'])
     for segment in motion.segments:
         times = np.linspace(segment.start, segment.end, 7)
         positions, rotations = segment.poses(times)
@@ -78,7 +78,7 @@ def test_listed_poses_match_the_step_by_step_motion():
 
 def test_skipping_the_peak_report_changes_no_motion():
     quiet, reporting = PersistentRacket(1, report_peaks=False), PersistentRacket(1)
-    pose = gazebo_table.racket_pose(PLAN)
+    pose = gazebo_rackets.racket_pose(PLAN)
     results = [m.install(0.0, 0.3, *pose, PLAN['surface_velocity']) for m in (quiet, reporting)]
     assert 'sampled_peak_speed_m_s' in results[1] and 'sampled_peak_speed_m_s' not in results[0]
     for when in (0.1, 0.3, 0.6):

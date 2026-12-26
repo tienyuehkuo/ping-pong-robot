@@ -14,7 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY src ./src
-ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 LIBGL_ALWAYS_SOFTWARE=1
+# With more drawing threads, they and the two controllers slow each other down.
+ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=3
 RUN useradd --create-home --uid 10001 gazebo
 USER gazebo
 

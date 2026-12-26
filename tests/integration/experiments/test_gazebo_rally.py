@@ -110,7 +110,7 @@ def test_a_robot_without_its_own_processors_does_not_pin_its_workers(monkeypatch
     monkeypatch.setattr(rally.os, 'sched_setaffinity', lambda *_: None, raising=False)
     monkeypatch.setattr(rally, 'GazeboTable', lambda request, host: request)
     monkeypatch.setattr(rally, 'play_live', lambda *_, **options: chosen.update(options))
-    rally.play_side(1, cpus, seed=1, case=0, duration_s=1.0, host='', game='ours')
+    rally.play_side(1, cpus, seed=1, case=0, duration_s=1.0, host='', game='ours', arms=True)
     assert chosen['pin_workers'] is (cpus is not None)
 
 

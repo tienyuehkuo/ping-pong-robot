@@ -31,6 +31,7 @@ These studies are reproducibility records, not a list of equally recommended pro
 - [Gazebo speed test](research/gazebo-speed-test.md): whether Gazebo and its cameras keep up with real time in Docker.
 - [One return in Gazebo](research/gazebo-one-return.md): the camera-only controller returns served balls live, in real time.
 - [Two-robot rally in Gazebo](research/gazebo-rally.md): two camera-only controllers play each other live, in real time.
+- [TX60 arms in Gazebo](research/gazebo-arms.md): jointed arms hold the rackets, compared with the real arm's limits.
 
 ## Robot mechanisms
 
