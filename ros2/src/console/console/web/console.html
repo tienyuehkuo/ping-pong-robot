@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Robot console</title>
+<style>
+body { margin: 0; padding: 16px; box-sizing: border-box; background: #fff; font: 16px system-ui; }
+.cameras { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+section { flex: 1 1 320px; max-width: 800px; }
+h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; }
+</style>
+</head>
+<body>
+<div class="cameras">
+<section><h2>Camera 1</h2><canvas data-camera="camera_1"></canvas></section>
+<section><h2>Camera 2</h2><canvas data-camera="camera_2"></canvas></section>
+</div>
+<script>
+'use strict';
+const HEADER_BYTES = 12, RETRY_MS = 1000;
+const stats = window.consoleStats = {};
+
+// Cuts a stream of bytes, which arrives in pieces of any size, into the lengths asked for.
+class ByteReader {
+  constructor(stream) {
+    this.stream = stream.getReader();
+    this.pieces = [];
+    this.waiting = 0;
+  }
+
+  async take(length) {
+    while (this.waiting < length) {
+      const {done, value} = await this.stream.read();
+      if (done) throw new Error('the console stopped');
+      this.pieces.push(value);
+      this.waiting += value.length;
+    }
+    const all = new Uint8Array(this.waiting);
+    let end = 0;
+    for (const piece of this.pieces) { all.set(piece, end); end += piece.length; }
+    this.pieces = [all.subarray(length)];
+    this.waiting -= length;
+    return all.slice(0, length);
+  }
+}
+
+class CameraView {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.camera = canvas.dataset.camera;
+    this.newest = null;
+    this.stats = stats[this.camera] = {received: 0, drawn: 0, stamp: null};
+  }
+
+  async follow() {
+    for (;;) {
+      try {
+        const answer = await fetch(`/pictures/${this.camera}`);
+        if (!answer.ok) throw new Error(answer.statusText);
+        await this.receive(new ByteReader(answer.body));
+      } catch {
+        // The console is not running, or was restarted. Keep the last picture and try again.
+        await new Promise(resume => setTimeout(resume, RETRY_MS));
+      }
+    }
+  }
+
+  async receive(bytes) {
+    for (;;) {
+      const header = new DataView((await bytes.take(HEADER_BYTES)).buffer);
+      // Text, because a whole time in nanoseconds is too long for a JavaScript number.
+      const stamp = `${header.getUint32(0)}.${String(header.getUint32(4)).padStart(9, '0')}`;
+      const jpeg = await bytes.take(header.getUint32(8));
+      const image = await createImageBitmap(new Blob([jpeg], {type: 'image/jpeg'}));
+      this.newest?.image.close();
+      this.newest = {stamp, image};
+      this.stats.received += 1;
+    }
+  }
+
+  draw() {
+    if (!this.newest || this.newest.stamp === this.stats.stamp) return;
+    const {stamp, image} = this.newest;
+    this.canvas.width = image.width;
+    this.canvas.height = image.height;
+    this.canvas.getContext('2d').drawImage(image, 0, 0);
+    this.stats.stamp = stamp;
+    this.stats.drawn += 1;
+  }
+}
+
+const views = [...document.querySelectorAll('canvas')].map(canvas => new CameraView(canvas));
+for (const view of views) view.follow();
+requestAnimationFrame(function drawAll() {
+  for (const view of views) view.draw();
+  requestAnimationFrame(drawAll);
+});
+</script>
+</body>
+</html>

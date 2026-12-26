@@ -1,4 +1,4 @@
-"""Watch Gazebo serves with both cameras: pictures in, sight lines out."""
+"""Watch Gazebo serves with both cameras: pictures in, sight lines out, all on the console."""
 
 from launch import LaunchDescription
 from launch.substitutions import PathJoinSubstitution
@@ -31,6 +31,13 @@ def generate_launch_description():
                 executable='component_container',
                 arguments=['--executor-type', 'multi-threaded'],
                 composable_node_descriptions=observers,
+                output='screen',
+            ),
+            # Open to every address, because in Docker the page comes from outside.
+            Node(
+                package='console',
+                executable='console',
+                parameters=[{'host': '0.0.0.0'}],
                 output='screen',
             ),
             Node(package='gazebo_cameras', executable='gazebo_cameras', output='screen'),
