@@ -7,3 +7,13 @@ services:
       - "127.0.0.1:8776:8080"
     init: true
     shm_size: "256mb"
+
+  # Off by default: docker compose --profile gazebo run --build --rm gazebo
+  gazebo:
+    profiles: ["gazebo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: gazebo
+    init: true
+    command: ["python3", "-m", "ping_pong_sim.experiments.gazebo.speed_test"]
