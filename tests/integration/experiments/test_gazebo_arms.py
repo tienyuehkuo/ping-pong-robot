@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from ping_pong_sim.control.racket_motion import PersistentRacket
+from ping_pong_sim.experiments.gazebo.arm_limits import compare_swings, summarize_swings
 from ping_pong_sim.simulation import gazebo_arm, tx60
 from ping_pong_sim.simulation.gazebo_rackets import STEP_S, CommandedRacket, racket_pose
 from ping_pong_sim.simulation.gazebo_world import world_sdf
@@ -97,3 +98,26 @@ def test_coarser_shapes_keep_their_size(name):
     assert 0 < len(after) < len(before) / 3
     assert after.min(axis=0) == pytest.approx(before.min(axis=0), abs=0.015)
     assert after.max(axis=0) == pytest.approx(before.max(axis=0), abs=0.015)
+
+
+def test_swings_are_compared_with_the_real_limits():
+    times = np.arange(0, 2.0, 0.002)
+
+    def joints(speed, start=0.0):
+        rows = np.zeros((len(times), 7))
+        rows[:, 0] = times
+        rows[:, 1] = start + speed * tx60.SPEED_LIMIT[0] * np.clip(times - 0.8, 0, 0.2)
+        return rows
+
+    near, far = (dict(hit_time_s=1.0, racket_off_m=off) for off in (0.001, 0.2))
+    good = compare_swings(joints(0.5), [near])[0]
+    assert good['in_place'] and good['angles_within_range']
+    assert good['speed_over_limit'] == pytest.approx(0.5)
+    fast = compare_swings(joints(2.0), [far])[0]
+    assert not fast['in_place'] and fast['speed_over_limit'] == pytest.approx(2.0)
+    turned = compare_swings(joints(0.5, start=3.2), [near])[0]
+    assert not turned['angles_within_range']
+    summary = summarize_swings([good, fast, turned])
+    assert summary['swings'] == 3 and summary['possible_for_a_real_arm'] == 1
+    assert summary['speeds_within_limit'] == 2 and summary['racket_in_place'] == 2
+    assert summarize_swings([]) is None

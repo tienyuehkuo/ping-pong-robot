@@ -17,6 +17,7 @@ from uuid import uuid4
 import numpy as np
 from threadpoolctl import threadpool_limits
 
+from ping_pong_sim.experiments.gazebo.arm_limits import compare_swings, summarize_swings
 from ping_pong_sim.experiments.gazebo.live_robot import controller_summary, play_live
 from ping_pong_sim.experiments.gazebo.table_client import HOST, GazeboTable, robot_cameras
 
@@ -36,12 +37,12 @@ def cpu_shares(cpus):
     }
 
 
-def play_side(side, cpus, seed, case, duration_s, host, game):
+def play_side(side, cpus, seed, case, duration_s, host, game, arms):
     """Play one robot for a whole rally. Runs in a process of its own."""
     if cpus:
         os.sched_setaffinity(0, cpus)
     with threadpool_limits(limits=1):
-        request = dict(seed=seed, case=case, side=side, robots=len(SIDES), game=game)
+        request = dict(seed=seed, case=case, side=side, robots=len(SIDES), game=game, arms=arms)
         table = GazeboTable(request, host)
         return play_live(
             table,
@@ -102,11 +103,11 @@ def landing_errors(returns, runs):
     return errors
 
 
-def play_rally(robots, shares, seed, case, duration_s, host):
+def play_rally(robots, shares, seed, case, duration_s, host, arms):
     # Only robots that name the same game are put at the same table.
     game = uuid4().hex
     plays = [
-        robots.submit(play_side, side, shares[side], seed, case, duration_s, host, game)
+        robots.submit(play_side, side, shares[side], seed, case, duration_s, host, game, arms)
         for side in SIDES
     ]
     runs = [play.result() for play in plays]
@@ -114,6 +115,16 @@ def play_rally(robots, shares, seed, case, duration_s, host):
     score = score_rally(truth['contacts'], receiver=1 if case % 2 == 0 else -1)
     score['landing_errors_m'] = landing_errors(score['returns'], runs)
     return dict(seed=seed, case=case, duration_s=duration_s, score=score, robots=runs)
+
+
+def arm_swings(rallies):
+    truths = [run['truth'] for rally in rallies for run in rally['robots']]
+    return [
+        swing
+        for truth in truths
+        if truth['joints']
+        for swing in compare_swings(truth['joints'], truth['strokes'])
+    ]
 
 
 def summarize(rallies):
@@ -133,6 +144,7 @@ def summarize(rallies):
         landing_error_m=dict(median=median(errors), max=max(errors)) if errors else None,
         speed=dict(median=median(t['speed'] for t in truths), min=min(t['speed'] for t in truths)),
         largest_lag_ms=max(1000 * t['largest_lag_s'] for t in truths),
+        arms=summarize_swings(arm_swings(rallies)),
         **controller_summary([run for rally in rallies for run in rally['robots']]),
     )
 
@@ -143,6 +155,9 @@ def main():
     parser.add_argument('--seeds', type=int, nargs='+', default=[901])
     parser.add_argument('--serves', type=int, default=SERVE_TYPES, help='rallies per seed')
     parser.add_argument('--duration', type=float, default=6.0, help='seconds per rally')
+    parser.add_argument(
+        '--free-rackets', action='store_true', help='play without the arms, as if rackets could fly'
+    )
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else []
@@ -153,7 +168,13 @@ def main():
             # Serve types alternate between the robots.
             for case in range(args.serves):
                 rally = play_rally(
-                    robots, shares, seed, 2 * case + case % 2, args.duration, args.host
+                    robots,
+                    shares,
+                    seed,
+                    2 * case + case % 2,
+                    args.duration,
+                    args.host,
+                    not args.free_rackets,
                 )
                 rallies.append(rally)
                 score = rally['score']
