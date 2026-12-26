@@ -25,6 +25,7 @@ import time
 import numpy as np
 
 from ping_pong_sim.physics.ball_physics import RADIUS, Aerodynamics
+from ping_pong_sim.simulation.gazebo_arm import ArmRacket, arm_sdf
 from ping_pong_sim.simulation.gazebo_rackets import STEP_S, CommandedRacket, find_link
 from ping_pong_sim.simulation.gazebo_world import SIDE_CAMERAS, camera_topic, world_sdf
 from ping_pong_sim.simulation.message_link import MessageLink
@@ -223,7 +224,8 @@ class Player:
             raise ConnectionError('a controller left before asking for a game')
         self.request, _ = message
         self.side = self.request.get('side', 1)
-        self.racket = CommandedRacket(self.side)
+        self.has_arm = bool(self.request.get('arms'))
+        self.racket = (ArmRacket if self.has_arm else CommandedRacket)(self.side)
         self.outgoing = SimpleQueue()
         self.sender = threading.Thread(target=self._send_all, daemon=True)
 
@@ -293,8 +295,11 @@ def play(connection, server):
     from gz.transport import Node
 
     # The first command would otherwise load its code while the ball is flying.
-    for kind in ('swing', 'prepare'):
-        CommandedRacket(1).command(dict(PRACTICE_SWING, kind=kind), 0.0)
+    for racket in (CommandedRacket, ArmRacket):
+        for kind in ('swing', 'prepare'):
+            practice = racket(1)
+            practice.command(dict(PRACTICE_SWING, kind=kind), 0.0)
+            practice.next_target(0.0)
     players = join_players(Player(connection), server)
     request = players[0].request
     start = starting_state(request)
@@ -332,6 +337,7 @@ def play(connection, server):
                 step_s=STEP_S,
                 ball=tuple(start[0]),
                 moving_rackets=[player.side for player in players],
+                arms={player.side: arm_sdf(player.side) for player in players if player.has_arm},
                 speed=0,
             )
         )
@@ -380,6 +386,7 @@ def play(connection, server):
                 commands=player.racket.received,
                 racket_error_m=player.racket.tracking_error_m() if path else 0.0,
                 strokes=strokes(player.racket.received, path, game.racket_paths[player.side]),
+                joints=player.racket.joint_path(),
             )
         )
         player.link.connection.shutdown(socket.SHUT_WR)
