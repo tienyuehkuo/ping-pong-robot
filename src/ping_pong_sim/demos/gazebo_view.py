@@ -1,41 +1,35 @@
-"""Watch a live Gazebo rally in a browser, through one camera of each robot.
+"""Watch a live Gazebo rally in a browser, through what each controller believes.
 
-The page shows copies of pictures that the table has already drawn for the robots. The
-table sends them only while a page is open, and nothing is sent back to the game.
+Each controller sends notes about its own measurements, estimates and plans. The page can
+also show copies of pictures the table has already drawn for the robots; the table sends
+them only while they are shown. Nothing is sent back to the game.
 """
 
 import argparse
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
 from io import BytesIO
+import json
 import select
 import socket
 import threading
+import time
 
 from PIL import Image
 
+from ping_pong_sim.demos.controller_minds import ControllerMind
 from ping_pong_sim.simulation.message_link import MessageLink
 from ping_pong_sim.simulation.picture_feed import PORT as FEED_PORT
 
+BELIEF_PORT = 5557
 RETRY_S = 0.5
 CHECK_PAGE_S = 1.0
 JPEG_QUALITY = 80
 VIEWS = {'/robot/1': 1, '/robot/-1': -1}
-PAGE = b"""<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Live Gazebo rally</title>
-<style>
-body { margin: 0; min-height: 100vh; background: #111; color: #999; font: 16px system-ui;
-  display: flex; flex-wrap: wrap; gap: 8px; align-content: center; justify-content: center }
-div { position: relative; flex: 1 1 480px; max-width: 960px; aspect-ratio: 4 / 3; background: #1a1a1a }
-p { position: absolute; inset: 0; margin: 0; display: grid; place-content: center }
-img { position: absolute; width: 100%; height: 100% }
-@media (max-aspect-ratio: 1/1) { div { flex-basis: 100%; max-width: calc(66vh - 6px) } }
-</style>
-<div><p>Waiting for a rally</p><img src="/robot/1" alt=""></div>
-<div><p>Waiting for a rally</p><img src="/robot/-1" alt=""></div>
-</html>
-"""
+PAGE = files('ping_pong_sim.data').joinpath('web/gazebo_view.html')
+# The page draws smoothly between messages, so more of them would add nothing.
+MESSAGE_EVERY_S = 1 / 30
 
 
 def jpeg(record, data):
@@ -109,13 +103,63 @@ class LiveViews:
                         self.table.shutdown(socket.SHUT_RDWR)
 
 
-def handler(views):
+class LiveMinds:
+    """The newest beliefs of each controller that has connected."""
+
+    def __init__(self, server):
+        self.server = server
+        self.changed = threading.Condition()
+        self.minds, self.versions = {}, {}
+        threading.Thread(target=self._welcome, daemon=True).start()
+
+    def _welcome(self):
+        while True:
+            try:
+                connection, _ = self.server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._listen, args=(connection,), daemon=True).start()
+
+    def _listen(self, connection):
+        mind = None
+        with suppress(OSError), connection:
+            link = MessageLink(connection)
+            while (message := link.receive()) is not None:
+                note, _ = message
+                with self.changed:
+                    if note['kind'] == 'start':
+                        mind = self.minds[note['side']] = ControllerMind(
+                            note['side'], note['cameras']
+                        )
+                    else:
+                        mind.hear(note)
+                    self.versions[mind.side] = self.versions.get(mind.side, 0) + 1
+                    self.changed.notify_all()
+
+    def messages(self):
+        """What to draw for each controller that changed, or None about once a second."""
+        shown = {}
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda: self.versions != shown, CHECK_PAGE_S)
+                changed = [side for side, v in self.versions.items() if shown.get(side) != v]
+                shown = dict(self.versions)
+                pictures = [self.minds[side].picture() for side in changed]
+            yield from pictures or [None]
+            time.sleep(MESSAGE_EVERY_S)
+
+
+def handler(views, minds):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path in VIEWS:
                 self._stream(VIEWS[self.path])
             elif self.path in ('/', '/health'):
-                self._reply(*((PAGE, 'text/html') if self.path == '/' else (b'ok', 'text/plain')))
+                page = self.path == '/'
+                body = PAGE.read_bytes() if page else b'ok'
+                self._reply(body, 'text/html' if page else 'text/plain')
+            elif self.path == '/minds':
+                self._tell_minds()
             else:
                 self.send_error(404)
 
@@ -129,6 +173,18 @@ def handler(views):
         def _page_closed(self):
             readable = select.select([self.connection], [], [], 0)[0]
             return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+
+        def _tell_minds(self):
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/event-stream')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            with suppress(OSError):
+                for picture in minds.messages():
+                    if self._page_closed():
+                        break
+                    if picture is not None:
+                        self.wfile.write(b'data: %s\n\n' % json.dumps(picture).encode())
 
         def _stream(self, side):
             self.send_response(200)
@@ -162,7 +218,9 @@ def main():
     parser.add_argument('--port', type=int, default=8777)
     parser.add_argument('--table', default='gazebo-table', help='host name of the Gazebo table')
     args = parser.parse_args()
-    server = ThreadingHTTPServer((args.host, args.port), handler(LiveViews(args.table, FEED_PORT)))
+    minds = LiveMinds(socket.create_server((args.host, BELIEF_PORT)))
+    views = LiveViews(args.table, FEED_PORT)
+    server = ThreadingHTTPServer((args.host, args.port), handler(views, minds))
     server.daemon_threads = True
     print(f'Watch the Gazebo rally on port {args.port}', flush=True)
     server.serve_forever()
