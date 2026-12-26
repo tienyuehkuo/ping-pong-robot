@@ -47,15 +47,14 @@ The code is in `experiments/gazebo/belief_feed.py`, `demos/controller_minds.py`,
 The browser shares the computer with the rally, so watching can slow it down. On an Apple M4
 with [TX60 arms](../research/gazebo-arms.md), over the same six serves of up to 6 seconds:
 
-| | Page closed, 2 runs | All options except pictures, 1 run |
+| | Page closed, 3 runs | Page open with tracking lines, no pictures, 2 runs |
 |---|---|---|
-| Slowest rally | 98% of real speed | 98% |
-| Furthest the table fell behind | 169 ms | 268 ms |
-| Balls returned | 45 of 56 (80%) | 15 of 21 (71%) |
+| Slowest rally | 98% of real speed | 92% |
+| Furthest the table fell behind | 169 ms | 548 ms |
+| Balls returned | 67 of 83 (81%) | 39 of 49 (80%) |
 
-These are too few balls to tell whether watching changes the return rate. Camera pictures cost
-more: in one run with them on, two of six rallies fell to about 90% of real speed. That run
-was made before the page was limited to 60 drawings a second.
+Most rallies kept real time either way. With camera pictures shown as well, two of six rallies
+fell to about 90%; that single run was made before the page was limited to 60 drawings a second.
 
 There is no view of the whole table: a fifth camera would need more drawing, which is already
 the slowest part.
