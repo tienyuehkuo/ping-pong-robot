@@ -27,30 +27,42 @@ a replay, because it measures speed.
   camera and commands to a real arm is not included.
 - It is ordinary Python on a general-purpose computer, with no real-time guarantee.
 
-## First result (2026-12-26)
+## Results (2026-12-26)
 
 Ten six-second rallies, both sides, in Docker on an Apple M4 with 10 CPUs. A command
 is issued 40 ms before the planned hit and counts as on time if at most 5 ms late.
+Both real-clock columns replay the same recordings.
 
-| | Simulated clock | Real clock |
-|---|---|---|
-| Balls to return | 86 | 86 |
-| Swings planned | 82 | 82 |
-| Commands on time | 82 | 7 |
-| Commands issued after the planned hit | 0 | 19 |
-
-All 6478 pictures were processed. Commands were 19 ms late in the median and 204 ms
-at worst.
-
-| Calculation | Median | 99% below | Longest |
+| | Simulated clock | Real clock, first version | Real clock, one current plan |
 |---|---|---|---|
-| Detect the ball in one picture | 4 ms | 10 ms | 178 ms |
-| Estimate the flight | 14 ms | 39 ms | 1572 ms |
-| Plan a swing | 30 ms | 40 ms | 51 ms |
-| Check whether to swing now | 3 ms | 10 ms | 14 ms |
+| Balls to return | 86 | 86 | 86 |
+| Swings planned | 82 | 82 | 82 |
+| Commands on time | 82 | 7 | 81 |
+| Commands issued after the planned hit | 0 | 19 | 0 |
+| Median command delay | 0 ms | 19 ms | 0.8 ms |
+| Longest command delay | 0 ms | 204 ms | 5.5 ms |
 
-A traced example shows where the delay comes from. Every plan schedules its own check
-at its swing time, and each check goes through the whole flight history again. About
-twenty checks fall together just before the swing, so the command waits behind them.
-**The simulated clock does not charge for these checks**, so the rally demo is
-optimistic about the controller's timing.
+All 6478 pictures were processed in both replays.
+
+**What was wrong.** The controller solves the hit about twenty times per ball. Every
+solution set its own alarm at its swing time, and every alarm went through all earlier
+solutions and estimates again. These checks piled up just before the swing, and the
+command waited behind them.
+
+**What changed.** The controller now keeps one current plan. A new solution or estimate
+is compared once, when it takes effect, and only the current plan has an alarm. The rule
+for choosing a plan is the same: on these recordings the old and new versions agreed on
+all 3601 checks.
+
+| Calculation, after the change | Median | 99% below | Longest |
+|---|---|---|---|
+| Detect the ball in one picture | 4 ms | 10 ms | 13 ms |
+| Estimate the flight | 13 ms | 20 ms | 1603 ms |
+| Plan a swing | 30 ms | 37 ms | 49 ms |
+| Check whether to swing now | 0.2 ms | 1.4 ms | 2.9 ms |
+
+## Still open
+
+- An estimate occasionally takes more than a second, which would lose that ball.
+- The simulated clock still does not charge for the swing checks. They are now short,
+  but the rally demo remains slightly optimistic about timing.
