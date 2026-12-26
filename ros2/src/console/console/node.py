@@ -49,8 +49,14 @@ def jpeg(image):
 
 def answer_record(line):
     """What the page needs to know about one observer's answer."""
-    record = dict(kind='answer', status=STATUS_NAMES[line.status])
+    origin, direction = line.origin, line.direction
+    record = dict(
+        kind='answer',
+        status=STATUS_NAMES[line.status],
+        origin=[origin.x, origin.y, origin.z],
+    )
     if line.status == SightLine.FOUND:
+        record['direction'] = [direction.x, direction.y, direction.z]
         record['pixel'] = [line.pixel_x, line.pixel_y]
         record['radius'] = line.radius_px
     return record

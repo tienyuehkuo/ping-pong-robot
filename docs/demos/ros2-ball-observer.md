@@ -52,14 +52,19 @@ start if any of it is missing or not a finite number.
 ## The console
 
 The console shows the newest picture of each camera and what its observer last answered: ball
-found, not found or ambiguous. Every sight line shown has a circle where the ball was in the
-picture:
+found, not found or ambiguous. Every sight line shown appears twice in its camera's color: as a
+line in the 3D view, and as a circle where the ball was in the picture.
 
-- Circles fade with age. Answers come a moment after their picture, so the newest circle can
+- Both fade with age. Answers come a moment after their picture, so the newest circle can
   trail the ball slightly.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
 - **Clear** forgets all of them.
+- In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
+  its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
+  like railway tracks, so they can seem to stop. The tabletop hides what is below it.
+- One camera cannot tell how far away the ball is. It is where lines of both cameras from the
+  same moment cross. The console does not work that point out.
 - If the picture moves but no circles or answers appear, the camera works and its observer
   does not.
 

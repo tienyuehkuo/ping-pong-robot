@@ -135,14 +135,23 @@ def test_every_answer_reaches_its_own_camera_view(robot):
     with watching(robot, 'camera_1') as first, watching(robot, 'camera_2') as second:
         observer = robot.observers['camera_1']
         found = SightLine(status=SightLine.FOUND, pixel_x=10.5, pixel_y=20.25, radius_px=2.5)
+        found.origin.x, found.origin.y, found.origin.z = -2.0, 0.5, 1.0
+        found.direction.x, found.direction.y, found.direction.z = 0.6, 0.0, -0.8
         observer.publish(found)
         observer.publish(SightLine(status=SightLine.NOT_FOUND))
         robot.observers['camera_2'].publish(SightLine(status=SightLine.AMBIGUOUS))
         assert [read(first)[0] for _ in range(2)] == [
-            dict(kind='answer', status='found', pixel=[10.5, 20.25], radius=2.5),
-            dict(kind='answer', status='not found'),
+            dict(
+                kind='answer',
+                status='found',
+                origin=[-2.0, 0.5, 1.0],
+                direction=[0.6, 0.0, -0.8],
+                pixel=[10.5, 20.25],
+                radius=2.5,
+            ),
+            dict(kind='answer', status='not found', origin=[0.0, 0.0, 0.0]),
         ]
-        assert read(second)[0] == dict(kind='answer', status='ambiguous')
+        assert read(second)[0] == dict(kind='answer', status='ambiguous', origin=[0.0, 0.0, 0.0])
 
 
 def test_a_slow_page_skips_pictures_but_not_answers():
