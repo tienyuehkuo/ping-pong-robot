@@ -33,7 +33,9 @@ def _receive_prediction(fit, table_hit, streams, cameras, config):
         _next_surface_time,
     )
 
-    fit, receive = rebound_prediction(fit, table_hit, config.receiving_side, config.hit_time_s)
+    fit, receive = rebound_prediction(
+        fit, table_hit, config.receiving_side, config.hit_time_s, config.surfaces
+    )
     if not receive['confirmed']:
         fit, correction = correct_sparse_rebound(
             fit, table_hit, streams, [camera.observer for camera in cameras]
@@ -283,6 +285,8 @@ def controller_callbacks(cameras, config, physical, target):
                     if emit is None
                     else dict(on_feasible_candidate=candidate, warm_start=incumbent)
                 )
+                if config.surfaces != 'mujoco':
+                    options['surfaces'] = config.surfaces
                 deadline = config.hit_time_s
                 if (
                     config.receive_after_bounce

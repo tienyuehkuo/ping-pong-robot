@@ -41,7 +41,11 @@ class CalibratedTableBounce:
         return contact.velocity, contact.spin, info
 
 
-@lru_cache(maxsize=1)
-def frozen_table_bounce():
-    path = files('ping_pong_sim').joinpath('data/models/calibrated-table-bounce.json')
+MODELS = dict(mujoco='calibrated-table-bounce.json', gazebo='gazebo-table.json')
+
+
+@lru_cache(maxsize=None)
+def frozen_table_bounce(surfaces='mujoco'):
+    """The bounce identified beforehand for the table in use."""
+    path = files('ping_pong_sim').joinpath('data/models', MODELS[surfaces])
     return CalibratedTableBounce(CalibratedContactLaw(**json.loads(path.read_text())['law']))

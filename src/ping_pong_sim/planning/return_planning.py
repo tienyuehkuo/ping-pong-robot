@@ -40,18 +40,28 @@ class ReturnTarget:
         return [self.x, self.y, self.z]
 
 
-@lru_cache(maxsize=1)
-def frozen_contact_law():
-    """Existing pre-identified controller asset, never fitted to this shot/world run."""
+CONTACT_MODELS = dict(mujoco='calibrated-contact.json', gazebo='gazebo-racket.json')
+
+
+@lru_cache(maxsize=None)
+def frozen_contact_law(surfaces='mujoco'):
+    """The racket contact identified beforehand, never fitted to this shot/world run."""
     return CalibratedContactLaw(
         **json.loads(
-            files('ping_pong_sim').joinpath('data/models/calibrated-contact.json').read_text()
+            files('ping_pong_sim').joinpath('data/models', CONTACT_MODELS[surfaces]).read_text()
         )['law']
     )
 
 
 def plan_return(
-    fit, deadline_s, target=None, *, search_config=None, on_feasible_candidate=None, warm_start=None
+    fit,
+    deadline_s,
+    target=None,
+    *,
+    search_config=None,
+    on_feasible_candidate=None,
+    warm_start=None,
+    surfaces='mujoco',
 ):
     """Reuse accepted direct racket-contact/free-flight search on RGB estimates only.
 
@@ -122,7 +132,8 @@ def plan_return(
                 np.linalg.norm(candidate.arrival.position - target.position)
             ),
             contact_model=dict(
-                type='existing frozen calibrated-contact.json', law=asdict(frozen_contact_law())
+                type='existing frozen ' + CONTACT_MODELS[surfaces],
+                law=asdict(frozen_contact_law(surfaces)),
             ),
             solver_status=status,
             solver_termination=termination,
@@ -149,7 +160,7 @@ def plan_return(
     solved = search_direct_contact(
         state,
         goal,
-        frozen_contact_law(),
+        frozen_contact_law(surfaces),
         config=config,
         duration=target.duration_s,
         on_feasible_candidate=publish_candidate if on_feasible_candidate else None,

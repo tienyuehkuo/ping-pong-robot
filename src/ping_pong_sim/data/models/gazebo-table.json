@@ -1,0 +1,23 @@
+{
+  "id": "gazebo-table-camera-v1",
+  "law": {
+    "restitution": 0.846515,
+    "friction": 0.292935,
+    "slip_removal": 1.0
+  },
+  "contacts": 24,
+  "fit": {
+    "success": true,
+    "cost": 2.1819925071566137,
+    "evaluations": 10,
+    "jacobian_singular_values": [
+      79.99044857863328,
+      37.56275221162758,
+      24.289434276341144
+    ],
+    "jacobian_rank": 3,
+    "note": "Friction above saturation onset may be only lower-bounded; rank alone is local."
+  },
+  "source": "Camera pictures only, of practice balls that are not used for testing",
+  "scope": "Effective response of the Gazebo scene; recalibrate for any other table or racket"
+}

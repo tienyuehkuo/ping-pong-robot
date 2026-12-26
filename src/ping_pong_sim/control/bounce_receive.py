@@ -160,7 +160,7 @@ def _next_surface_time(fit, horizon_s):
     )
 
 
-def rebound_prediction(fit, audit, side, horizon_s):
+def rebound_prediction(fit, audit, side, horizon_s, surfaces='mujoco'):
     if side not in (-1, 1):
         raise ValueError('receiving side must be -1 or +1')
     if fit is None or audit is None or audit.get('status') == 'unconfirmed':
@@ -176,7 +176,7 @@ def rebound_prediction(fit, audit, side, horizon_s):
         predicted = simulate_flight(
             initial,
             table=table_geometry(),
-            bounce_model=frozen_table_bounce(),
+            bounce_model=frozen_table_bounce(surfaces),
             aerodynamics=fit.aerodynamics,
             dt=0.002,
             max_time=max(0.001, 1 + horizon_s - fit.epoch),
@@ -210,7 +210,7 @@ def rebound_prediction(fit, audit, side, horizon_s):
         ),
         model=dict(
             type='frozen camera-calibrated partial-slip bounce',
-            **asdict(frozen_table_bounce().law),
+            **asdict(frozen_table_bounce(surfaces).law),
         ),
         confirmation_required=False,
         position_gate_m=POSITION_GATE_M,
