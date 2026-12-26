@@ -92,7 +92,8 @@ class ControllerMind:
                 return
 
     def _hear_flight(self, note):
-        self.flight, self.estimate = note, None
+        self.flight = note
+        self.estimate, self.drawn_estimate = None, None
         target = note['target']
         self.target = dict(position=[target[axis] for axis in 'xyz'], until_s=None)
 

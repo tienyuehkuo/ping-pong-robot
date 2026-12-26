@@ -86,6 +86,24 @@ def test_lines_are_cleared_only_once_the_planned_hit_has_passed():
     assert [line['capture_s'] for line in mind.picture()['lines']] == [0.45]
 
 
+def test_a_new_flight_starts_without_the_last_ones_estimate():
+    mind = ControllerMind(1, cameras())
+    mind.hear(flight(0.1))
+    mind.hear(measured(0, 0.15))
+    state = dict(position=[0.2, 0, 0.3], velocity=[3.0, 0, 1.0], spin=[0, 0, 0], epoch_s=0.1)
+    result = dict(
+        curve_times_s=[0.5],
+        receive=dict(state=state, bounce_time_s=0.1, valid_until_s=0.6, correction={}),
+        table_hit=dict(pre_capture_times_s=[1.15], segment='pre', window_s=[1.4, 1.5]),
+    )
+    mind.hear(dict(kind='estimate', now_s=0.3, started_s=0.25, result=result))
+    assert mind.picture()['estimate']
+    assert mind.picture()['lines'][0]['used']
+    mind.hear(flight(0.4, origin_s=0.35))
+    assert mind.picture()['estimate'] == []
+    assert not mind.picture()['lines'][0]['used']
+
+
 def test_an_estimate_shows_its_flight_and_the_measurements_it_used():
     mind = ControllerMind(1, cameras())
     mind.hear(flight(0.1))
