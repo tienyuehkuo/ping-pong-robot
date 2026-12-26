@@ -32,15 +32,21 @@ def leg_callbacks(cameras, config, seed, case, side):
 
 
 class RealTimeLoop:
-    """Fire timed events and finished calculations in one thread, on the wall clock."""
+    """Fire timed events and finished calculations in one thread, on the wall clock.
 
-    def __init__(self):
+    `clock` replaces the wall clock when the table has its own, slightly different one.
+    """
+
+    def __init__(self, clock=None):
+        self.shared_clock = clock
         self.events, self.finished = [], SimpleQueue()
         self.serial = 0
         self.started = None
         self.lateness_s = []
 
     def clock(self):
+        if self.shared_clock is not None:
+            return self.shared_clock()
         return 0.0 if self.started is None else perf_counter() - self.started
 
     def post(self, when, priority, callback):
@@ -48,7 +54,11 @@ class RealTimeLoop:
         heapq.heappush(self.events, (when, priority, self.serial, callback))
 
     def when_done(self, future, callback):
-        future.add_done_callback(lambda done: self.finished.put((callback, done)))
+        future.add_done_callback(lambda done: self.call(lambda: callback(done.result())))
+
+    def call(self, callback):
+        """Run `callback` in the loop's thread soon. Any thread may ask."""
+        self.finished.put(callback)
 
     def run(self, until_s):
         """Handle everything due by `until_s`, then stop without waiting for other work."""
@@ -61,21 +71,31 @@ class RealTimeLoop:
             next_event = self.events[0][0] if self.events else until_s
             wait = 0.0 if due else max(0.0, min(next_event, until_s) - now)
             try:
-                callback, done = (
-                    self.finished.get(timeout=wait) if wait else self.finished.get(False)
-                )
-                callback(done.result())
+                callback = self.finished.get(timeout=wait) if wait else self.finished.get(False)
             except Empty:
                 if due:
                     when, _, _, callback = heapq.heappop(self.events)
                     self.lateness_s.append(self.clock() - when)
                     callback()
+            else:
+                callback()
 
 
 class RealTimeReturnPeer(AutonomousReturnPeer):
     """The same controller decisions, with calculations taking the time they really take."""
 
-    def __init__(self, side, cameras, config, loop, command_sink, *, seed, case):
+    def __init__(
+        self,
+        side,
+        cameras,
+        config,
+        loop,
+        command_sink,
+        *,
+        seed,
+        case,
+        preparation_sink=lambda command: None,
+    ):
         super().__init__(
             side,
             cameras,
@@ -84,7 +104,7 @@ class RealTimeReturnPeer(AutonomousReturnPeer):
             command_sink,
             seed=seed,
             case=case,
-            preparation_sink=lambda command: None,
+            preparation_sink=preparation_sink,
         )
         self.loop = loop
         self.check_s = []

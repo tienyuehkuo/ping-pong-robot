@@ -1,6 +1,5 @@
 """Native regulation-size table scene. Truth is rendering/scoring only."""
 
-import mujoco
 import numpy as np
 from ping_pong_sim.physics.ball_physics import Aerodynamics, MASS, INERTIA, RADIUS
 from ping_pong_sim.physics.world_profile import WORLD_PROFILE
@@ -178,6 +177,8 @@ def launch(seed, index, *, receive=False):
 
 
 def simulate(seed, index, times, *, allow_contacts=False, receive=False):
+    import mujoco
+
     model = mujoco.MjModel.from_xml_string(scene_xml())
     data = mujoco.MjData(model)
     data.qpos[:3], data.qvel[:3], data.qvel[3:6] = launch(seed, index, receive=receive)
@@ -220,6 +221,8 @@ def render_case(
     times = capture_schedule(seed, index, end_s=capture_end_s)
     union = np.unique(np.r_[times[0], times[1], 0.45])
     positions = simulate(seed, index, union, allow_contacts=allow_contacts, receive=receive)
+    import mujoco
+
     model = mujoco.MjModel.from_xml_string(scene_xml())
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
@@ -257,6 +260,8 @@ def overview_frames(seed, index, events):
     times = np.unique(np.r_[path_times, [e['time_s'] for e in events]])
     positions = simulate(seed, index, times)
     truth_path = positions[np.searchsorted(times, path_times)]
+    import mujoco
+
     model = mujoco.MjModel.from_xml_string(scene_xml())
     data = mujoco.MjData(model)
     camera = mujoco.MjvCamera()

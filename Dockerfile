@@ -8,6 +8,10 @@ RUN chmod 644 /usr/share/keyrings/gazebo.gpg \
        gz-sim10-server gz-sim10-cli python3-gz-transport15 python3-gz-msgs12 \
        libgl1-mesa-dri libegl-mesa0 \
     && rm -rf /var/lib/apt/lists/*
+# Python add-ons inside Gazebo: the air force and the moving racket.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+       python3-gz-sim10 python3-numpy python3-scipy \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY src ./src
 ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 LIBGL_ALWAYS_SOFTWARE=1

@@ -29,6 +29,7 @@ These studies are reproducibility records, not a list of equally recommended pro
 
 - [Real-time replay](research/real-time-replay.md): recorded camera pictures played to one controller on a real clock; open loop.
 - [Gazebo speed test](research/gazebo-speed-test.md): whether Gazebo and its cameras keep up with real time in Docker.
+- [One return in Gazebo](research/gazebo-one-return.md): the camera-only controller returns served balls live, in real time.
 
 ## Robot mechanisms
 

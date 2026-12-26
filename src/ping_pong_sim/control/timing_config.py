@@ -22,6 +22,7 @@ class TimingConfig:
     receive_after_bounce: bool = False
     receiving_side: int = 1
     launch_set: str = 'auto'
+    surfaces: str = 'mujoco'
 
     def __post_init__(self):
         if self.queue_policy == 'latest':
@@ -42,7 +43,9 @@ def timing_query_values(query, *, physical=False):
             values[key] = value in ('true', '1')
         else:
             values[key] = (
-                value if key in ('queue_policy', 'scheduler', 'launch_set') else float(value)
+                value
+                if key in ('queue_policy', 'scheduler', 'launch_set', 'surfaces')
+                else float(value)
             )
     if physical and 'receive_after_bounce' not in values:
         values['receive_after_bounce'] = not any(
@@ -56,6 +59,8 @@ def timing_query_values(query, *, physical=False):
 def _validate(config: TimingConfig) -> None:
     if config.launch_set not in ('auto', 'stress', 'receive_v1'):
         raise ValueError('launch_set must be auto, stress or receive_v1')
+    if config.surfaces not in ('mujoco', 'gazebo'):
+        raise ValueError('surfaces must be mujoco or gazebo')
     if type(config.receive_after_bounce) is not bool:
         raise ValueError('receive_after_bounce must be boolean')
     if isinstance(config.receiving_side, bool) or config.receiving_side not in (-1, 1):

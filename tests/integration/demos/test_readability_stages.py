@@ -93,7 +93,9 @@ def test_receive_summary_keeps_original_diagnostics(monkeypatch):
         {},
         [],
         [],
-        SimpleNamespace(receiving_side=1, hit_time_s=0.6, receive_after_bounce=True),
+        SimpleNamespace(
+            receiving_side=1, hit_time_s=0.6, surfaces='mujoco', receive_after_bounce=True
+        ),
         True,
     )
     assert result['_fit'] is corrected
