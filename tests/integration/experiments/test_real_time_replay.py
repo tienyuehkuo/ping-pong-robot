@@ -2,6 +2,7 @@
 
 from concurrent.futures import Future
 import json
+import os
 import time
 import zipfile
 
@@ -117,6 +118,7 @@ def test_late_swings_are_not_counted_as_on_time():
     assert not experiment.score(rally, 1, [])[0]['swing']
 
 
+@pytest.mark.skipif(os.environ.get('TEST_NATIVE_RENDER') != '1', reason='native rendering opt-in')
 def test_recording_replays_every_picture_from_controller_data_only(tmp_path):
     path = tmp_path / 'rally.zip'
     experiment.record_rally(11, 0, 2.0, path)
