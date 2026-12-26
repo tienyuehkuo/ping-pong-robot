@@ -119,9 +119,36 @@ class PoseSegment:
         R = Rotation.from_rotvec(r).as_matrix() @ self.base
         return MotionState(p, v, a, R, J @ rd, J @ rdd + Jd @ rd)
 
+    def poses(self, times):
+        """Positions and rotations at many times at once."""
+        elapsed = np.asarray(times, float)[:, None] - self.start
+        positions = self.translation.evaluate(elapsed)[0]
+        if self.fixed_rotation:
+            turns = np.zeros_like(positions)
+        else:
+            turns = self.orientation.evaluate(elapsed)[0]
+        return positions, Rotation.from_rotvec(turns) * Rotation.from_matrix(self.base)
+
+
+def sampled_peaks(segments, *, turning=False):
+    """Largest speeds and accelerations found along a motion, for reports."""
+    values = [s.evaluate(t) for s in segments for t in np.linspace(s.start, s.end, 33)]
+    peaks = dict(
+        sampled_peak_speed_m_s=max(float(np.linalg.norm(s.velocity)) for s in values),
+        sampled_peak_acceleration_m_s2=max(float(np.linalg.norm(s.acceleration)) for s in values),
+    )
+    if turning:
+        peaks['sampled_peak_angular_speed_rad_s'] = max(
+            float(np.linalg.norm(s.omega)) for s in values
+        )
+    return peaks
+
 
 class PersistentRacket:
-    def __init__(self, side):
+    """`report_peaks=False` skips a slow report when motion must start in real time."""
+
+    def __init__(self, side, report_peaks=True):
+        self.report_peaks = report_peaks
         if side not in (-1, 1):
             raise ValueError('side must be +/-1')
         # Off-table ready posture, independent of the actual incoming ball.
@@ -189,17 +216,13 @@ class PersistentRacket:
         self.hold = target
         self.hold_phase = 'waiting'
         self.preparing = True
-        values = [segment.evaluate(t) for t in np.linspace(now, end, 33)]
         diagnostic = dict(
             kind='prepare',
             command_time_s=float(now),
             arrival_s=float(end),
             hit_time_s=float(hit),
             waiting_position=position.tolist(),
-            sampled_peak_speed_m_s=max(float(np.linalg.norm(s.velocity)) for s in values),
-            sampled_peak_acceleration_m_s2=max(
-                float(np.linalg.norm(s.acceleration)) for s in values
-            ),
+            **(sampled_peaks([segment]) if self.report_peaks else {}),
         )
         self.preparations.append(diagnostic)
         return diagnostic
@@ -247,7 +270,6 @@ class PersistentRacket:
         self.hold = self.ready
         self.hold_phase = 'ready'
         self.preparing = False
-        values = [s.evaluate(t) for s in segments for t in np.linspace(s.start, s.end, 33)]
         diagnostic = dict(
             command_time_s=float(now),
             hit_time_s=float(hit),
@@ -255,11 +277,7 @@ class PersistentRacket:
             strike_lead_s=float(lead),
             contact_position=contact.position.tolist(),
             contact_velocity=contact.velocity.tolist(),
-            sampled_peak_speed_m_s=max(float(np.linalg.norm(s.velocity)) for s in values),
-            sampled_peak_acceleration_m_s2=max(
-                float(np.linalg.norm(s.acceleration)) for s in values
-            ),
-            sampled_peak_angular_speed_rad_s=max(float(np.linalg.norm(s.omega)) for s in values),
+            **(sampled_peaks(segments, turning=True) if self.report_peaks else {}),
             scope='unbounded prescribed C2 motion; no motor limits or collision-free guarantee',
         )
         self.commands.append(diagnostic)
