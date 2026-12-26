@@ -50,14 +50,17 @@ def _invoke(value, epoch):
 
 
 class ProcessLanes:
-    """One initialized process/lane; scheduler submits at most one job/lane."""
+    """One initialized process/lane; scheduler submits at most one job/lane.
 
-    def __init__(self, specs):
+    Turn `pin` off when other lanes share these CPUs, or they would all pick the same ones.
+    """
+
+    def __init__(self, specs, *, pin=True):
         self.pools = {}
         self.workers = {}
         cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else []
         # Leave at least one allowed CPU outside lane affinity for scheduler/OS.
-        assign = cpus if len(cpus) >= len(specs) + 1 else []
+        assign = cpus if pin and len(cpus) >= len(specs) + 1 else []
         started = time.perf_counter()
         try:
             for index, (stage, spec) in enumerate(specs.items()):
@@ -80,7 +83,7 @@ class ProcessLanes:
             startup_before_replay=True,
             affinity_policy='disjoint lane CPUs; not exclusive host reservation'
             if assign
-            else 'OS scheduled; insufficient allowed CPUs or affinity unavailable',
+            else 'OS scheduled; not requested, insufficient allowed CPUs or affinity unavailable',
             available_cpu_count=len(cpus) if cpus else os.cpu_count(),
             native_thread_limit=1,
             reservation='No hard real-time or cgroup CPU-bandwidth guarantee',

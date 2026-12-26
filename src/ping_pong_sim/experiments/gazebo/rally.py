@@ -50,6 +50,7 @@ def play_side(side, cpus, seed, case, duration_s, host, game):
             seed=seed,
             case=case,
             until_s=duration_s,
+            pin_workers=bool(cpus),
         )
 
 

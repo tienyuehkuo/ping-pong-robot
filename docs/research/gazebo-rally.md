@@ -22,7 +22,8 @@ The table, its physics and its contact models are those of
 - **One clock.** Both controllers follow the table's time. The ball starts only when both are
   ready. Commands started at the same time take turns at the table and are never mixed.
 - **Separate processors.** With at least six processors, each robot gets three of its own.
-  Gazebo may use all of them; keeping it on the remaining four made it slower.
+  With fewer, the system spreads the work. Gazebo may use all of them; keeping it on the
+  remaining four made it slower.
 - **No garbage collection during play.** Python's clean-up pauses grow with the length of a
   rally, so they are put off until the rally has ended.
 

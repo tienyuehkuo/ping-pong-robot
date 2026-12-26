@@ -2,12 +2,15 @@
 
 from queue import SimpleQueue
 import gc
+import os
 import socket
 import threading
 
 import numpy as np
 import pytest
 
+from ping_pong_sim.control.process_lanes import ProcessCallback, ProcessLanes
+from ping_pong_sim.experiments.gazebo import rally
 from ping_pong_sim.experiments.gazebo.live_robot import no_garbage_pauses
 from ping_pong_sim.experiments.gazebo.rally import cpu_shares, landing_errors, score_rally
 from ping_pong_sim.experiments.gazebo.table_client import GazeboTable, robot_cameras
@@ -78,6 +81,37 @@ def test_robots_never_share_a_processor():
     assert not set(shares[1]) & set(shares[-1])
     assert len(shares[1]) == len(shares[-1]) == 3
     assert cpu_shares(list(range(4))) == {1: None, -1: None}
+
+
+def absolute():
+    return dict(estimation=abs, planning=abs)
+
+
+@pytest.mark.skipif(not hasattr(os, 'sched_getaffinity'), reason='needs processor affinity')
+def test_workers_share_all_processors_when_there_are_too_few_to_separate():
+    everything = os.sched_getaffinity(0)
+    if len(everything) < 3:
+        pytest.skip('needs three processors')
+    specs = {name: ProcessCallback(absolute, (), name) for name in absolute()}
+    placed = {}
+    for pin in (True, False):
+        lanes = ProcessLanes(specs, pin=pin)
+        try:
+            placed[pin] = [os.sched_getaffinity(w['pid']) for w in lanes.workers.values()]
+        finally:
+            lanes.shutdown()
+    assert [len(cpus) for cpus in placed[True]] == [1, 1]
+    assert placed[False] == [everything, everything]
+
+
+@pytest.mark.parametrize('cpus', [None, [0]])
+def test_a_robot_without_its_own_processors_does_not_pin_its_workers(monkeypatch, cpus):
+    chosen = {}
+    monkeypatch.setattr(rally.os, 'sched_setaffinity', lambda *_: None, raising=False)
+    monkeypatch.setattr(rally, 'GazeboTable', lambda request, host: request)
+    monkeypatch.setattr(rally, 'play_live', lambda *_, **options: chosen.update(options))
+    rally.play_side(1, cpus, seed=1, case=0, duration_s=1.0, host='', game='ours')
+    assert chosen['pin_workers'] is (cpus is not None)
 
 
 def test_second_robot_has_its_own_cameras():

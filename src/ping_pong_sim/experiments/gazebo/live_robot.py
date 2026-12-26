@@ -61,7 +61,7 @@ def no_garbage_pauses():
         gc.enable()
 
 
-def play_live(table, side, cameras, *, seed, case, until_s):
+def play_live(table, side, cameras, *, seed, case, until_s, pin_workers=True):
     """Return what the controller did, then the table's record of what happened."""
     clock = TableClock()
     loop = RealTimeLoop(clock)
@@ -85,7 +85,15 @@ def play_live(table, side, cameras, *, seed, case, until_s):
 
     config = TimingConfig(surfaces='gazebo')
     peer = RealTimeReturnPeer(
-        side, cameras, config, loop, swing, seed=seed, case=case, preparation_sink=prepare
+        side,
+        cameras,
+        config,
+        loop,
+        swing,
+        seed=seed,
+        case=case,
+        preparation_sink=prepare,
+        pin_workers=pin_workers,
     )
 
     def deliver(record, payload):

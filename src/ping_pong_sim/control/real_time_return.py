@@ -95,6 +95,7 @@ class RealTimeReturnPeer(AutonomousReturnPeer):
         seed,
         case,
         preparation_sink=lambda command: None,
+        pin_workers=True,
     ):
         super().__init__(
             side,
@@ -113,7 +114,8 @@ class RealTimeReturnPeer(AutonomousReturnPeer):
             {
                 stage: ProcessCallback(leg_callbacks, args, name)
                 for stage, name in LANE_CALLBACKS.items()
-            }
+            },
+            pin=pin_workers,
         )
 
     def _deliver(self, capture, now):
