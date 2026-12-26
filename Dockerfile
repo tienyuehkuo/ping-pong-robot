@@ -1,4 +1,20 @@
-FROM python:3.13-slim
+# Optional Gazebo Jetty image; the demo below stays the default build.
+FROM ubuntu:26.04 AS gazebo
+ADD https://packages.osrfoundation.org/gazebo.gpg /usr/share/keyrings/gazebo.gpg
+RUN chmod 644 /usr/share/keyrings/gazebo.gpg \
+    && apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gazebo.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable resolute main" > /etc/apt/sources.list.d/gazebo.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+       gz-sim10-server gz-sim10-cli python3-gz-transport15 python3-gz-msgs12 \
+       libgl1-mesa-dri libegl-mesa0 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY src ./src
+ENV PYTHONPATH=/app/src PYTHONUNBUFFERED=1 LIBGL_ALWAYS_SOFTWARE=1
+RUN useradd --create-home --uid 10001 gazebo
+USER gazebo
+
+FROM python:3.13-slim AS demo
 RUN apt-get update && apt-get install -y --no-install-recommends libosmesa6 libgl1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml ./
