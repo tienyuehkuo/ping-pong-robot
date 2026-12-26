@@ -71,7 +71,7 @@ def watch(request, cameras, host):
     table.serve()
     pictures, now = [], 0.0
     while now < WATCH_S:
-        record, payload = table.link.receive()
+        record, payload = table.receive()
         now = record['time_s']
         if record['kind'] == 'picture':
             pictures.append((record, payload))

@@ -1,5 +1,6 @@
 """Connect to a Gazebo table in another container: pictures and time in, commands out."""
 
+from contextlib import suppress
 import socket
 import time
 
@@ -52,10 +53,16 @@ class GazeboTable:
         self._next('cameras_ready')
 
     def _next(self, kind):
-        while (message := self.link.receive()) is not None:
-            if message[0]['kind'] == kind:
-                return message[0]
-        raise RuntimeError(f'the Gazebo table stopped before sending "{kind}"')
+        while (record := self.receive()[0])['kind'] != kind:
+            pass
+        return record
+
+    def receive(self):
+        """The next (record, payload); a lost table is an error, never a silent stop."""
+        message = self.link.receive()
+        if message is None:
+            raise ConnectionError('the Gazebo table disconnected')
+        return message
 
     def serve(self):
         self.link.send(dict(kind='serve'))
@@ -64,5 +71,11 @@ class GazeboTable:
         """Stop playing. Only now does the table reveal where the ball really was."""
         self.link.send(dict(kind='finished'))
         truth = self._next('truth')
-        self.connection.close()
+        self.close()
         return truth
+
+    def close(self):
+        """Disconnect, which also ends a `receive` that is still waiting."""
+        with suppress(OSError):
+            self.connection.shutdown(socket.SHUT_RDWR)
+        self.connection.close()

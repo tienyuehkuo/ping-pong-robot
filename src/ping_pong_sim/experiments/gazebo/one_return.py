@@ -30,6 +30,8 @@ from ping_pong_sim.scenarios.return_targets import scenario_target
 SIDE = 1
 PLAY_S = 2.0
 SERVE_TYPES = 12
+# The table sends its time every 4 ms, so a longer silence means that it has stopped.
+LISTENER_STOP_S = 1.0
 
 
 class TableClock:
@@ -95,13 +97,20 @@ def play_serve(seed, case, cameras, host):
 
     finished = threading.Event()
 
+    def fail(error):
+        raise error
+
     def listen():
-        while not finished.is_set():
-            record, payload = table.link.receive()
-            if record['kind'] == 'clock':
-                clock.update(record['time_s'])
-            else:
-                loop.call(lambda record=record, payload=payload: deliver(record, payload))
+        try:
+            while not finished.is_set():
+                record, payload = table.receive()
+                if record['kind'] == 'clock':
+                    clock.update(record['time_s'])
+                else:
+                    loop.call(lambda record=record, payload=payload: deliver(record, payload))
+        except Exception as error:
+            # Without the table its clock stands still, so the loop would never end.
+            loop.call(lambda error=error: fail(error))
 
     listener = threading.Thread(target=listen, daemon=True)
     try:
@@ -110,7 +119,10 @@ def play_serve(seed, case, cameras, host):
         loop.run(PLAY_S)
     finally:
         finished.set()
-        listener.join()
+        listener.join(LISTENER_STOP_S)
+        if listener.is_alive():
+            table.close()
+            listener.join()
         peer.lanes.stop()
     truth = table.finish()
     calculations = {

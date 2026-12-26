@@ -4,6 +4,7 @@ import json
 import math
 import socket
 import threading
+from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -12,9 +13,9 @@ import pytest
 from ping_pong_sim.control.racket_motion import PersistentRacket
 from ping_pong_sim.control.real_time_return import RealTimeLoop
 from ping_pong_sim.control.timing_config import TimingConfig
-from ping_pong_sim.experiments.gazebo import calibrate_contacts
+from ping_pong_sim.experiments.gazebo import calibrate_contacts, one_return
 from ping_pong_sim.experiments.gazebo.one_return import TableClock, racket_command, score
-from ping_pong_sim.experiments.gazebo.table_client import robot_cameras
+from ping_pong_sim.experiments.gazebo.table_client import GazeboTable, robot_cameras
 from ping_pong_sim.physics.calibrated_contact import predict_calibrated_contact
 from ping_pong_sim.physics.calibrated_table_bounce import frozen_table_bounce
 from ping_pong_sim.physics.forward_flight import BallState, predict_states
@@ -238,3 +239,65 @@ def test_a_racket_contact_is_measured_from_ball_directions_alone():
     seen = calibrate_contacts.racket_contact(rows, held, observers)
     assert seen['detected_time_s'] == pytest.approx(times[hit], abs=0.002)
     assert seen['actual_velocity'] == pytest.approx(result.velocity, abs=0.15)
+
+
+def play_against(table_messages, monkeypatch, *, disconnect):
+    """Play one serve against a stand-in table; return the error that ended it."""
+
+    class Peer:
+        def __init__(self, *_, **__):
+            self.lanes = SimpleNamespace(stop=lambda: None)
+
+        def capture(self, *_):
+            raise RuntimeError('the controller failed')
+
+    monkeypatch.setattr(one_return, 'RealTimeReturnPeer', Peer)
+    server, done, errors = socket.create_server(('127.0.0.1', 0)), threading.Event(), []
+    monkeypatch.setattr(
+        one_return,
+        'GazeboTable',
+        lambda request, host: GazeboTable(request, host, server.getsockname()[1]),
+    )
+
+    def table():
+        connection, _ = server.accept()
+        link = MessageLink(connection)
+        link.receive()
+        link.send(dict(kind='cameras_ready'))
+        link.receive()
+        for message in table_messages:
+            link.send(*message)
+        if disconnect:
+            connection.shutdown(socket.SHUT_RDWR)
+        done.wait(30)
+        connection.close()
+
+    def play():
+        try:
+            one_return.play_serve(1, 0, [], '127.0.0.1')
+        except Exception as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=target, daemon=True) for target in (table, play)]
+    for thread in threads:
+        thread.start()
+    # Far above the 2 s serve, but the old code never came back.
+    threads[1].join(10)
+    done.set()
+    server.close()
+    assert errors, 'the serve did not end'
+    return errors[0]
+
+
+@pytest.mark.parametrize('clocks', [0, 3])
+def test_a_lost_table_ends_the_serve_with_a_clear_error(monkeypatch, clocks):
+    messages = [(dict(kind='clock', time_s=0.004 * i),) for i in range(clocks)]
+    error = play_against(messages, monkeypatch, disconnect=True)
+    assert isinstance(error, ConnectionError)
+    assert 'disconnected' in str(error)
+
+
+def test_a_controller_error_ends_the_serve_while_the_table_is_silent(monkeypatch):
+    picture = dict(kind='picture', camera=0, time_s=0.0, width=1, height=1)
+    error = play_against([(picture, b'abc')], monkeypatch, disconnect=False)
+    assert str(error) == 'the controller failed'
