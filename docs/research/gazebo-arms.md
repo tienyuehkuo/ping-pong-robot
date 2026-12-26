@@ -61,6 +61,7 @@ The joints put the racket within 0.002 mm of where their angles say it should be
 **The table had less time to spare.** It usually fell 40 to 180 ms behind, mostly in the first
 two seconds, and then caught up. While it is behind, the controllers get slightly more
 computing time than a real game would give them.
+In a later check of eight rallies, one averaged only 97% of real speed.
 
 ### Compared with the real arm
 
