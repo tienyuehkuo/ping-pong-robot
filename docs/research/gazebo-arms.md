@@ -32,8 +32,7 @@ Add `--free-rackets` to play without arms.
 Gazebo draws four cameras on the processor and waits for them. The full shapes have 75,000
 triangles for both arms and slowed the table to 0.6 times real time. The table therefore draws
 coarser copies, made when it starts: corners are merged within 3 cm, or 1 cm for the small
-wrist parts. The original files are unchanged. Drawing with three threads was also faster than
-with ten, which competed with the controllers.
+wrist parts. The original files are unchanged.
 
 ## Results (2026-12-26)
 
