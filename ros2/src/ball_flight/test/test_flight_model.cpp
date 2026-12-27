@@ -16,8 +16,9 @@ namespace
 {
 
 constexpr double kG = 9.81;
-constexpr BallPhysics kVacuum{.drag = 0, .curve = 0};
-constexpr BallPhysics kAir{.drag = 0.134, .curve = 0.00342};
+constexpr double kRadius = 0.02;
+constexpr BallPhysics kVacuum{.drag = 0, .curve = 0, .bounciness = 0.85, .friction = 0.3};
+constexpr BallPhysics kAir{.drag = 0.134, .curve = 0.00342, .bounciness = 0.85, .friction = 0.3};
 const Vector3d kNoSpin = Vector3d::Zero();
 
 void expect_near(const Vector3d & actual, const Vector3d & expected, double tolerance = 1e-9)
@@ -72,6 +73,98 @@ TEST(FlightModel, SpinAlongTheFlightDoesNotCurveItAtFirst)
   expect_near(drill.velocity, plain.velocity, 1e-6);
 }
 
+/// The ball just after it bounces in the middle of the table, without air.
+Ball bounced(const Vector3d & velocity, const Vector3d & spin)
+{
+  constexpr double kMoment = 1e-9;
+  const Vector3d just_above(0, 0, kRadius);
+  return FlightModel(kVacuum).after({just_above, velocity, spin}, kMoment);
+}
+
+/// How fast the ball's lowest point slides over the table.
+Vector3d sliding(const Ball & ball)
+{
+  Vector3d speed = ball.velocity + ball.spin.cross(Vector3d(0, 0, -kRadius));
+  speed.z() = 0;
+  return speed;
+}
+
+TEST(FlightModel, DroppedBallBouncesToTheExpectedHeight)
+{
+  const double drop = 0.3;
+  const double fall_s = std::sqrt(2 * drop / kG);
+  const double up = kVacuum.bounciness * kG * fall_s;
+  // Stop at the highest point after the bounce.
+  const Ball top = FlightModel(kVacuum).after(
+    {{0.4, 0.1, kRadius + drop}, {0, 0, 0}, kNoSpin}, fall_s + up / kG);
+  EXPECT_NEAR(top.position.z(), kRadius + 0.85 * 0.85 * drop, 1e-6);
+  EXPECT_NEAR(top.velocity.z(), 0, 1e-6);
+}
+
+TEST(FlightModel, BounceTurnsSpeedIntoSpinWhenTheTableGrips)
+{
+  // Slow enough sideways for friction to stop the sliding completely. A hollow ball without
+  // spin then keeps 3/5 of its speed.
+  const Ball ball = bounced({1, 0, -3}, kNoSpin);
+  expect_near(ball.velocity, {0.6, 0, 0.85 * 3}, 1e-6);
+  expect_near(ball.spin, {0, 0.6 / kRadius, 0}, 1e-6);
+  expect_near(sliding(ball), Vector3d::Zero(), 1e-6);
+}
+
+TEST(FlightModel, FrictionIsLimitedWhenTheBallSlidesFast)
+{
+  const Ball ball = bounced({6, 0, -1}, kNoSpin);
+  // Friction can change the speed by at most 0.3 of the change upward.
+  expect_near(ball.velocity, {6 - 0.3 * 1.85, 0, 0.85}, 1e-6);
+  EXPECT_GT(sliding(ball).x(), 0);
+}
+
+TEST(FlightModel, SpinChangesTheBounce)
+{
+  const Vector3d velocity(4, 0, -3);
+  const double plain = bounced(velocity, kNoSpin).velocity.x();
+  EXPECT_GT(bounced(velocity, {0, 300, 0}).velocity.x(), plain);   // Topspin shoots forward.
+  EXPECT_LT(bounced(velocity, {0, -300, 0}).velocity.x(), plain);  // Backspin holds it back.
+  // A ball that already rolls does not slide, so the table does not grip it at all.
+  expect_near(bounced(velocity, {0, 4 / kRadius, 0}).velocity, {4, 0, 0.85 * 3}, 1e-6);
+  // Spin around the upright axis turns on the spot.
+  expect_near(bounced({0, 0, -3}, {0, 0, 200}).spin, {0, 0, 200}, 1e-6);
+}
+
+TEST(FlightModel, BounceNeverAddsEnergy)
+{
+  const auto energy = [](const Ball & ball) {
+      // Per kilogram, for a hollow ball.
+      return ball.velocity.squaredNorm() / 2 + kRadius * kRadius / 3 * ball.spin.squaredNorm();
+    };
+  for (const double spin : {-400., -50., 0., 50., 400.}) {
+    for (const double speed : {0., 2., 9.}) {
+      const Ball before{{0, 0, kRadius}, {speed, 1, -2}, {spin / 2, spin, spin}};
+      EXPECT_LT(energy(bounced(before.velocity, before.spin)), energy(before));
+    }
+  }
+}
+
+TEST(FlightModel, BallMissesTheTableBeyondItsEdges)
+{
+  const FlightModel model(kAir);
+  const auto height_after_falling = [&](double x, double y) {
+      return model.after({{x, y, 0.1}, {0, 0, 0}, kNoSpin}, 0.4).position.z();
+    };
+  EXPECT_GT(height_after_falling(1.36, 0.75), kRadius);
+  EXPECT_LT(height_after_falling(1.38, 0), -0.4);
+  EXPECT_LT(height_after_falling(0, -0.77), -0.4);
+  // Under the table is not on the table.
+  EXPECT_LT(model.after({{0, 0, -0.1}, {0, 0, 0}, kNoSpin}, 0.2).position.z(), -0.25);
+}
+
+TEST(FlightModel, BallComesToRestOnTheTable)
+{
+  const Ball end = FlightModel(kAir).after({{0, 0, 0.3}, {0, 0, 0}, kNoSpin}, 20);
+  EXPECT_NEAR(end.position.z(), kRadius, 0.002);
+  EXPECT_LT(end.velocity.norm(), 0.1);
+}
+
 TEST(FlightModel, ManyShortPredictionsEqualOneLong)
 {
   const FlightModel model(kAir);
@@ -107,9 +200,18 @@ TEST(FlightModel, RejectsWhatCannotBeRight)
     physics = kAir;
     physics.curve = bad;
     EXPECT_THROW(FlightModel{physics}, std::invalid_argument);
+    physics = kAir;
+    physics.bounciness = bad;
+    EXPECT_THROW(FlightModel{physics}, std::invalid_argument);
+    physics = kAir;
+    physics.friction = bad;
+    EXPECT_THROW(FlightModel{physics}, std::invalid_argument);
     EXPECT_THROW(
       FlightModel(kAir).after({{0, 0, 1}, {0, 0, 0}, kNoSpin}, bad), std::invalid_argument);
   }
+  BallPhysics gains_speed = kAir;
+  gains_speed.bounciness = 1.01;
+  EXPECT_THROW(FlightModel{gains_speed}, std::invalid_argument);
 }
 
 }  // namespace
