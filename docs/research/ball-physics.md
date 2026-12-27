@@ -1,29 +1,48 @@
-# Ball flight model of the ROS 2 controller
+# Ball physics of the ROS 2 controller
 
-`ros2/src/ball_physics` is a small C++ library that answers one question: given the ball now, where
-will it be after this much time? It is not a node. The flight estimator will use it to explain what
-the cameras saw, and the swing planner to look ahead.
+`ros2/src/ball_physics` is a small C++ library that predicts the ball. It is not a node, because
+several nodes need it. It has three parts:
 
-## The model
+| Part | Question | Its numbers |
+|---|---|---|
+| `FlightModel` | How does the ball move through air? | `drag`, `curve` |
+| `ContactModel` | How does the ball leave a surface that it hits? | `bounciness`, `friction` |
+| `PathPrediction` | Where will the ball be, through bounces on the table? | None, it uses the other two |
 
-In the air, with position, velocity and spin in the `table` frame:
+The flight estimator will use the path prediction to explain what the cameras saw. The swing planner
+will use it to look ahead, and the contact model with the racket's numbers to choose a swing.
+
+## In the air
+
+With position, velocity and spin in the `table` frame:
 
 ```
 acceleration = gravity - drag * speed * velocity + curve * (spin x velocity)
 ```
 
-On the table, the ball keeps part of its downward speed, and friction acts against the sliding of
-its lowest point. Friction stops the sliding completely unless it is too weak for that. How it
-splits between speed and spin follows from the ball being a hollow shell.
+## At a surface
+
+One rule serves the table and the racket. A surface faces some way, may move, and has its own two
+numbers. The table is simply a surface that faces up and stands still. Only the ball's movement
+compared with the surface matters: the ball keeps part of its speed toward it, and friction acts
+against the sliding of the point that touches. Friction stops the sliding completely unless it is
+too weak for that. How it splits between speed and spin follows from the ball being a hollow shell.
+
+Real racket rubber also stretches and springs back, which this rule cannot do. If real hits do not
+fit, the racket needs a third number.
+
+## Calibration
 
 | Number | Meaning | Best seen in |
 |---|---|---|
 | `drag` | How strongly air slows the ball | Fast balls with little spin |
 | `curve` | How strongly spin bends the path | Spinning balls that also bounce |
-| `bounciness` | Part of the downward speed kept after a bounce | A simple drop |
-| `friction` | How strongly the table grips | Spinning balls that also bounce |
+| `bounciness` | Part of the speed toward the surface that is kept | A simple drop |
+| `friction` | How strongly the surface grips | Spinning balls that also bounce |
 
-These four are to be found by calibration and never adjusted during play. In the air only `curve`
+The table and the racket each have their own last two, so there are six numbers in all.
+
+They are to be found by calibration and never adjusted during play. In the air only `curve`
 times spin can be seen, so twice the spin with half the `curve` looks the same. A bounce depends on
 the spin itself and tells them apart. The calibration is not built yet.
 
@@ -54,6 +73,8 @@ these serves.
 
 ## Limits
 
+- The contact model was compared with Gazebo only for the table. The saved serves do not tell how the
+  racket faced and moved, so its racket use has only been tested against cases worked out by hand.
 - The air agrees this well because it has the same formula as the simulated air. It is no evidence
   about a real ball.
 - Left out: spin slowing down, bounciness that changes with speed, wind, and a table that is not
