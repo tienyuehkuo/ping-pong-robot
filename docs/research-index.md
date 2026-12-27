@@ -33,6 +33,7 @@ These studies are reproducibility records, not a list of equally recommended pro
 - [Two-robot rally in Gazebo](research/gazebo-rally.md): two camera-only controllers play each other live, in real time.
 - [TX60 arms in Gazebo](research/gazebo-arms.md): jointed arms hold the rackets, compared with the real arm's limits.
 - [Ball physics](research/ball-physics.md): the ROS 2 controller's model of flight and contact, compared with Gazebo.
+- [Fitting a flight to sight lines](research/flight-fit.md): how the ROS 2 controller finds position, velocity and spin, compared with Gazebo.
 
 ## Robot mechanisms
 
