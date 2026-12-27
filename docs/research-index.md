@@ -32,6 +32,7 @@ These studies are reproducibility records, not a list of equally recommended pro
 - [One return in Gazebo](research/gazebo-one-return.md): the camera-only controller returns served balls live, in real time.
 - [Two-robot rally in Gazebo](research/gazebo-rally.md): two camera-only controllers play each other live, in real time.
 - [TX60 arms in Gazebo](research/gazebo-arms.md): jointed arms hold the rackets, compared with the real arm's limits.
+- [Ball flight model](research/ball-flight-model.md): the ROS 2 controller's model of flight and bounce, compared with Gazebo.
 
 ## Robot mechanisms
 
