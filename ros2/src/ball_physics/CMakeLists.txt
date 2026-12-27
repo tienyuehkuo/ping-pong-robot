@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ball_flight)
+project(ball_physics)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,8 +20,8 @@ target_link_libraries(flight_model PUBLIC Eigen3::Eigen)
 set_target_properties(flight_model PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 install(DIRECTORY include/ DESTINATION include)
-install(TARGETS flight_model EXPORT export_ball_flight ARCHIVE DESTINATION lib)
-ament_export_targets(export_ball_flight HAS_LIBRARY_TARGET)
+install(TARGETS flight_model EXPORT export_ball_physics ARCHIVE DESTINATION lib)
+ament_export_targets(export_ball_physics HAS_LIBRARY_TARGET)
 ament_export_dependencies(Eigen3)
 
 if(BUILD_TESTING)

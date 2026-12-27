@@ -1,6 +1,6 @@
 # Ball flight model of the ROS 2 controller
 
-`ros2/src/ball_flight` is a small C++ library that answers one question: given the ball now, where
+`ros2/src/ball_physics` is a small C++ library that answers one question: given the ball now, where
 will it be after this much time? It is not a node. The flight estimator will use it to explain what
 the cameras saw, and the swing planner to look ahead.
 

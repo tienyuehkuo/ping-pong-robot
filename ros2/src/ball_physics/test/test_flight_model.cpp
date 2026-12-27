@@ -5,11 +5,11 @@
 #include <gtest/gtest.h>
 #include <Eigen/Geometry>
 
-#include "ball_flight/flight_model.hpp"
+#include "ball_physics/flight_model.hpp"
 
-using ball_flight::Ball;
-using ball_flight::BallPhysics;
-using ball_flight::FlightModel;
+using ball_physics::Ball;
+using ball_physics::BallPhysics;
+using ball_physics::FlightModel;
 using Eigen::Vector3d;
 
 namespace

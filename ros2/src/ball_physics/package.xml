@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>ball_flight</name>
+  <name>ball_physics</name>
   <version>0.1.0</version>
-  <description>Predicts how the ball flies. Plain C++, shared by every node that needs it.</description>
+  <description>Predicts how the ball flies and bounces. Plain C++, shared by every node that needs it.</description>
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
   <license>TODO: not chosen yet</license>
 

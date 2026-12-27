@@ -1,4 +1,4 @@
-#include "ball_flight/flight_model.hpp"
+#include "ball_physics/flight_model.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 
 #include <Eigen/Geometry>
 
-namespace ball_flight
+namespace ball_physics
 {
 
 namespace
@@ -137,4 +137,4 @@ Ball FlightModel::bounce(Ball ball) const
   return ball;
 }
 
-}  // namespace ball_flight
+}  // namespace ball_physics

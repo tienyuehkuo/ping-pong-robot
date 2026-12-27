@@ -2,7 +2,7 @@
 
 #include <Eigen/Core>
 
-namespace ball_flight
+namespace ball_physics
 {
 
 /// The ball at one moment, in the table frame: from the middle of the tabletop, x along the
@@ -49,4 +49,4 @@ private:
   BallPhysics physics_;
 };
 
-}  // namespace ball_flight
+}  // namespace ball_physics
