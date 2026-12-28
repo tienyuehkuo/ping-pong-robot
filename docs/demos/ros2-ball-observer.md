@@ -57,9 +57,9 @@ Calibration comes from `ros2/src/gazebo_cameras/config/cameras.yaml`. An observe
 start if any of it is missing or not a finite number.
 
 The estimator answers every sight line that found the ball. Its settings are in
-`ros2/src/gazebo_cameras/config/flight_estimator.yaml`: the usual camera error, the floor's height, two
-numbers for the air and two for the table. They come from the earlier Gazebo calibration, and it also refuses to
-start without them. How it works: [flight fit](../research/flight-fit.md) and
+`ros2/src/gazebo_cameras/config/flight_estimator.yaml`: the usual camera error, the floor's
+height, two numbers for the air and two for the table. The last four come from the earlier Gazebo
+calibration. It also refuses to start without them. How it works: [flight fit](../research/flight-fit.md) and
 [flight tracker](../research/flight-tracker.md).
 
 ## The console
@@ -74,8 +74,8 @@ line in the 3D view, and as a circle where the ball was in the picture.
   through bounces, down to the floor. The green arrow is its velocity, 10 cm long for each metre
   per second. The pink arrow is its spin, along the axis it turns around, 5 cm long for each 10
   radians per second: with the right thumb along the arrow, the fingers curl the way the ball
-  turns. Each has a switch, except the dot. All disappear while the flight is not known. When the cameras see no ball, the last ones stay, like the old lines, until a new
-  sight line comes.
+  turns. Each has a switch, except the dot. All disappear while the flight is not known. When the
+  cameras see no ball, the last ones stay, like the old lines, until a new sight line comes.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
 - **Clear** forgets all of them, and the flight.

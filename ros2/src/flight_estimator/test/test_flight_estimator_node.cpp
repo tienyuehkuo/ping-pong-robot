@@ -148,15 +148,18 @@ TEST_F(FlightEstimatorNodeTest, OnlyAnswersWhenTheBallWasFound)
   EXPECT_EQ(flights[0].header.stamp, to_message(lines[2]).header.stamp);
 }
 
-TEST_F(FlightEstimatorNodeTest, RefusesToStartWithoutEverySetting)
+TEST_F(FlightEstimatorNodeTest, RefusesToStartWithoutGoodSettings)
 {
   for (std::size_t i = 0; i < settings().size(); ++i) {
-    auto incomplete = settings();
-    SCOPED_TRACE(incomplete[i].get_name());
+    SCOPED_TRACE(settings()[i].get_name());
+    auto incomplete = settings(), impossible = settings();
     incomplete.erase(incomplete.begin() + i);
-    EXPECT_THROW(
-      FlightEstimatorNode(rclcpp::NodeOptions().parameter_overrides(incomplete)),
-      std::invalid_argument);
+    impossible[i] = {impossible[i].get_name(), std::nan("")};
+    for (const auto & bad : {incomplete, impossible}) {
+      EXPECT_THROW(
+        FlightEstimatorNode(rclcpp::NodeOptions().parameter_overrides(bad)),
+        std::invalid_argument);
+    }
   }
 }
 

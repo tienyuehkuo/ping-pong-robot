@@ -1,6 +1,7 @@
 #include "flight_estimator/flight_estimator_node.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -54,6 +55,9 @@ FlightEstimatorNode::FlightEstimatorNode(const rclcpp::NodeOptions & options)
   tracker_(path_, required(*this, "camera_error")),
   floor_height_(required(*this, "floor_height"))
 {
+  if (!std::isfinite(floor_height_)) {
+    throw std::invalid_argument("the setting 'floor_height' must be finite");
+  }
   // Like the pictures, no sight line is ever skipped to catch up.
   const auto keep_all = rclcpp::QoS(rclcpp::KeepAll()).reliable();
   publisher_ = create_publisher<Flight>("flight", keep_all);
