@@ -1,7 +1,9 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
+#include <geometry_msgs/msg/point.hpp>
 #include <ping_pong_interfaces/msg/flight.hpp>
 #include <ping_pong_interfaces/msg/sight_line.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -27,9 +29,11 @@ private:
   using SightLine = ping_pong_interfaces::msg::SightLine;
 
   void on_sight_line(const SightLine & message);
+  std::vector<geometry_msgs::msg::Point> path_ahead(ball_physics::Ball ball) const;
 
   ball_physics::PathPrediction path_;
   FlightTracker tracker_;
+  double floor_height_;
   std::optional<rclcpp::Time> newest_;  // The time of the newest sight line.
   rclcpp::Publisher<Flight>::SharedPtr publisher_;
   rclcpp::Subscription<SightLine>::SharedPtr subscription_;

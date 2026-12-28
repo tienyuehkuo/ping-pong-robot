@@ -27,6 +27,7 @@ std::vector<rclcpp::Parameter> settings()
   return {
     {"camera_error", kCameraError},
     {"air.drag", 0.134}, {"air.curve", 0.00342},
+    {"floor_height", -0.76},
     {"table.bounciness", 0.85}, {"table.friction", 0.3},
   };
 }
@@ -111,13 +112,29 @@ TEST_F(FlightEstimatorNodeTest, SaysWhereTheBallIsAndWhereItGoes)
   EXPECT_LT((vector(last.position) - now.position).norm(), 0.005);
   EXPECT_LT((vector(last.velocity) - now.velocity).norm(), 0.1);
 
-  // Through the bounce, until the ball falls below the tabletop.
+  // Through the bounce and past the end of the table, down to the floor.
   ASSERT_GT(last.path.size(), 40u);
   EXPECT_EQ(last.path.front(), last.position);
   EXPECT_LT((vector(last.path[30]) - kPath.after(now, 0.3).position).norm(), 0.05);
-  const auto after_the_end = kPath.after(now, 0.01 * last.path.size());
-  EXPECT_GE(last.path.back().z, 0);
-  EXPECT_LT(after_the_end.position.z(), 0.05);
+  EXPECT_LT(last.path.back().x, -1.37);
+  EXPECT_GE(last.path.back().z, -0.74);  // The middle of a ball that lies on the floor.
+  EXPECT_LT(last.path.back().z, -0.65);
+}
+
+TEST_F(FlightEstimatorNodeTest, AFlightIsOverOnceTheBallMustBeOnTheFloor)
+{
+  std::vector<SightLine> messages;
+  for (const Line & line : lines_to(incoming_ball(), 0.3)) {
+    messages.push_back(to_message(line));
+  }
+  // The next ball comes after a pause. One line is too few to say that the flight has changed.
+  auto next = messages.front();
+  next.header.stamp.sec += 3;
+  messages.push_back(next);
+  const auto flights = answers(messages, messages.size());
+  ASSERT_EQ(flights.size(), messages.size());
+  EXPECT_TRUE(flights[flights.size() - 2].known);
+  EXPECT_FALSE(flights.back().known);
 }
 
 TEST_F(FlightEstimatorNodeTest, OnlyAnswersWhenTheBallWasFound)

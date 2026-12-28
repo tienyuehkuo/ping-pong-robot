@@ -1,9 +1,10 @@
-# What the flight estimator must know about the cameras, the air and the table. A real robot will
+# What the flight estimator must know about the cameras, the room and the table. A real robot will
 # get this file from its calibration. These numbers fit the Gazebo table.
 
 /flight_estimator:
   ros__parameters:
     camera_error: 0.001  # radians; the usual error of a sight line
+    floor_height: -0.76  # metres; the tabletop is at 0
     air:
       drag: 0.134  # 1/m
       curve: 0.0034208  # how strongly spin bends the path

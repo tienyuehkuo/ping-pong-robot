@@ -5,7 +5,8 @@
 # stamp: the time of the newest sight line so far. frame_id: "table".
 std_msgs/Header header
 
-# False before there are enough sight lines, and after the ball was probably hit.
+# False before there are enough sight lines, after the ball was probably hit, and once it must have
+# reached the floor.
 bool known
 
 # The fields below mean something only when the flight is known.
@@ -16,5 +17,5 @@ geometry_msgs/Vector3 velocity
 geometry_msgs/Vector3 spin
 
 # Where the ball will be if nobody hits it, every 0.01 seconds from the stamp on. It includes
-# bounces on the table, and ends when the ball is below the tabletop or after 2 seconds.
+# bounces on the table, and ends at the floor or after 2 seconds.
 geometry_msgs/Point[] path

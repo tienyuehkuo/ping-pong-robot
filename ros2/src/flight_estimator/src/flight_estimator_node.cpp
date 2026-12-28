@@ -46,24 +46,13 @@ Message to_message(const Eigen::Vector3d & vector)
   message.z = vector.z();
   return message;
 }
-
-/// Where the ball goes from here, until it is below the tabletop.
-std::vector<geometry_msgs::msg::Point> path_ahead(
-  const ball_physics::PathPrediction & path, ball_physics::Ball ball)
-{
-  std::vector<geometry_msgs::msg::Point> points;
-  while (ball.position.z() >= 0 && points.size() <= kLongestPath) {
-    points.push_back(to_message<geometry_msgs::msg::Point>(ball.position));
-    ball = path.after(ball, kPathStepS);
-  }
-  return points;
-}
 }  // namespace
 
 FlightEstimatorNode::FlightEstimatorNode(const rclcpp::NodeOptions & options)
 : Node("flight_estimator", options),
   path_(read_physics(*this)),
-  tracker_(path_, required(*this, "camera_error"))
+  tracker_(path_, required(*this, "camera_error")),
+  floor_height_(required(*this, "floor_height"))
 {
   // Like the pictures, no sight line is ever skipped to catch up.
   const auto keep_all = rclcpp::QoS(rclcpp::KeepAll()).reliable();
@@ -88,13 +77,28 @@ void FlightEstimatorNode::on_sight_line(const SightLine & message)
   answer.header.frame_id = "table";
   if (const auto flight = tracker_.flight()) {
     const auto ball = path_.after(flight->ball, newest_->seconds() - flight->time_s);
-    answer.known = true;
+    answer.path = path_ahead(ball);
+    // A flight ends at the floor. After a pause between two balls, this one is long over.
+    answer.known = !answer.path.empty();
     answer.position = to_message<geometry_msgs::msg::Point>(ball.position);
     answer.velocity = to_message<geometry_msgs::msg::Vector3>(ball.velocity);
     answer.spin = to_message<geometry_msgs::msg::Vector3>(ball.spin);
-    answer.path = path_ahead(path_, ball);
   }
   publisher_->publish(answer);
+}
+
+/// Where the ball goes from here until it touches the floor.
+std::vector<geometry_msgs::msg::Point> FlightEstimatorNode::path_ahead(
+  ball_physics::Ball ball) const
+{
+  std::vector<geometry_msgs::msg::Point> points;
+  while (ball.position.z() >= floor_height_ + ball_physics::kBallRadius &&
+    points.size() <= kLongestPath)
+  {
+    points.push_back(to_message<geometry_msgs::msg::Point>(ball.position));
+    ball = path_.after(ball, kPathStepS);
+  }
+  return points;
 }
 
 }  // namespace flight_estimator
