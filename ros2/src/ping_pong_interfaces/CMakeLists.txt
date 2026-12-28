@@ -8,6 +8,7 @@ find_package(std_msgs REQUIRED)
 
 # Turns each message file into C++ and Python types.
 rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/Flight.msg"
   "msg/SightLine.msg"
   DEPENDENCIES geometry_msgs std_msgs
 )
