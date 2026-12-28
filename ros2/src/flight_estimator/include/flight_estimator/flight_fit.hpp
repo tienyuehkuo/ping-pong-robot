@@ -21,6 +21,9 @@ struct Fit
   /// The usual size of a miss, counted in usual camera errors. Around 1 is a good fit. A much
   /// larger one means that no single flight explains the lines.
   double typical_miss;
+  /// All misses squared and added up, with the pull toward no spin: what the fit makes as small as
+  /// it can. How much it grows with one more line tells how badly that line fits.
+  double squares;
 };
 
 /// Finds the ball's position, velocity and spin from sight lines. Assumes that they all belong to
@@ -34,7 +37,11 @@ public:
 
   /// The lines may come in any order. Always takes about the same time for as many lines.
   /// Returns nothing if there are too few lines to tell.
-  std::optional<Fit> fit(std::vector<Line> lines) const;
+  ///
+  /// `earlier` is an earlier answer for the same flight, if there is one: a better place to start
+  /// than a guess. It may not begin after the first line.
+  std::optional<Fit> fit(
+    std::vector<Line> lines, const std::optional<Fit> & earlier = std::nullopt) const;
 
 private:
   ball_physics::PathPrediction path_;

@@ -22,6 +22,7 @@ struct Line
 using Unknowns = Eigen::Matrix<double, 9, 1>;
 
 ball_physics::Ball to_ball(const Unknowns & unknowns);
+Unknowns to_unknowns(const ball_physics::Ball & ball);
 
 /// How badly a flight explains the lines. The fit makes these numbers as small as it can.
 class Misses

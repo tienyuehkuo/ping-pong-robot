@@ -20,6 +20,13 @@ ball_physics::Ball to_ball(const Unknowns & unknowns)
   return {unknowns.segment<3>(0), unknowns.segment<3>(3), unknowns.segment<3>(6)};
 }
 
+Unknowns to_unknowns(const ball_physics::Ball & ball)
+{
+  Unknowns unknowns;
+  unknowns << ball.position, ball.velocity, ball.spin;
+  return unknowns;
+}
+
 Misses::Misses(
   const ball_physics::PathPrediction & path, std::vector<Line> lines, double camera_error)
 : path_(path), lines_(std::move(lines)), camera_error_(camera_error)

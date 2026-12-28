@@ -72,7 +72,8 @@ FlightFit::FlightFit(const ball_physics::PathPrediction & path, double camera_er
 
 /// The Gauss-Newton method. Each round asks: if all misses responded in straight lines, which
 /// change of the nine numbers would make the sum of their squares smallest?
-std::optional<Fit> FlightFit::fit(std::vector<Line> lines) const
+std::optional<Fit> FlightFit::fit(
+  std::vector<Line> lines, const std::optional<Fit> & earlier) const
 {
   if (lines.size() < kFewestLines) {
     return std::nullopt;
@@ -80,7 +81,9 @@ std::optional<Fit> FlightFit::fit(std::vector<Line> lines) const
   std::ranges::sort(lines, {}, &Line::time_s);
   const Misses misses(path_, lines, camera_error_);
 
-  Unknowns best = first_guess(lines);
+  Unknowns best = earlier ?
+    to_unknowns(path_.after(earlier->ball, lines.front().time_s - earlier->time_s)) :
+    first_guess(lines);
   Eigen::Matrix<double, 9, 9> covariance;
   for (int round = 0; round < kRounds; ++round) {
     const Eigen::MatrixXd responses = misses.responses(best);
@@ -96,10 +99,11 @@ std::optional<Fit> FlightFit::fit(std::vector<Line> lines) const
   }
   // The last three misses are the pull toward no spin. Each line has three, but the one along the
   // line is always about zero, so it counts as two.
-  const double squares = misses.of(best).head(3 * lines.size()).squaredNorm();
+  const Eigen::VectorXd left = misses.of(best);
+  const double of_lines = left.head(3 * lines.size()).squaredNorm();
   return Fit{
     lines.front().time_s, to_ball(best), covariance,
-    std::sqrt(squares / static_cast<double>(2 * lines.size()))};
+    std::sqrt(of_lines / static_cast<double>(2 * lines.size())), left.squaredNorm()};
 }
 
 }  // namespace flight_estimator

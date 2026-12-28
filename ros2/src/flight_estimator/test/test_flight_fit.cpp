@@ -92,6 +92,35 @@ TEST(FlightFit, LinesOfTwoFlightsDoNotFit)
   EXPECT_TRUE(!fit || fit->typical_miss > 5);
 }
 
+TEST(FlightFit, AnEarlierAnswerIsABetterStart)
+{
+  // Fast enough for the first guess, which knows no air, to bounce at the wrong moment. Going
+  // through the lines as they arrive, every answer must fit well.
+  const FlightFit fitter(kPath, kCameraError);
+  Unknowns start = incoming_ball();
+  start.segment<3>(3) << -7.5, -0.3, 1.5;
+  const auto lines = lines_to(start, 0.7, kCameraError);
+  std::optional<Fit> flight;
+  for (std::size_t count = 8; count <= lines.size(); ++count) {
+    flight = fitter.fit({lines.begin(), lines.begin() + count}, flight);
+    ASSERT_TRUE(flight);
+    EXPECT_LT(flight->typical_miss, 1.5) << count << " lines";
+  }
+}
+
+TEST(FlightFit, AnEarlierAnswerMayBeginEarlier)
+{
+  const FlightFit fitter(kPath, kCameraError);
+  auto lines = lines_to(incoming_ball(), 0.6, kCameraError);
+  const auto all = fitter.fit(lines);
+  lines.erase(lines.begin(), lines.begin() + 5);
+  const auto fresh = fitter.fit(lines);
+  const auto continued = fitter.fit(lines, all);
+  ASSERT_TRUE(fresh && continued);
+  EXPECT_EQ(continued->time_s, lines.front().time_s);
+  EXPECT_LT((numbers(*continued) - numbers(*fresh)).norm(), 0.01);
+}
+
 TEST(FlightFit, NeedsEnoughLines)
 {
   const FlightFit fitter(kPath, kCameraError);
