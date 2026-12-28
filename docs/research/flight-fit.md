@@ -1,8 +1,8 @@
 # Fitting a flight to sight lines
 
 `ros2/src/flight_estimator` works out the ball's position, velocity and spin from the sight lines of
-both cameras. So far it is only the solver, in plain C++ without ROS. It assumes that all lines it
-gets belong to one flight. Deciding which lines do comes next.
+both cameras. It is only the solver, in plain C++ without ROS. It assumes that all lines it gets
+belong to one flight. The [flight tracker](flight-tracker.md) decides which lines do.
 
 ## How it works
 
@@ -12,7 +12,8 @@ gets belong to one flight. Deciding which lines do comes next.
   in which the camera saw it, counted in usual camera errors. Three more misses pull the spin gently
   toward zero, for as long as the lines cannot tell.
 - **First guess** (`flight_fit.cpp`): with gravity alone, the first ten lines give position and
-  velocity directly.
+  velocity directly. If there is an earlier answer for the same flight, it starts from that instead.
+  The guess knows no air, so just before a bounce it sometimes left the fit stuck.
 - **Gauss-Newton:** five rounds. Each nudges the nine numbers one at a time, sees how every miss
   responds, and solves nine equations for the best change. If a change makes the misses worse, it
   tries smaller ones.
@@ -64,5 +65,5 @@ So the accuracy of the real cameras decides how early the robot can know where t
 
 - Only served balls were tried, not balls returned by an opponent, which can be faster.
 - Three late lines of camera 1 were off by 5 to 8 milliradians, with the ball 1.0 to 1.4 m away.
-  They pass close by the waiting racket, which probably covered a part of the ball. The solver has no protection against single bad lines yet.
+  They pass close by the waiting racket, which probably covered a part of the ball. The solver itself has no protection against single bad lines.
 - The simulated air has the same formula as the model.

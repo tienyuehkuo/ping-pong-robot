@@ -34,6 +34,7 @@ These studies are reproducibility records, not a list of equally recommended pro
 - [TX60 arms in Gazebo](research/gazebo-arms.md): jointed arms hold the rackets, compared with the real arm's limits.
 - [Ball physics](research/ball-physics.md): the ROS 2 controller's model of flight and contact, compared with Gazebo.
 - [Fitting a flight to sight lines](research/flight-fit.md): how the ROS 2 controller finds position, velocity and spin, compared with Gazebo.
+- [Noticing hits and starting new flights](research/flight-tracker.md): how the ROS 2 controller decides which sight lines belong together, tested on Gazebo hits.
 
 ## Robot mechanisms
 
