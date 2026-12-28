@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <rclcpp_components/register_node_macro.hpp>
 
@@ -15,13 +16,12 @@ constexpr double kPathStepS = 0.01;
 constexpr int kLongestPath = 200;  // steps
 
 /// A setting that has no sensible default. It is read once, so later changes are refused.
-template<typename T>
-T required(rclcpp::Node & node, const std::string & name)
+double required(rclcpp::Node & node, const std::string & name)
 {
   rcl_interfaces::msg::ParameterDescriptor fixed_after_start;
   fixed_after_start.read_only = true;
   try {
-    return node.declare_parameter<T>(name, fixed_after_start);
+    return node.declare_parameter<double>(name, fixed_after_start);
   } catch (const rclcpp::exceptions::UninitializedStaticallyTypedParameterException &) {
     throw std::invalid_argument("the setting '" + name + "' is missing");
   }
@@ -30,10 +30,10 @@ T required(rclcpp::Node & node, const std::string & name)
 ball_physics::PathPrediction read_physics(rclcpp::Node & node)
 {
   const ball_physics::FlightModel flight(
-    {.drag = required<double>(node, "air.drag"), .curve = required<double>(node, "air.curve")});
+    {.drag = required(node, "air.drag"), .curve = required(node, "air.curve")});
   const ball_physics::ContactModel table(
-    {.bounciness = required<double>(node, "table.bounciness"),
-      .friction = required<double>(node, "table.friction")});
+    {.bounciness = required(node, "table.bounciness"),
+      .friction = required(node, "table.friction")});
   return {flight, table};
 }
 
@@ -63,17 +63,13 @@ std::vector<geometry_msgs::msg::Point> path_ahead(
 FlightEstimatorNode::FlightEstimatorNode(const rclcpp::NodeOptions & options)
 : Node("flight_estimator", options),
   path_(read_physics(*this)),
-  tracker_(path_, required<double>(*this, "camera_error"))
+  tracker_(path_, required(*this, "camera_error"))
 {
   // Like the pictures, no sight line is ever skipped to catch up.
   const auto keep_all = rclcpp::QoS(rclcpp::KeepAll()).reliable();
   publisher_ = create_publisher<Flight>("flight", keep_all);
-  for (const auto & camera : required<std::vector<std::string>>(*this, "cameras")) {
-    subscriptions_.push_back(
-      create_subscription<SightLine>(
-        camera + "/sight_line", keep_all,
-        [this](const SightLine & message) {on_sight_line(message);}));
-  }
+  subscription_ = create_subscription<SightLine>(
+    "sight_lines", keep_all, [this](const SightLine & message) {on_sight_line(message);});
 }
 
 void FlightEstimatorNode::on_sight_line(const SightLine & message)

@@ -3,7 +3,6 @@
 
 /flight_estimator:
   ros__parameters:
-    cameras: [camera_1, camera_2]
     camera_error: 0.001  # radians; the usual error of a sight line
     air:
       drag: 0.134  # 1/m

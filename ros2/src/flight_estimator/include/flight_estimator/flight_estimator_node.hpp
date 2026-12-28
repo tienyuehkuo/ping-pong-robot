@@ -1,7 +1,6 @@
 #pragma once
 
 #include <optional>
-#include <vector>
 
 #include <ping_pong_interfaces/msg/flight.hpp>
 #include <ping_pong_interfaces/msg/sight_line.hpp>
@@ -15,7 +14,8 @@ namespace flight_estimator
 
 /// Connects the flight tracker to ROS topics.
 ///
-/// Listens to the `sight_line` of every camera, and says on `flight` what the ball is doing.
+/// Listens to the `sight_lines` of all cameras, and says on `flight` what the ball is doing. It
+/// does not matter how many cameras there are, or which one saw what.
 /// Throws while starting if a setting is missing or cannot be right.
 class FlightEstimatorNode : public rclcpp::Node
 {
@@ -32,7 +32,7 @@ private:
   FlightTracker tracker_;
   std::optional<rclcpp::Time> newest_;  // The time of the newest sight line.
   rclcpp::Publisher<Flight>::SharedPtr publisher_;
-  std::vector<rclcpp::Subscription<SightLine>::SharedPtr> subscriptions_;
+  rclcpp::Subscription<SightLine>::SharedPtr subscription_;
 };
 
 }  // namespace flight_estimator

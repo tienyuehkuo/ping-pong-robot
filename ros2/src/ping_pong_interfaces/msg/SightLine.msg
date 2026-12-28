@@ -1,8 +1,12 @@
-# What one camera saw of the ball in one picture.
+# What one camera saw of the ball in one picture. All cameras share one topic.
 # Sent for every picture, so silence means the observer has stopped.
 
 # stamp: the middle of the picture's exposure. frame_id: "table".
 std_msgs/Header header
+
+# Which camera, such as "camera_1". Only for people and calibration: the line itself says enough
+# to find the ball.
+string camera
 
 uint8 NOT_FOUND=0
 uint8 FOUND=1

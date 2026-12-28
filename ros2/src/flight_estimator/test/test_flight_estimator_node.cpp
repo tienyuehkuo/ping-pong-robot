@@ -25,7 +25,6 @@ const rclcpp::QoS kKeepAll{rclcpp::KeepAll()};
 std::vector<rclcpp::Parameter> settings()
 {
   return {
-    {"cameras", std::vector<std::string>{"camera_1", "camera_2"}},
     {"camera_error", kCameraError},
     {"air.drag", 0.134}, {"air.curve", 0.00342},
     {"table.bounciness", 0.85}, {"table.friction", 0.3},
@@ -57,16 +56,16 @@ protected:
   static void SetUpTestSuite() {rclcpp::init(0, nullptr);}
   static void TearDownTestSuite() {rclcpp::shutdown();}
 
-  /// Publishes the messages, the first by camera 1 and then in turns, and collects the answers.
+  /// Publishes the messages, in turns from two observers, and collects the answers.
   std::vector<Flight> answers(const std::vector<SightLine> & messages, std::size_t expected)
   {
     const auto node = std::make_shared<FlightEstimatorNode>(
       rclcpp::NodeOptions().parameter_overrides(settings()));
     const auto tester = std::make_shared<rclcpp::Node>("tester");
     std::vector<Flight> flights;
-    const rclcpp::Publisher<SightLine>::SharedPtr cameras[] = {
-      tester->create_publisher<SightLine>("camera_1/sight_line", kKeepAll),
-      tester->create_publisher<SightLine>("camera_2/sight_line", kKeepAll)};
+    const rclcpp::Publisher<SightLine>::SharedPtr observers[] = {
+      tester->create_publisher<SightLine>("sight_lines", kKeepAll),
+      tester->create_publisher<SightLine>("sight_lines", kKeepAll)};
     const auto subscription = tester->create_subscription<Flight>(
       "flight", kKeepAll, [&flights](const Flight & flight) {flights.push_back(flight);});
 
@@ -81,11 +80,11 @@ protected:
       };
     spin_until(
       [&] {
-        return cameras[0]->get_subscription_count() && cameras[1]->get_subscription_count() &&
+        return observers[0]->get_subscription_count() && observers[1]->get_subscription_count() &&
         subscription->get_publisher_count();
       });
     for (std::size_t i = 0; i < messages.size(); ++i) {
-      cameras[i % 2]->publish(messages[i]);
+      observers[i % 2]->publish(messages[i]);
       executor.spin_some(10ms);
     }
     spin_until([&] {return flights.size() >= expected;});

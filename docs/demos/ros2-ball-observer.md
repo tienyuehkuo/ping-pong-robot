@@ -23,7 +23,7 @@ docker compose --profile ros run --rm --service-ports ros bash -c "source instal
 In a second terminal, read the lines of camera 1 that found the ball:
 
 ```sh
-docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 topic echo --filter 'm.status == 1' /camera_1/sight_line ping_pong_interfaces/msg/SightLine"
+docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 topic echo --filter 'm.camera == "camera_1" and m.status == 1' /sight_lines ping_pong_interfaces/msg/SightLine"
 ```
 
 Afterwards, stop the table:
@@ -37,7 +37,7 @@ docker compose stop gazebo-table
 | Topic | Type | Meaning |
 |---|---|---|
 | `/camera_N/image_raw` | `sensor_msgs/Image` | One `rgb8` picture, stamped when it was taken |
-| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame. |
+| `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 
 Every readable picture gets an answer, also when there is no ball, so silence means that

@@ -28,6 +28,7 @@ const rclcpp::QoS kKeepAll{rclcpp::KeepAll()};
 std::vector<rclcpp::Parameter> level_camera()
 {
   return {
+    {"camera", "camera_7"},
     {"lens.fx", 100.0}, {"lens.fy", 100.0}, {"lens.cx", 50.0}, {"lens.cy", 40.0},
     {"lens.distortion", std::vector<double>{0, 0, 0, 0, 0}},
     {"pose.position", std::vector<double>{-2, 0, 1}},
@@ -97,9 +98,9 @@ protected:
     const auto node = observer(settings);
     const auto tester = std::make_shared<rclcpp::Node>("tester");
     std::vector<SightLine> lines;
-    const auto publisher = tester->create_publisher<Image>("image_raw", kKeepAll);
+    const auto publisher = tester->create_publisher<Image>("camera_7/image_raw", kKeepAll);
     const auto subscription = tester->create_subscription<SightLine>(
-      "sight_line", kKeepAll, [&lines](const SightLine & line) {lines.push_back(line);});
+      "sight_lines", kKeepAll, [&lines](const SightLine & line) {lines.push_back(line);});
 
     rclcpp::executors::SingleThreadedExecutor executor;
     executor.add_node(node);
@@ -130,6 +131,7 @@ TEST_F(BallObserverNodeTest, TurnsAPictureIntoASightLine)
   const auto & line = lines[0];
   EXPECT_EQ(line.status, SightLine::FOUND);
   EXPECT_EQ(line.header.frame_id, "table");
+  EXPECT_EQ(line.camera, "camera_7");
   EXPECT_DOUBLE_EQ(line.origin.x, -2);
   EXPECT_DOUBLE_EQ(line.origin.y, 0);
   EXPECT_DOUBLE_EQ(line.origin.z, 1);

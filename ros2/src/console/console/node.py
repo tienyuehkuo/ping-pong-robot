@@ -78,13 +78,18 @@ class Console(Node):
         super().__init__('console', **options)
         host = self.declare_parameter('host', '127.0.0.1').value
         port = self.declare_parameter('port', 8778).value
-        # What a page can watch, and how to listen to it.
-        self.feeds, self.listeners = {}, {}
-        for camera in CAMERAS:
-            self.feeds[f'/cameras/{camera}'] = feed = LiveFeed()
-            self.listeners[feed] = partial(self.listen_to_camera, camera, feed)
-        self.feeds['/flight'] = feed = LiveFeed()
-        self.listeners[feed] = partial(self.listen_to_estimator, feed)
+        # What a page can watch, by address.
+        self.cameras = {camera: LiveFeed() for camera in CAMERAS}
+        self.flight = LiveFeed()
+        self.feeds = {f'/cameras/{camera}': feed for camera, feed in self.cameras.items()}
+        self.feeds['/flight'] = self.flight
+        # How to listen to each topic, and the feeds that need it.
+        self.topics = [
+            (partial(self.listen_to_pictures, camera), [feed])
+            for camera, feed in self.cameras.items()
+        ]
+        self.topics.append((self.listen_to_sight_lines, list(self.cameras.values())))
+        self.topics.append((self.listen_to_flights, [self.flight]))
         self.listening = {}
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
         self.server = web_server(host, port, self.feeds)
@@ -92,47 +97,52 @@ class Console(Node):
         self.get_logger().info(f'Console is on port {self.server.server_port}')
 
     def follow_watchers(self):
-        """Listen to each source only while a page is showing it."""
-        for feed, listen in self.listeners.items():
-            if feed.watchers and feed not in self.listening:
-                self.listening[feed] = listen()
-            elif not feed.watchers and feed in self.listening:
-                for subscription in self.listening.pop(feed):
-                    self.destroy_subscription(subscription)
+        """Listen to each topic only while a page needs it."""
+        for number, (listen, feeds) in enumerate(self.topics):
+            wanted = any(feed.watchers for feed in feeds)
+            if wanted and number not in self.listening:
+                self.listening[number] = listen()
+            elif not wanted and number in self.listening:
+                self.destroy_subscription(self.listening.pop(number))
 
-    def listen_to_estimator(self, feed):
-        return (
-            self.create_subscription(
-                Flight,
-                'flight',
-                lambda flight: feed.tell(flight_record(flight)),
-                without_holding_up(depth=LONGEST_HISTORY),
-            ),
+    def listen_to_pictures(self, camera):
+        return self.create_subscription(
+            Image,
+            f'{camera}/image_raw',
+            lambda image: self.on_picture(camera, image),
+            without_holding_up(depth=1),
         )
 
-    def listen_to_camera(self, camera, feed):
-        return (
-            self.create_subscription(
-                Image,
-                f'{camera}/image_raw',
-                lambda image: self.on_picture(camera, feed, image),
-                without_holding_up(depth=1),
-            ),
-            self.create_subscription(
-                SightLine,
-                f'{camera}/sight_line',
-                lambda line: feed.tell(answer_record(line)),
-                without_holding_up(depth=LONGEST_HISTORY),
-            ),
+    def listen_to_sight_lines(self):
+        # Every camera's answers come this way.
+        depth = LONGEST_HISTORY * len(CAMERAS)
+        return self.create_subscription(
+            SightLine, 'sight_lines', self.on_sight_line, without_holding_up(depth)
         )
 
-    def on_picture(self, camera, feed, image):
+    def listen_to_flights(self):
+        return self.create_subscription(
+            Flight,
+            'flight',
+            lambda flight: self.flight.tell(flight_record(flight)),
+            without_holding_up(depth=LONGEST_HISTORY),
+        )
+
+    def on_sight_line(self, line):
+        if line.camera not in self.cameras:
+            self.get_logger().error(
+                f"no view for camera '{line.camera}'", throttle_duration_sec=REMIND_EVERY_S
+            )
+            return
+        self.cameras[line.camera].tell(answer_record(line))
+
+    def on_picture(self, camera, image):
         try:
             packed = jpeg(image)
         except ValueError as error:
             self.get_logger().error(f'{camera}: {error}', throttle_duration_sec=REMIND_EVERY_S)
             return
-        feed.show((dict(kind='picture'), packed))
+        self.cameras[camera].show((dict(kind='picture'), packed))
 
     def destroy_node(self):
         self.server.shutdown()

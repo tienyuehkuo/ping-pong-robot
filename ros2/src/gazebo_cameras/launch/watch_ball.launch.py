@@ -13,11 +13,10 @@ def generate_launch_description():
         ComposableNode(
             package='ball_observer',
             plugin='ball_observer::BallObserverNode',
-            name='ball_observer',
-            namespace=camera,
+            name=f'{camera}_observer',
             parameters=[PathJoinSubstitution([settings, 'cameras.yaml'])],
         )
-        for camera in ('/camera_1', '/camera_2')
+        for camera in ('camera_1', 'camera_2')
     ]
     estimator = ComposableNode(
         package='flight_estimator',
