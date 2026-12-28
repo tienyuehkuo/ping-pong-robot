@@ -1,4 +1,4 @@
-"""Serve the console's page and stream the cameras' news to it. Knows nothing about ROS."""
+"""Serve the console's page and stream the news to it. Knows nothing about ROS."""
 
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,15 +20,14 @@ def message(record, picture=b''):
 
 
 def web_server(host, port, feeds):
-    """A server for the given LiveFeeds, by camera name. The caller runs and closes it."""
+    """A server for the given LiveFeeds, by address. The caller runs and closes it."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            folder, _, camera = self.path.removeprefix('/').partition('/')
             if self.path == '/':
                 self.send_page()
-            elif folder == 'cameras' and camera in feeds:
-                self.stream(feeds[camera])
+            elif self.path in feeds:
+                self.stream(feeds[self.path])
             else:
                 self.send_error(404)
 

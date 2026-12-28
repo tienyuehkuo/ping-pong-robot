@@ -1,0 +1,13 @@
+# What the flight estimator must know about the cameras, the air and the table. A real robot will
+# get this file from its calibration. These numbers fit the Gazebo table.
+
+/flight_estimator:
+  ros__parameters:
+    cameras: [camera_1, camera_2]
+    camera_error: 0.001  # radians; the usual error of a sight line
+    air:
+      drag: 0.134  # 1/m
+      curve: 0.0034208  # how strongly spin bends the path
+    table:
+      bounciness: 0.846515
+      friction: 0.292935

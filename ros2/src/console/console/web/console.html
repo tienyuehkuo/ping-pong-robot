@@ -40,6 +40,7 @@ const CIRCLE_GAP = 3;  // picture pixels
 const OLDEST_ALPHA = 0.15;
 // The table frame: metres from the middle of the tabletop, x toward the opponent, z up.
 const TABLE_X = 1.37, TABLE_Y = 0.7625, NET_Y = 0.915, NET_Z = 0.1525;
+const BALL_RADIUS = 0.02, BALL_COLOR = '#ff7a1a';
 const FIRST_VIEW = {turn: 255 * Math.PI / 180, rise: 25 * Math.PI / 180, distance: 7};
 const FOCAL = 1.5;  // in heights of the canvas
 const NEAR = 0.05;  // metres; nothing closer to the eye is drawn
@@ -72,6 +73,25 @@ class ByteReader {
   }
 }
 
+// Hands on every message of one address, for as long as the page is open.
+async function follow(address, receive) {
+  for (;;) {
+    try {
+      const answer = await fetch(address);
+      if (!answer.ok) throw new Error(answer.statusText);
+      const bytes = new ByteReader(answer.body);
+      for (;;) {
+        const sizes = new DataView((await bytes.take(SIZES_BYTES)).buffer);
+        const record = JSON.parse(new TextDecoder().decode(await bytes.take(sizes.getUint32(0))));
+        await receive(record, await bytes.take(sizes.getUint32(4)));
+      }
+    } catch {
+      // The console is not running, or was restarted. Keep what is shown and try again.
+      await new Promise(resume => setTimeout(resume, RETRY_MS));
+    }
+  }
+}
+
 class CameraView {
   constructor(section) {
     this.canvas = section.querySelector('canvas');
@@ -85,31 +105,13 @@ class CameraView {
     this.stats = stats[this.camera] = {pictures: 0, answers: 0, drawn: 0, circles: 0};
   }
 
-  async follow() {
-    for (;;) {
-      try {
-        const answer = await fetch(`/cameras/${this.camera}`);
-        if (!answer.ok) throw new Error(answer.statusText);
-        await this.receive(new ByteReader(answer.body));
-      } catch {
-        // The console is not running, or was restarted. Keep what is shown and try again.
-        await new Promise(resume => setTimeout(resume, RETRY_MS));
-      }
-    }
-  }
-
-  async receive(bytes) {
-    for (;;) {
-      const sizes = new DataView((await bytes.take(SIZES_BYTES)).buffer);
-      const record = JSON.parse(new TextDecoder().decode(await bytes.take(sizes.getUint32(0))));
-      const data = await bytes.take(sizes.getUint32(4));
-      if (record.kind === 'picture') {
-        await this.show(data);
-        this.changed = true;
-      } else {
-        this.hear(record);
-        redrawLines();
-      }
+  async receive(record, data) {
+    if (record.kind === 'picture') {
+      await this.show(data);
+      this.changed = true;
+    } else {
+      this.hear(record);
+      redrawLines();
     }
   }
 
@@ -162,13 +164,14 @@ class CameraView {
 const dot = (a, b) => a.reduce((sum, value, axis) => sum + value * b[axis], 0);
 const along = (from, direction, metres) => from.map((value, axis) => value + metres * direction[axis]);
 
-// The table and both cameras' sight lines, seen from a point that can be moved around it.
+// The table, both cameras' sight lines and the estimated flight, seen from a point that can be moved around it.
 class TableView {
   constructor(canvas) {
     this.canvas = canvas;
     this.paint = canvas.getContext('2d');
     this.changed = true;
-    this.stats = stats.table = {drawn: 0, lines: 0};
+    this.flight = null;  // The estimator's newest answer.
+    this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0};
     this.reset();
     canvas.addEventListener('pointerdown', event => canvas.setPointerCapture(event.pointerId));
     canvas.addEventListener('pointermove', event => {
@@ -269,6 +272,28 @@ class TableView {
     this.drawFlat([[0, -NET_Y, 0], [0, NET_Y, 0], [0, NET_Y, NET_Z], [0, -NET_Y, NET_Z]], '#fff2', '#fffa');
   }
 
+  hearFlight(flight) {
+    this.flight = flight;
+    this.changed = true;
+    this.stats.flights += 1;
+    this.stats.known += flight.known;
+  }
+
+  // The ball and the path ahead of it. Nothing while the flight is not known.
+  drawFlight() {
+    if (!this.flight?.known) return;
+    const {ball, path} = this.flight;
+    this.paint.strokeStyle = this.paint.fillStyle = BALL_COLOR;
+    this.paint.lineWidth = 2.5 * devicePixelRatio;
+    this.trace(path.filter(point => this.depth(point) > NEAR).map(point => this.project(point)));
+    this.paint.stroke();
+    if (this.depth(ball) < NEAR) return;
+    const radius = BALL_RADIUS * FOCAL * this.canvas.height / this.depth(ball);
+    this.paint.beginPath();
+    this.paint.arc(...this.project(ball), Math.max(radius, 5 * devicePixelRatio), 0, 2 * Math.PI);
+    this.paint.fill();
+  }
+
   drawCameras() {
     for (const view of views) {
       if (!view.origin || this.depth(view.origin) < NEAR) continue;
@@ -289,9 +314,14 @@ class TableView {
     this.aim();
     this.paint.lineWidth = devicePixelRatio;
     this.drawSightLines(false);
+    // Like the lines, a ball below the tabletop is drawn first, so that the table can hide it.
+    const above = !(this.flight?.known && this.flight.ball[2] < 0);
+    if (!above) this.drawFlight();
+    this.paint.lineWidth = devicePixelRatio;
     this.drawTable();
     this.stats.lines = this.drawSightLines(true);
     this.drawCameras();
+    if (above) this.drawFlight();
     this.stats.drawn += 1;
   }
 }
@@ -303,6 +333,7 @@ historySlider.addEventListener('input', () => {
 });
 document.getElementById('clear').addEventListener('click', () => {
   for (const view of views) view.sightLines = [];
+  table.flight = null;
   redrawLines();
 });
 const table = new TableView(document.getElementById('table'));
@@ -313,7 +344,8 @@ function redrawLines() {
   table.changed = true;
 }
 
-for (const view of views) view.follow();
+for (const view of views) follow(`/cameras/${view.camera}`, (record, data) => view.receive(record, data));
+follow('/flight', flight => table.hearFlight(flight));
 requestAnimationFrame(function drawAll() {
   for (const view of views) view.draw();
   table.draw();

@@ -10,11 +10,12 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import SightLine
+from ping_pong_interfaces.msg import Flight, SightLine
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import HistoryPolicy, QoSProfile
+from geometry_msgs.msg import Point
 from sensor_msgs.msg import Image
 
 from console.live_feed import LONGEST_HISTORY, LiveFeed
@@ -26,7 +27,7 @@ RED, GREEN, BLUE = (220, 20, 20), (20, 200, 20), (20, 20, 220)
 
 @pytest.fixture
 def robot():
-    """A running console on a free port, and a node that plays the part of the cameras."""
+    """A running console on a free port, and a node that plays the part of everything else."""
     rclpy.init()
     port = rclpy.parameter.Parameter('port', value=0)
     console = Console(parameter_overrides=[port])
@@ -41,6 +42,7 @@ def robot():
         name: cameras.create_publisher(SightLine, f'{name}/sight_line', keep_all)
         for name in ('camera_1', 'camera_2')
     }
+    console.estimator = cameras.create_publisher(Flight, 'flight', keep_all)
     executor = SingleThreadedExecutor()
     executor.add_node(console)
     spinning = threading.Thread(target=executor.spin, daemon=True)
@@ -110,7 +112,7 @@ def test_each_camera_shows_its_own_pictures(robot):
 
 def test_two_pages_can_watch_the_same_camera(robot):
     with watching(robot, 'camera_1') as one, watching(robot, 'camera_1') as other:
-        wait_until(lambda: robot.feeds['camera_1'].watchers == 2)
+        wait_until(lambda: robot.feeds['/cameras/camera_1'].watchers == 2)
         robot.senders['camera_1'].publish(picture(BLUE))
         for stream in (one, other):
             assert_color(read_picture(stream), BLUE)
@@ -152,6 +154,24 @@ def test_every_answer_reaches_its_own_camera_view(robot):
             dict(kind='answer', status='not found', origin=[0.0, 0.0, 0.0]),
         ]
         assert read(second)[0] == dict(kind='answer', status='ambiguous', origin=[0.0, 0.0, 0.0])
+
+
+def test_every_flight_reaches_the_page(robot):
+    ball = Point(x=1.0, y=0.5, z=0.25)
+    with urlopen(f'{robot.address}/flight', timeout=5) as stream:
+        wait_until(lambda: robot.estimator.get_subscription_count() == 1)
+        robot.estimator.publish(Flight(known=True, position=ball, path=[ball, Point(x=0.5)]))
+        robot.estimator.publish(Flight(known=False))
+        assert [read(stream)[0] for _ in range(2)] == [
+            dict(
+                kind='flight',
+                known=True,
+                ball=[1.0, 0.5, 0.25],
+                path=[[1.0, 0.5, 0.25], [0.5, 0.0, 0.0]],
+            ),
+            dict(kind='flight', known=False),
+        ]
+    wait_until(lambda: robot.estimator.get_subscription_count() == 0)
 
 
 def test_a_slow_page_skips_pictures_but_not_answers():

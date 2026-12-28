@@ -1,11 +1,12 @@
 """Show what the controller is doing on a web page. It only listens, so it cannot disturb it."""
 
 from contextlib import suppress
+from functools import partial
 from io import BytesIO
 import threading
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import SightLine
+from ping_pong_interfaces.msg import Flight, SightLine
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -62,12 +63,28 @@ def answer_record(line):
     return record
 
 
+def flight_record(flight):
+    """What the page needs to know about the estimator's answer."""
+    record = dict(kind='flight', known=flight.known)
+    if flight.known:
+        ball = flight.position
+        record['ball'] = [ball.x, ball.y, ball.z]
+        record['path'] = [[point.x, point.y, point.z] for point in flight.path]
+    return record
+
+
 class Console(Node):
     def __init__(self, **options):
         super().__init__('console', **options)
         host = self.declare_parameter('host', '127.0.0.1').value
         port = self.declare_parameter('port', 8778).value
-        self.feeds = {camera: LiveFeed() for camera in CAMERAS}
+        # What a page can watch, and how to listen to it.
+        self.feeds, self.listeners = {}, {}
+        for camera in CAMERAS:
+            self.feeds[f'/cameras/{camera}'] = feed = LiveFeed()
+            self.listeners[feed] = partial(self.listen_to_camera, camera, feed)
+        self.feeds['/flight'] = feed = LiveFeed()
+        self.listeners[feed] = partial(self.listen_to_estimator, feed)
         self.listening = {}
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
         self.server = web_server(host, port, self.feeds)
@@ -75,37 +92,47 @@ class Console(Node):
         self.get_logger().info(f'Console is on port {self.server.server_port}')
 
     def follow_watchers(self):
-        """Listen to a camera and its observer only while a page is showing them."""
-        for camera, feed in self.feeds.items():
-            if feed.watchers and camera not in self.listening:
-                self.listening[camera] = self.listen(camera)
-            elif not feed.watchers and camera in self.listening:
-                for subscription in self.listening.pop(camera):
+        """Listen to each source only while a page is showing it."""
+        for feed, listen in self.listeners.items():
+            if feed.watchers and feed not in self.listening:
+                self.listening[feed] = listen()
+            elif not feed.watchers and feed in self.listening:
+                for subscription in self.listening.pop(feed):
                     self.destroy_subscription(subscription)
 
-    def listen(self, camera):
+    def listen_to_estimator(self, feed):
+        return (
+            self.create_subscription(
+                Flight,
+                'flight',
+                lambda flight: feed.tell(flight_record(flight)),
+                without_holding_up(depth=LONGEST_HISTORY),
+            ),
+        )
+
+    def listen_to_camera(self, camera, feed):
         return (
             self.create_subscription(
                 Image,
                 f'{camera}/image_raw',
-                lambda image: self.on_picture(camera, image),
+                lambda image: self.on_picture(camera, feed, image),
                 without_holding_up(depth=1),
             ),
             self.create_subscription(
                 SightLine,
                 f'{camera}/sight_line',
-                lambda line: self.feeds[camera].tell(answer_record(line)),
+                lambda line: feed.tell(answer_record(line)),
                 without_holding_up(depth=LONGEST_HISTORY),
             ),
         )
 
-    def on_picture(self, camera, image):
+    def on_picture(self, camera, feed, image):
         try:
             packed = jpeg(image)
         except ValueError as error:
             self.get_logger().error(f'{camera}: {error}', throttle_duration_sec=REMIND_EVERY_S)
             return
-        self.feeds[camera].show((dict(kind='picture'), packed))
+        feed.show((dict(kind='picture'), packed))
 
     def destroy_node(self):
         self.server.shutdown()
