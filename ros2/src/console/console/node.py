@@ -48,16 +48,19 @@ def jpeg(image):
     return packed.getvalue()
 
 
+def numbers(vector):
+    return [vector.x, vector.y, vector.z]
+
+
 def answer_record(line):
     """What the page needs to know about one observer's answer."""
-    origin, direction = line.origin, line.direction
     record = dict(
         kind='answer',
         status=STATUS_NAMES[line.status],
-        origin=[origin.x, origin.y, origin.z],
+        origin=numbers(line.origin),
     )
     if line.status == SightLine.FOUND:
-        record['direction'] = [direction.x, direction.y, direction.z]
+        record['direction'] = numbers(line.direction)
         record['pixel'] = [line.pixel_x, line.pixel_y]
         record['radius'] = line.radius_px
     return record
@@ -67,9 +70,10 @@ def flight_record(flight):
     """What the page needs to know about the estimator's answer."""
     record = dict(kind='flight', known=flight.known)
     if flight.known:
-        ball = flight.position
-        record['ball'] = [ball.x, ball.y, ball.z]
-        record['path'] = [[point.x, point.y, point.z] for point in flight.path]
+        record['ball'] = numbers(flight.position)
+        record['velocity'] = numbers(flight.velocity)
+        record['spin'] = numbers(flight.spin)
+        record['path'] = [numbers(point) for point in flight.path]
     return record
 
 

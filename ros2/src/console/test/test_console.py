@@ -158,15 +158,19 @@ def test_every_answer_reaches_its_own_camera_view(robot):
 
 def test_every_flight_reaches_the_page(robot):
     ball = Point(x=1.0, y=0.5, z=0.25)
+    flight = Flight(known=True, position=ball, path=[ball, Point(x=0.5)])
+    flight.velocity.x, flight.spin.y = -4.0, 60.0
     with urlopen(f'{robot.address}/flight', timeout=5) as stream:
         wait_until(lambda: robot.estimator.get_subscription_count() == 1)
-        robot.estimator.publish(Flight(known=True, position=ball, path=[ball, Point(x=0.5)]))
+        robot.estimator.publish(flight)
         robot.estimator.publish(Flight(known=False))
         assert [read(stream)[0] for _ in range(2)] == [
             dict(
                 kind='flight',
                 known=True,
                 ball=[1.0, 0.5, 0.25],
+                velocity=[-4.0, 0.0, 0.0],
+                spin=[0.0, 60.0, 0.0],
                 path=[[1.0, 0.5, 0.25], [0.5, 0.0, 0.0]],
             ),
             dict(kind='flight', known=False),
