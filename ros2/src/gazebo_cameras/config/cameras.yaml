@@ -2,8 +2,9 @@
 # opponent, y to the left, z up. A real robot will get this file from its calibration.
 # Every robot on the Gazebo table has the same two cameras, so this fits either side.
 
-/camera_1/ball_observer:
+/camera_1_observer:
   ros__parameters:
+    camera: camera_1
     lens:  # pixels; Gazebo's lens is perfect, so nothing is bent
       fx: 432.971461
       fy: 432.971461
@@ -15,8 +16,9 @@
       orientation: [-0.481549653688, 0.626790637568, -0.485762104262, 0.373200490022]  # x, y, z, w
     picture_delay_s: 0.0  # Gazebo stamps a picture with the moment it shows
 
-/camera_2/ball_observer:
+/camera_2_observer:
   ros__parameters:
+    camera: camera_2
     lens:  # pixels; Gazebo's lens is perfect, so nothing is bent
       fx: 432.971461
       fy: 432.971461

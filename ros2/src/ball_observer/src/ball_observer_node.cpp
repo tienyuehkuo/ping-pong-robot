@@ -127,6 +127,7 @@ bool Reminder::due()
 
 BallObserverNode::BallObserverNode(const rclcpp::NodeOptions & options)
 : Node("ball_observer", options),
+  name_(required<std::string>(*this, "camera")),
   camera_(read_lens(*this), read_pose(*this)),
   finder_(read_look(*this)),
   picture_delay_(read_picture_delay(*this))
@@ -135,9 +136,10 @@ BallObserverNode::BallObserverNode(const rclcpp::NodeOptions & options)
   // picture still tells where the ball was. A node that is always too slow would fill the
   // memory, which is why on_picture() warns about late answers.
   const auto keep_all = rclcpp::QoS(rclcpp::KeepAll()).reliable();
-  publisher_ = create_publisher<SightLine>("sight_line", keep_all);
+  publisher_ = create_publisher<SightLine>("sight_lines", keep_all);
   subscription_ = create_subscription<Image>(
-    "image_raw", keep_all, [this](const Image::ConstSharedPtr & image) {on_picture(*image);});
+    name_ + "/image_raw", keep_all,
+    [this](const Image::ConstSharedPtr & image) {on_picture(*image);});
 }
 
 void BallObserverNode::on_picture(const Image & image)
@@ -156,6 +158,7 @@ void BallObserverNode::on_picture(const Image & image)
   SightLine line;
   line.header.stamp = rclcpp::Time(image.header.stamp) - picture_delay_;
   line.header.frame_id = "table";
+  line.camera = name_;
   line.origin.x = camera_.position().x();
   line.origin.y = camera_.position().y();
   line.origin.z = camera_.position().z();

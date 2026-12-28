@@ -1,8 +1,10 @@
-# Watch the ROS 2 ball observers live
+# Watch the ROS 2 controller follow the ball
 
-The first part of the new controller: each camera has a **ball observer** that turns every
-picture into a sight line, a line in space from the camera toward the ball. Gazebo stands in
-for the two cameras, and a web page, the **console**, shows what they see.
+The first two parts of the new controller. Each camera has a **ball observer** that turns every
+picture into a sight line, a line in space from the camera toward the ball. The **flight
+estimator** turns the sight lines of both cameras into the ball's position, velocity, spin and
+path ahead. Gazebo stands in for the two cameras, and a web page, the **console**, shows it all.
+Nothing hits the ball yet.
 
 Build, and start the Gazebo table:
 
@@ -11,7 +13,7 @@ docker compose --profile ros run --rm ros colcon build
 docker compose --profile gazebo up --build -d gazebo-table
 ```
 
-Start the cameras, observers and console, then open <http://localhost:8778>. Serves come one
+Start the cameras, observers, estimator and console, then open <http://localhost:8778>. Serves come one
 after another until Ctrl-C:
 
 ```sh
@@ -21,7 +23,7 @@ docker compose --profile ros run --rm --service-ports ros bash -c "source instal
 In a second terminal, read the lines of camera 1 that found the ball:
 
 ```sh
-docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 topic echo --filter 'm.status == 1' /camera_1/sight_line ping_pong_interfaces/msg/SightLine"
+docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 topic echo --filter 'm.camera == \"camera_1\" and m.status == 1' /sight_lines ping_pong_interfaces/msg/SightLine"
 ```
 
 Afterwards, stop the table:
@@ -35,7 +37,12 @@ docker compose stop gazebo-table
 | Topic | Type | Meaning |
 |---|---|---|
 | `/camera_N/image_raw` | `sensor_msgs/Image` | One `rgb8` picture, stamped when it was taken |
-| `/camera_N/sight_line` | `ping_pong_interfaces/SightLine` | The answer to that picture, in the `table` frame. |
+| `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
+| `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
+
+A flight describes the ball at the time of its newest sight line, which is its stamp, and not at the
+time of sending. Its path has a point every 0.01 s from then on, so a receiver can look up any later
+moment.
 
 Every readable picture gets an answer, also when there is no ball, so silence means that
 something has stopped. Between serves there are no pictures and so no answers.
@@ -49,6 +56,12 @@ in order.
 Calibration comes from `ros2/src/gazebo_cameras/config/cameras.yaml`. An observer refuses to
 start if any of it is missing or not a finite number.
 
+The estimator answers every sight line that found the ball. Its settings are in
+`ros2/src/gazebo_cameras/config/flight_estimator.yaml`: the usual camera error, the floor's
+height, two numbers for the air and two for the table. The last four come from the earlier Gazebo
+calibration. It also refuses to start without them. How it works: [flight fit](../research/flight-fit.md) and
+[flight tracker](../research/flight-tracker.md).
+
 ## The console
 
 The console shows the newest picture of each camera and what its observer last answered: ball
@@ -57,14 +70,20 @@ line in the 3D view, and as a circle where the ball was in the picture.
 
 - Both fade with age. Answers come a moment after their picture, so the newest circle can
   trail the ball slightly.
+- The orange dot and curve in the 3D view are the estimator's: the ball, and its path ahead,
+  through bounces, down to the floor. The green arrow is its velocity, 10 cm long for each metre
+  per second. The pink arrow is its spin, along the axis it turns around, 5 cm long for each 10
+  radians per second: with the right thumb along the arrow, the fingers curl the way the ball
+  turns. Each has a switch, except the dot. All disappear while the flight is not known. When the
+  cameras see no ball, the last ones stay, like the old lines, until a new sight line comes.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
-- **Clear** forgets all of them.
+- **Clear** forgets all of them, and the flight.
 - In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
   its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
   like railway tracks, so they can seem to stop. The tabletop hides what is below it.
 - One camera cannot tell how far away the ball is. It is where lines of both cameras from the
-  same moment cross. The console does not work that point out.
+  same moment cross. The estimator works out more: one flight that passes close to all of them.
 - If the picture moves but no circles or answers appear, the camera works and its observer
   does not.
 
@@ -106,6 +125,11 @@ sight line. The true ball path was used only for scoring, after the serves.
 | Time from the camera node to the received line | 11.2 ms | 12.2 ms | 13.1 ms |
 
 These times are from the usual mode; see above for shared memory.
+
+The flight estimator, live for 28 seconds of serves with shared memory: all 449 sight lines were
+answered, 407 with a known flight. The others are mostly the first seven lines of each serve. Counted
+from the moment the picture shows, the flight arrived after 10.6 ms (median) and 14.1 ms at most.
+The sight line alone took 10.3 ms.
 
 These are clean, simulated pictures with a perfect lens and exact calibration. Real cameras
 have not been tried.

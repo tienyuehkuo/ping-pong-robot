@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <optional>
+#include <string>
 
 #include <ping_pong_interfaces/msg/sight_line.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -27,8 +28,9 @@ private:
 
 /// Connects the ball finder and the camera model of one camera to ROS topics.
 ///
-/// Listens to `image_raw` and answers every picture with one message on `sight_line`.
-/// Both names are relative, so the node's namespace says which camera it serves.
+/// The setting `camera` says which camera it serves, such as `camera_1`. It listens to
+/// `camera_1/image_raw` and answers every picture with one message on `sight_lines`, which all
+/// observers share.
 /// Throws while starting if the calibration is missing or cannot be right.
 class BallObserverNode : public rclcpp::Node
 {
@@ -41,6 +43,7 @@ private:
 
   void on_picture(const Image & image);
 
+  std::string name_;  // The camera's.
   CameraModel camera_;
   BallFinder finder_;
   rclcpp::Duration picture_delay_;

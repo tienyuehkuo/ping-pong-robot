@@ -1,4 +1,4 @@
-"""Hand one camera's news from ROS to however many web pages are watching."""
+"""Hand news from ROS to however many web pages are watching."""
 
 from collections import deque
 from contextlib import contextmanager
@@ -27,7 +27,7 @@ class Watcher:
 
 
 class LiveFeed:
-    """The pictures and answers of one camera. Nobody ever waits for a slow page.
+    """The pictures and answers of one source, such as a camera. Nobody ever waits for a slow page.
 
     Such a page skips pictures. It still gets every answer, as each one adds to the history.
     """

@@ -1,11 +1,12 @@
 """Show what the controller is doing on a web page. It only listens, so it cannot disturb it."""
 
 from contextlib import suppress
+from functools import partial
 from io import BytesIO
 import threading
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import SightLine
+from ping_pong_interfaces.msg import Flight, SightLine
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -47,18 +48,32 @@ def jpeg(image):
     return packed.getvalue()
 
 
+def numbers(vector):
+    return [vector.x, vector.y, vector.z]
+
+
 def answer_record(line):
     """What the page needs to know about one observer's answer."""
-    origin, direction = line.origin, line.direction
     record = dict(
         kind='answer',
         status=STATUS_NAMES[line.status],
-        origin=[origin.x, origin.y, origin.z],
+        origin=numbers(line.origin),
     )
     if line.status == SightLine.FOUND:
-        record['direction'] = [direction.x, direction.y, direction.z]
+        record['direction'] = numbers(line.direction)
         record['pixel'] = [line.pixel_x, line.pixel_y]
         record['radius'] = line.radius_px
+    return record
+
+
+def flight_record(flight):
+    """What the page needs to know about the estimator's answer."""
+    record = dict(kind='flight', known=flight.known)
+    if flight.known:
+        record['ball'] = numbers(flight.position)
+        record['velocity'] = numbers(flight.velocity)
+        record['spin'] = numbers(flight.spin)
+        record['path'] = [numbers(point) for point in flight.path]
     return record
 
 
@@ -67,7 +82,18 @@ class Console(Node):
         super().__init__('console', **options)
         host = self.declare_parameter('host', '127.0.0.1').value
         port = self.declare_parameter('port', 8778).value
-        self.feeds = {camera: LiveFeed() for camera in CAMERAS}
+        # What a page can watch, by address.
+        self.cameras = {camera: LiveFeed() for camera in CAMERAS}
+        self.flight = LiveFeed()
+        self.feeds = {f'/cameras/{camera}': feed for camera, feed in self.cameras.items()}
+        self.feeds['/flight'] = self.flight
+        # How to listen to each topic, and the feeds that need it.
+        self.topics = [
+            (partial(self.listen_to_pictures, camera), [feed])
+            for camera, feed in self.cameras.items()
+        ]
+        self.topics.append((self.listen_to_sight_lines, list(self.cameras.values())))
+        self.topics.append((self.listen_to_flights, [self.flight]))
         self.listening = {}
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
         self.server = web_server(host, port, self.feeds)
@@ -75,29 +101,44 @@ class Console(Node):
         self.get_logger().info(f'Console is on port {self.server.server_port}')
 
     def follow_watchers(self):
-        """Listen to a camera and its observer only while a page is showing them."""
-        for camera, feed in self.feeds.items():
-            if feed.watchers and camera not in self.listening:
-                self.listening[camera] = self.listen(camera)
-            elif not feed.watchers and camera in self.listening:
-                for subscription in self.listening.pop(camera):
-                    self.destroy_subscription(subscription)
+        """Listen to each topic only while a page needs it."""
+        for number, (listen, feeds) in enumerate(self.topics):
+            wanted = any(feed.watchers for feed in feeds)
+            if wanted and number not in self.listening:
+                self.listening[number] = listen()
+            elif not wanted and number in self.listening:
+                self.destroy_subscription(self.listening.pop(number))
 
-    def listen(self, camera):
-        return (
-            self.create_subscription(
-                Image,
-                f'{camera}/image_raw',
-                lambda image: self.on_picture(camera, image),
-                without_holding_up(depth=1),
-            ),
-            self.create_subscription(
-                SightLine,
-                f'{camera}/sight_line',
-                lambda line: self.feeds[camera].tell(answer_record(line)),
-                without_holding_up(depth=LONGEST_HISTORY),
-            ),
+    def listen_to_pictures(self, camera):
+        return self.create_subscription(
+            Image,
+            f'{camera}/image_raw',
+            lambda image: self.on_picture(camera, image),
+            without_holding_up(depth=1),
         )
+
+    def listen_to_sight_lines(self):
+        # Every camera's answers come this way.
+        depth = LONGEST_HISTORY * len(CAMERAS)
+        return self.create_subscription(
+            SightLine, 'sight_lines', self.on_sight_line, without_holding_up(depth)
+        )
+
+    def listen_to_flights(self):
+        return self.create_subscription(
+            Flight,
+            'flight',
+            lambda flight: self.flight.tell(flight_record(flight)),
+            without_holding_up(depth=LONGEST_HISTORY),
+        )
+
+    def on_sight_line(self, line):
+        if line.camera not in self.cameras:
+            self.get_logger().error(
+                f"no view for camera '{line.camera}'", throttle_duration_sec=REMIND_EVERY_S
+            )
+            return
+        self.cameras[line.camera].tell(answer_record(line))
 
     def on_picture(self, camera, image):
         try:
@@ -105,7 +146,7 @@ class Console(Node):
         except ValueError as error:
             self.get_logger().error(f'{camera}: {error}', throttle_duration_sec=REMIND_EVERY_S)
             return
-        self.feeds[camera].show((dict(kind='picture'), packed))
+        self.cameras[camera].show((dict(kind='picture'), packed))
 
     def destroy_node(self):
         self.server.shutdown()
