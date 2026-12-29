@@ -74,6 +74,19 @@ TEST(ShotPlanner, TakesTheShortestTimeThatGetsTheBallOverTheNet)
   }
 }
 
+TEST(ShotPlanner, DoesNotNeedAShotThatTakesTheLongestTime)
+{
+  const Ball spinning{{-0.97, 0, 0.12}, {-3, 0, 0.5}, {0, 300, 0}};
+  constexpr Material kSlippery{.bounciness = 0.85, .friction = 0.3};
+  const Vector3d spin(0, 300, 0);
+  // With so much spin, the solver does not get close enough to the target of such a long flight.
+  ASSERT_FALSE(SwingSolver(kAir, kSlippery).solve(spinning, target_in(1, spin)));
+  const auto shot = ShotPlanner(kAir, kSlippery, kRule).plan(spinning, target_in(0.25, spin));
+  ASSERT_TRUE(shot);
+  EXPECT_LT(shot->flight_time_s, 0.31);
+  EXPECT_NEAR(clearance(shot->swing.ball_after), 0.05, 2e-3);
+}
+
 TEST(ShotPlanner, FindsNoShotIfTheFlightWouldTakeTooLong)
 {
   const ShotPlanner hasty(kAir, kRacket, {.clearance = 0.05, .longest_flight_s = 0.3});

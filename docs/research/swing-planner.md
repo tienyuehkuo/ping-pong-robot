@@ -68,7 +68,9 @@ spin that the racket can give:
 **First, the velocity at which the ball must leave.** Start with a straight line to the target. In
 each round, work out the spin, predict where the ball is after the flight time, and change the
 velocity by the miss divided by the flight time. Without air this is exact after one round. With air
-each round makes the miss about five times smaller, and there are always ten.
+each round usually makes the miss about five times smaller, and there are always ten. That is too few
+for long flights with much spin, such as 0.9 s with 300 rad/s. If the ball would then land more than
+1 mm from the target, there is no swing.
 
 **Then the racket, from formulas.** `change` is the velocity after the hit minus the velocity before.
 
@@ -77,7 +79,7 @@ each round makes the miss about five times smaller, and there are always ten.
   (1 + bounciness).
 - Speed along the racket: such that the racket slides past the ball just as fast as the rub needs.
 
-There is no swing if the racket would have to pull the ball. The limits of an arm are not considered,
+There is also no swing if the racket would have to pull the ball. The limits of an arm are not considered,
 and the net only in the next part.
 
 The earlier project searches for the racket's facing and velocity in one go. That can weigh limits of
@@ -107,9 +109,9 @@ shows only what the estimate costs. No racket has moved yet.
 Place, time and spin leave only one path to the target, so its height over the net is a result. If
 the ball would pass too low, the flight time gives way: a longer flight is higher. The place stays.
 
-The planner first tries the target's own time. If that is too low, it tries the longest time allowed,
-and then halves the time between the two ten times. That gives the shortest time that gets over the
-net, to within a millisecond. There is no shot if even the longest time is too low.
+The planner first tries the target's own time. If that is too low, it tries 0.05 s more, again and
+again, up to the longest time allowed. Once a ball gets over the net, it halves the last 0.05 s six
+times. That gives the shortest time that gets over the net, to within a millisecond.
 
 The start values are 5 cm between the net and the ball, and 1 s for the longest flight.
 

@@ -44,7 +44,8 @@ public:
 
   /// `arriving` is the ball just before the hit. The ball lands in the right place at the right
   /// time, with the spin nearest to the target's that the racket can give.
-  /// Returns nothing if there is no such swing: the racket would have to pull the ball.
+  /// Returns nothing if the racket would have to pull the ball, or if the search does not get close
+  /// enough to the target. That happens for long flights with much spin.
   /// Throws std::invalid_argument if the target is not on the other side or makes no sense.
   std::optional<Swing> solve(const ball_physics::Ball & arriving, const Target & target) const;
 

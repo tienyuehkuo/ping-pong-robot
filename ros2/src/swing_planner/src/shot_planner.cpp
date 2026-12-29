@@ -1,6 +1,6 @@
 #include "swing_planner/shot_planner.hpp"
 
-#include <cmath>
+#include <algorithm>
 #include <stdexcept>
 
 #include "ball_physics/time_of_change.hpp"
@@ -10,9 +10,10 @@ namespace swing_planner
 
 namespace
 {
-// Halving a second ten times leaves a millisecond.
-constexpr int kHalvings = 10;
-constexpr double kStepS = 0.01;
+// How much longer each try is. Halving this six times leaves less than a millisecond.
+constexpr double kLongerS = 0.05;
+constexpr int kHalvings = 6;
+constexpr double kStepS = 0.01;  // along the path
 
 bool is_before_net(const ball_physics::Ball & ball)
 {
@@ -47,10 +48,16 @@ std::optional<Shot> ShotPlanner::plan(const ball_physics::Ball & arriving, Targe
   if (const auto shot = shot_in(too_short)) {
     return shot;
   }
-  if (too_short >= net_.longest_flight_s) {
-    return std::nullopt;
+  // Walk up from the short flights. The solver can fail on long ones with much spin, so a failure
+  // at the longest time would say nothing about the shorter ones.
+  std::optional<Shot> best;
+  while (!best && too_short < net_.longest_flight_s) {
+    const double longer = std::min(too_short + kLongerS, net_.longest_flight_s);
+    best = shot_in(longer);
+    if (!best) {
+      too_short = longer;
+    }
   }
-  auto best = shot_in(net_.longest_flight_s);
   for (int i = 0; best && i < kHalvings; ++i) {
     const double middle = (too_short + best->flight_time_s) / 2;
     if (const auto shot = shot_in(middle)) {

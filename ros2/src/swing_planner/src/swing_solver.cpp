@@ -17,7 +17,7 @@ using ball_physics::kPartToStopSliding;
 using ball_physics::kSpinPerPush;
 using Eigen::Vector3d;
 
-// Each round makes the miss about five times smaller.
+// Each round usually makes the miss about five times smaller.
 constexpr int kRounds = 10;
 constexpr double kLargestMiss = 0.001;  // metres
 
