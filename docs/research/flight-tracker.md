@@ -17,7 +17,8 @@ explain. For each new line:
 3. **Otherwise the line becomes a suspect.** Once there are 8, they are fitted by themselves. If one
    flight explains them, it is the new current flight. If not, the oldest is dropped.
 
-With two or more suspects it reports no flight, because the ball was probably hit. The start needs
+With two or more suspects it reports no flight, because the ball was probably hit. It also reports
+none while the ball's position is unsure by more than 10 cm. The start needs
 no rule of its own: without a flight, every line is a suspect.
 
 ## Results (2026-12-29)
@@ -47,6 +48,19 @@ error was set to 0.001 radians, and to 0.002 in the last row.
 - **Our own hits take longer than they should.** The arm or racket often hides the ball from one
   camera for 0.1 to 0.2 s, so it takes longer to collect 8 lines.
 - **Time:** about 0.5 ms for each line, 4 ms at most, on an Apple M4 running eight tests at once.
+
+### With only one camera
+
+One camera sees the direction to the ball well, but its distance only through the way the ball falls
+and slows down. On the 24 serves with 2 mrad camera error, 8 lines of one camera gave a position
+that was off by 23 cm (median) and 1.1 m at most. With both cameras it was 2 and 5 cm. The lines fit
+well in both cases, so only the fit's own uncertainty shows the difference: 35 cm or more against 2.4
+cm or less.
+
+That is why there is a limit of 10 cm. In the rallies with one camera and 2 mrad error, it held back
+2,812 of 5,037 reports. With both cameras it held back 14 of 13,399, and no hit was found later. The
+uncertainty trusts that the lines belong together, so with one camera, a report soon after a hit can
+still be far off.
 
 ### How the limits were chosen
 
