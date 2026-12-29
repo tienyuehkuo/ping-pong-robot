@@ -1,8 +1,8 @@
 # Moving the racket to the ball
 
 The [swing planner](swing-planner.md) says where the racket must be at the hit, how it must face and
-how fast it must move. The racket path is the way there. So far only its formulas are built, as plain
-C++ in `ros2/src/racket_path`. No node uses them yet, and no racket moves.
+how fast it must move. The racket path is the way there. It is built as plain C++ in
+`ros2/src/racket_path`. No node uses it yet, and no racket moves.
 
 ## One smooth curve
 
@@ -31,24 +31,61 @@ about where it was.
 While the axis of the turn changes, the real angular velocity is not just the velocity of those three
 numbers, because the order of rotations matters. A formula corrects this.
 
+## Following changing plans
+
+A new plan arrives with almost every picture. There is always one goal, and one path to it from where
+the racket is at that moment:
+
+- With a hit, the goal is the hit. The way home after it is planned at once.
+- Without one, the goal is home, half a second away. Hearing "no hit" again does not start that half
+  second anew.
+- A new hit on the way home is followed at once.
+
+Two rules protect this from bad messages. In the last 0.1 s before a hit, the goal no longer changes,
+and no new hit is begun. And a hit less than 0.3 s after the last one must be the same ball, so it is
+ignored.
+
 ## It swings back first
 
 The curve does not know what is in the way, and it never waits. If the way is shorter than 0.4 times
 the speed at the hit times the time, it goes back first to gain room. The more time there is, the
-gentler the motion, and the farther back it goes.
+gentler the motion, and the farther back it goes. Upwards, this means a dip towards the table.
 
-A first try with the swings for 23 recorded serves (2026-12-29), from rest 23 cm behind the table's
-end and 25 cm above it. This place was only a guess:
+## Where home is
 
-| Time until the hit | Top acceleration, median and largest | Dips below start and hit by up to |
-|---|---|---|
-| 0.36 s | 25 and 37 m/s² | 17 cm |
-| 0.5 s | 12 and 24 m/s² | 25 cm |
-| 0.78 s | 7 and 14 m/s² | 39 cm |
+Home is in the middle, **13 cm behind the table's end and 40 cm above the table**, facing the
+opponent: (-1.5, 0, 0.4) in the table frame. The racket does not wait before it swings.
 
-These are the shortest and longest times seen live, and one between. Such a dip can take the racket
-through the table. Where home should be, and whether the racket has to wait before it swings, is still
-to be found out.
+This was chosen by replaying 24 recorded serves (2026-12-29): simulated sight lines with 1 mrad of
+error, the real estimator, planner and path, and each plan used 15 ms after its picture. The racket
+is a disc with a radius of 12 cm, as in Gazebo. The target asks for no spin and 0.5 s of flight.
 
-In all these cases, the racket was already within 0.05 m/s of its speed and 0.01° of its facing 10 ms
-before the hit.
+| Home above the table | Waits until 0.4 s before the hit | Through the table before the hit | Closest of the others | Top acceleration, median |
+|---|---|---|---|---|
+| 30 cm | no | 5 of 23 | 0.4 cm | 8 m/s² |
+| **40 cm** | **no** | **4 of 23** | **0.8 cm** | **9 m/s²** |
+| 60 cm | no | 4 of 23 | 2.6 cm | 12 m/s² |
+| 40 cm | yes | 4 of 23 | 6.0 cm | 20 m/s² |
+
+In the remaining serve, the ball came too low to be hit. How far home is behind the table made no
+difference to the clearance, but farther away needs more acceleration.
+
+So waiting gives more room, but costs twice the acceleration and does not save a single serve. With
+2 mrad of error, it is the same: 5 of 24 go through the table, with or without waiting.
+
+The ball was at most 1.4 cm from the middle of the racket. This compares the path with the recorded
+flight of the ball. No racket has hit it.
+
+## Not solved: low balls
+
+In four serves the ball is only 13 to 20 cm above the table at the hit, and the racket has to come
+from below, where the table is. No home and no waiting changes that. In three of them, the swing goes
+up at 2 to 2.6 m/s.
+
+That fast swing comes from the target. These balls arrive with 120 to 140 rad/s of topspin, and
+asking for no spin means cancelling it. If the target asks for 100 rad/s of backspin instead, no
+racket goes through the table before the hit. But then some swing down, and go through it just after
+the hit. Hitting such balls farther back, where they are higher, may be another way out.
+
+Also open: a first plan that arrives just over 0.1 s before the hit is still followed. That can need
+more than 100 m/s², which no real arm could do.
