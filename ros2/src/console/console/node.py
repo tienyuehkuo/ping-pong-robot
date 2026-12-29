@@ -6,7 +6,7 @@ from io import BytesIO
 import threading
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import Flight, SightLine
+from ping_pong_interfaces.msg import Flight, SightLine, Swing
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -77,6 +77,17 @@ def flight_record(flight):
     return record
 
 
+def swing_record(swing):
+    """What the page needs to know about the planner's answer."""
+    record = dict(kind='swing', planned=swing.status == Swing.PLANNED)
+    if record['planned']:
+        record['racket'] = numbers(swing.position)
+        record['facing'] = numbers(swing.facing)
+        record['velocity'] = numbers(swing.velocity)
+        record['path'] = [numbers(point) for point in swing.return_path]
+    return record
+
+
 class Console(Node):
     def __init__(self, **options):
         super().__init__('console', **options)
@@ -84,16 +95,17 @@ class Console(Node):
         port = self.declare_parameter('port', 8778).value
         # What a page can watch, by address.
         self.cameras = {camera: LiveFeed() for camera in CAMERAS}
-        self.flight = LiveFeed()
+        self.mind = LiveFeed()  # What the controller believes and plans.
         self.feeds = {f'/cameras/{camera}': feed for camera, feed in self.cameras.items()}
-        self.feeds['/flight'] = self.flight
+        self.feeds['/mind'] = self.mind
         # How to listen to each topic, and the feeds that need it.
         self.topics = [
             (partial(self.listen_to_pictures, camera), [feed])
             for camera, feed in self.cameras.items()
         ]
         self.topics.append((self.listen_to_sight_lines, list(self.cameras.values())))
-        self.topics.append((self.listen_to_flights, [self.flight]))
+        self.topics.append((self.listen_to_flights, [self.mind]))
+        self.topics.append((self.listen_to_swings, [self.mind]))
         self.listening = {}
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
         self.server = web_server(host, port, self.feeds)
@@ -128,8 +140,17 @@ class Console(Node):
         return self.create_subscription(
             Flight,
             'flight',
-            lambda flight: self.flight.tell(flight_record(flight)),
+            lambda flight: self.mind.tell(flight_record(flight)),
             without_holding_up(depth=LONGEST_HISTORY),
+        )
+
+    def listen_to_swings(self):
+        # A newer swing replaces the older ones.
+        return self.create_subscription(
+            Swing,
+            'swing',
+            lambda swing: self.mind.tell(swing_record(swing)),
+            without_holding_up(depth=1),
         )
 
     def on_sight_line(self, line):
