@@ -1,8 +1,8 @@
 # Planning a swing
 
 The swing planner is to decide when, where, at what angle and how fast the racket meets the ball.
-Two parts are built: choosing where to hit, and finding the swing. They are a C++ library in
-`ros2/src/swing_planner`, not a node yet, so nothing uses them so far.
+Three parts are built: choosing where to hit, finding the swing, and getting over the net. They are a
+C++ library in `ros2/src/swing_planner`, not a node yet, so nothing uses them so far.
 
 ## Where to hit
 
@@ -77,8 +77,8 @@ each round makes the miss about five times smaller, and there are always ten.
   (1 + bounciness).
 - Speed along the racket: such that the racket slides past the ball just as fast as the rub needs.
 
-There is no swing if the racket would have to pull the ball. The net and the limits
-of an arm are not considered.
+There is no swing if the racket would have to pull the ball. The limits of an arm are not considered,
+and the net only in the next part.
 
 The earlier project searches for the racket's facing and velocity in one go. That can weigh limits of
 the arm, which these formulas cannot, but it has more unknowns and only finds an approximate racket.
@@ -101,3 +101,38 @@ Planned from the estimated flight 0.1 s before the hit, without spin asked for, 
 0.9 cm (median) and 5 cm (largest) from the target. With 2 mrad of added camera error it is 4 and 14
 cm. This assumes a racket that does exactly what was planned and a contact like our model, so it
 shows only what the estimate costs. No racket has moved yet.
+
+## Getting over the net
+
+Place, time and spin leave only one path to the target, so its height over the net is a result. If
+the ball would pass too low, the flight time gives way: a longer flight is higher. The place stays.
+
+The planner first tries the target's own time. If that is too low, it tries the longest time allowed,
+and then halves the time between the two ten times. That gives the shortest time that gets over the
+net, to within a millisecond. There is no shot if even the longest time is too low.
+
+The start values are 5 cm between the net and the ball, and 1 s for the longest flight.
+
+## Clearance for the recorded serves (2026-12-29)
+
+For the same 23 serves, target and racket numbers as above, with -100, 0 and 100 rad/s of topspin
+asked for:
+
+| Time asked for | Balls that needed longer | Longest time taken | Lowest clearance planned |
+|---|---|---|---|
+| 0.5 s | none | 0.5 s | 16 cm |
+| 0.3 s | 4 to 8 of 23 | 0.39 s | 5 cm |
+
+In all these cases a longer flight was also a higher one, from 0.2 to 1 s. The search relies on that.
+One plan takes 0.1 ms on a laptop, or 1 ms if the time has to change.
+
+How much clearance is needed depends on how wrong the height can be. Planned from the estimated
+flight 0.1 s before the hit, the ball would pass the net this far from the planned height:
+
+| Camera error | Median | Largest | Most below the plan |
+|---|---|---|---|
+| As recorded | 0.3 to 0.6 cm | 1.8 cm | 1.3 cm |
+| With 2 mrad added | 0.6 to 0.9 cm | 4.2 cm | 2.9 cm |
+
+So 5 cm is enough for the errors of the estimate. As before, this assumes a perfect racket and a
+contact like our model. Errors of a real racket come on top and are not measured yet.
