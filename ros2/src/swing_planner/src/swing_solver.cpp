@@ -26,17 +26,20 @@ Vector3d sideways(const Vector3d & vector, const Vector3d & direction)
 {
   return vector - vector.dot(direction) * direction;
 }
+}  // namespace
 
 void check(const Target & target)
 {
   if (!std::isfinite(target.x) || !std::isfinite(target.y) || !target.spin.allFinite()) {
     throw std::invalid_argument("a target must be finite");
   }
+  if (!(target.x > 0)) {
+    throw std::invalid_argument("the target must be on the other side, where x is positive");
+  }
   if (!(target.flight_time_s > 0) || !std::isfinite(target.flight_time_s)) {
     throw std::invalid_argument("the ball needs time to fly to the target");
   }
 }
-}  // namespace
 
 SwingSolver::SwingSolver(
   const ball_physics::FlightModel & flight, const ball_physics::Material & racket)

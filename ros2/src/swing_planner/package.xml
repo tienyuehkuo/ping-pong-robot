@@ -9,6 +9,11 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>ball_physics</depend>
+  <depend>geometry_msgs</depend>
+  <depend>node_tools</depend>
+  <depend>ping_pong_interfaces</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
 

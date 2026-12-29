@@ -122,7 +122,7 @@ TEST(SwingSolver, RejectsWhatCannotBeRight)
   const double nan = std::numeric_limits<double>::quiet_NaN();
   EXPECT_THROW(SwingSolver(kAir, {.bounciness = 1.1, .friction = 0.3}), std::invalid_argument);
   const SwingSolver solver(kAir, kGrippy);
-  for (const Target & bad : {Target{nan, 0, 0.5, kNoSpin}, Target{0.7, nan, 0.5, kNoSpin},
+  for (const Target & bad : {Target{-0.7, 0, 0.5, kNoSpin}, Target{nan, 0, 0.5, kNoSpin}, Target{0.7, nan, 0.5, kNoSpin},
       Target{0.7, 0, 0, kNoSpin}, Target{0.7, 0, -0.5, kNoSpin}, Target{0.7, 0, nan, kNoSpin},
       Target{0.7, 0, 0.5, {nan, 0, 0}}, Target{0.7, 0, 0.5, {0, 0, nan}}})
   {

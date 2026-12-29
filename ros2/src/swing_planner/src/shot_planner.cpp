@@ -28,9 +28,6 @@ ShotPlanner::ShotPlanner(
 
 std::optional<Shot> ShotPlanner::plan(const ball_physics::Ball & arriving, Target target) const
 {
-  if (!(target.x > 0)) {
-    throw std::invalid_argument("the target must be on the other side, where x is positive");
-  }
   const auto shot_in = [&](double flight_time_s) -> std::optional<Shot> {
       target.flight_time_s = flight_time_s;
       const auto swing = solver_.solve(arriving, target);
