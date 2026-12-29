@@ -3,57 +3,32 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #include <rclcpp_components/register_node_macro.hpp>
+
+#include "node_tools/settings.hpp"
+#include "node_tools/vectors.hpp"
 
 namespace flight_estimator
 {
 
 namespace
 {
+using node_tools::required;
+using node_tools::to_message;
+
 constexpr double kPathStepS = 0.01;
 constexpr int kLongestPath = 200;  // steps
-
-/// A setting that has no sensible default. It is read once, so later changes are refused.
-double required(rclcpp::Node & node, const std::string & name)
-{
-  rcl_interfaces::msg::ParameterDescriptor fixed_after_start;
-  fixed_after_start.read_only = true;
-  try {
-    return node.declare_parameter<double>(name, fixed_after_start);
-  } catch (const rclcpp::exceptions::UninitializedStaticallyTypedParameterException &) {
-    throw std::invalid_argument("the setting '" + name + "' is missing");
-  }
-}
-
-ball_physics::PathPrediction read_physics(rclcpp::Node & node)
-{
-  const ball_physics::FlightModel flight(
-    {.drag = required(node, "air.drag"), .curve = required(node, "air.curve")});
-  const ball_physics::ContactModel table(
-    {.bounciness = required(node, "table.bounciness"),
-      .friction = required(node, "table.friction")});
-  return {flight, table};
-}
-
-template<typename Message>
-Message to_message(const Eigen::Vector3d & vector)
-{
-  Message message;
-  message.x = vector.x();
-  message.y = vector.y();
-  message.z = vector.z();
-  return message;
-}
 }  // namespace
 
 FlightEstimatorNode::FlightEstimatorNode(const rclcpp::NodeOptions & options)
 : Node("flight_estimator", options),
-  path_(read_physics(*this)),
-  tracker_(path_, required(*this, "camera_error")),
-  floor_height_(required(*this, "floor_height"))
+  path_(
+    node_tools::read_flight_model(*this),
+    ball_physics::ContactModel(node_tools::read_material(*this, "table"))),
+  tracker_(path_, required<double>(*this, "camera_error")),
+  floor_height_(required<double>(*this, "floor_height"))
 {
   if (!std::isfinite(floor_height_)) {
     throw std::invalid_argument("the setting 'floor_height' must be finite");

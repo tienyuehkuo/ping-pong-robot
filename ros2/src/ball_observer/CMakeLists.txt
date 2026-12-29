@@ -10,6 +10,7 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 
 find_package(ament_cmake REQUIRED)
 find_package(Eigen3 REQUIRED)
+find_package(node_tools REQUIRED)
 find_package(ping_pong_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -34,7 +35,9 @@ target_link_libraries(ball_observer_node PUBLIC
   ping_pong_interfaces::ping_pong_interfaces__rosidl_typesupport_cpp
   rclcpp::rclcpp
   ${sensor_msgs_TARGETS})
-target_link_libraries(ball_observer_node PRIVATE rclcpp_components::component)
+target_link_libraries(ball_observer_node PRIVATE
+  node_tools::node_tools
+  rclcpp_components::component)
 rclcpp_components_register_node(ball_observer_node
   PLUGIN "ball_observer::BallObserverNode"
   EXECUTABLE ball_observer)
