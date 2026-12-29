@@ -1,10 +1,10 @@
-# Watch the ROS 2 controller follow the ball
+# Watch the ROS 2 controller follow the ball and plan its swing
 
-The first two parts of the new controller. Each camera has a **ball observer** that turns every
+The first three parts of the new controller. Each camera has a **ball observer** that turns every
 picture into a sight line, a line in space from the camera toward the ball. The **flight
 estimator** turns the sight lines of both cameras into the ball's position, velocity, spin and
-path ahead. Gazebo stands in for the two cameras, and a web page, the **console**, shows it all.
-Nothing hits the ball yet.
+path ahead. The **swing planner** decides how the racket should meet it. Gazebo stands in for the two
+cameras, and a web page, the **console**, shows it all. No racket moves yet, so every ball flies on.
 
 Build, and start the Gazebo table:
 
@@ -13,8 +13,8 @@ docker compose --profile ros run --rm ros colcon build
 docker compose --profile gazebo up --build -d gazebo-table
 ```
 
-Start the cameras, observers, estimator and console, then open <http://localhost:8778>. Serves come one
-after another until Ctrl-C:
+Start the cameras, observers, estimator, planner and console, then open <http://localhost:8778>.
+Serves come one after another until Ctrl-C:
 
 ```sh
 docker compose --profile ros run --rm --service-ports ros bash -c "source install/setup.bash && ros2 launch gazebo_cameras watch_ball.launch.py"
@@ -39,6 +39,7 @@ docker compose stop gazebo-table
 | `/camera_N/image_raw` | `sensor_msgs/Image` | One `rgb8` picture, stamped when it was taken |
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
+| `/swing` | `ping_pong_interfaces/Swing` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no swing |
 
 A flight describes the ball at the time of its newest sight line, which is its stamp, and not at the
 time of sending. Its path has a point every 0.01 s from then on, so a receiver can look up any later
@@ -56,10 +57,16 @@ in order.
 Calibration comes from `ros2/src/gazebo_cameras/config/cameras.yaml`. An observer refuses to
 start if any of it is missing or not a finite number.
 
-The estimator answers every sight line that found the ball. Its settings are in
-`ros2/src/gazebo_cameras/config/flight_estimator.yaml`: the usual camera error, the floor's
-height, two numbers for the air and two for the table. The last four come from the earlier Gazebo
-calibration. It also refuses to start without them. How it works: [flight fit](../research/flight-fit.md) and
+The estimator answers every sight line that found the ball. The planner answers every flight; if it
+ever falls behind, it takes only the newest one. Their settings are in `ros2/src/gazebo_cameras/config`,
+and they refuse to start without them:
+
+- `physics.yaml`: two numbers for the air and two for the table, from the earlier Gazebo calibration.
+  Both nodes read this one file, so they cannot disagree.
+- `flight_estimator.yaml`: the usual camera error and the floor's height.
+- `swing_planner.yaml`: the racket's rubber, the hit line, the target and the clearance over the net.
+
+How they work: [planning a swing](../research/swing-planner.md), [flight fit](../research/flight-fit.md) and
 [flight tracker](../research/flight-tracker.md).
 
 ## The console
@@ -76,9 +83,13 @@ line in the 3D view, and as a circle where the ball was in the picture.
   radians per second: with the right thumb along the arrow, the fingers curl the way the ball
   turns. Each has a switch, except the dot. All disappear while the flight is not known. When the
   cameras see no ball, the last ones stay, like the old lines, until a new sight line comes.
+- The red disc is the racket at the planned moment of the hit, and its arrow is its velocity, as long
+  as the ball's would be. The violet curve is where the ball should go from there, and the ring is
+  where it should land. Each has a switch. They change with every new plan, and disappear when there
+  is no swing, also once the ball has passed the hit line.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
-- **Clear** forgets all of them, and the flight.
+- **Clear** forgets all of them, the flight and the plan.
 - In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
   its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
   like railway tracks, so they can seem to stop. The tabletop hides what is below it.
@@ -130,6 +141,11 @@ The flight estimator, live for 28 seconds of serves with shared memory: all 449 
 answered, 407 with a known flight. The others are mostly the first seven lines of each serve. Counted
 from the moment the picture shows, the flight arrived after 10.6 ms (median) and 14.1 ms at most.
 The sight line alone took 10.3 ms.
+
+The swing planner, live for 45 seconds with a second demo running on the same computer: all 11 serves
+got a swing, the first one 0.36 to 0.78 s before the hit. Counted from the moment the picture shows,
+the swing arrived after 10.9 ms (median) and 17.3 ms at most. How plans settle is in
+[planning a swing](../research/swing-planner.md).
 
 These are clean, simulated pictures with a perfect lens and exact calibration. Real cameras
 have not been tried.

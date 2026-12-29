@@ -1,8 +1,9 @@
 # Planning a swing
 
 The swing planner is to decide when, where, at what angle and how fast the racket meets the ball.
-Three parts are built: choosing where to hit, finding the swing, and getting over the net. They are a
-C++ library in `ros2/src/swing_planner`, not a node yet, so nothing uses them so far.
+It chooses where to hit, finds the swing, and gets the ball over the net. These parts are plain C++ in
+`ros2/src/swing_planner`, and a node connects them to the `flight` and `swing` topics. No racket
+listens yet.
 
 ## Where to hit
 
@@ -49,8 +50,7 @@ all 24. Its hit point compared with where the ball really crossed the line, medi
 | As recorded | 0.6 and 1.4 cm | 0.6 and 1.2 cm |
 | With 2 mrad added | 1.1 and 4.4 cm | 0.7 and 1.3 cm |
 
-One choice takes about 0.006 ms on a laptop. It has not run in the live controller, on a Raspberry
-Pi, or with real cameras.
+One choice takes about 0.006 ms on a laptop. It has not run on a Raspberry Pi or with real cameras.
 
 ## Finding the swing
 
@@ -136,3 +136,20 @@ flight 0.1 s before the hit, the ball would pass the net this far from the plann
 
 So 5 cm is enough for the errors of the estimate. As before, this assumes a perfect racket and a
 contact like our model. Errors of a real racket come on top and are not measured yet.
+
+## Plans change until the hit
+
+The node plans again for every flight and remembers nothing, so a better estimate gives a better
+swing. It does not decide when a plan is final: that depends on how fast a racket can still react, so
+it is left to the part that moves the racket.
+
+Live, for 11 serves of the simulated table (2026-12-29), this is how far each plan was from the last
+one before the hit, median and 95%:
+
+| Time before the hit | Racket place | Hit time | Facing | Racket velocity |
+|---|---|---|---|---|
+| 0.3 to 0.5 s | 1.3 and 3.9 cm | 11 and 26 ms | 1.7 and 3.3° | 0.06 and 0.11 m/s |
+| 0.2 to 0.3 s | 0.3 and 1.2 cm | 4 and 13 ms | 0.5 and 2.0° | 0.02 and 0.09 m/s |
+| 0.1 to 0.15 s | 0.2 and 0.4 cm | 0.6 and 4.6 ms | 0.1 and 0.6° | 0.00 and 0.03 m/s |
+
+This shows how plans settle, not how right the last one is.
