@@ -1,8 +1,8 @@
 # Planning a swing
 
 The swing planner is to decide when, where, at what angle and how fast the racket meets the ball.
-Only the first part is built: choosing where to hit. It is a C++ library in
-`ros2/src/swing_planner`, not a node yet, so nothing uses it so far.
+Two parts are built: choosing where to hit, and finding the swing. They are a C++ library in
+`ros2/src/swing_planner`, not a node yet, so nothing uses them so far.
 
 ## Where to hit
 
@@ -51,3 +51,47 @@ all 24. Its hit point compared with where the ball really crossed the line, medi
 
 One choice takes about 0.006 ms on a laptop. It has not run in the live controller, on a Raspberry
 Pi, or with real cameras.
+
+## Finding the swing
+
+A target is a landing place, a flight time, topspin and sidespin: five numbers, as many as the
+racket can choose (two for its facing, three for its velocity). The third part of the spin, around
+the direction of the push, stays what it was.
+
+**First, the velocity at which the ball must leave.** Start with a straight line to the target. In
+each round, work out the spin, predict where the ball is after the flight time, and change the
+velocity by the miss divided by the flight time. Without air this is exact after one round. With air
+each round makes the miss about five times smaller, and there are always ten.
+
+**Then the racket, from formulas.** `change` is the velocity after the hit minus the velocity before.
+
+- Facing: along `change`, tilted so that a part of the push rubs the ball and gives the spin.
+- Speed straight out of the racket: the speed of the ball in that direction, plus the push divided by
+  (1 + bounciness).
+- Speed along the racket: such that the racket slides past the ball just as fast as the rub needs.
+
+If friction is too weak for the spin asked for, the ball gets as much as possible and still lands in
+the right place. There is no swing if the racket would have to pull the ball. The net and the limits
+of an arm are not considered.
+
+The earlier project searches for the racket's facing and velocity in one go. That can weigh limits of
+the arm, which these formulas cannot, but it has more unknowns and only finds an approximate racket.
+
+## Swings for the recorded serves (2026-12-29)
+
+For the 23 playable serves, with the target in the middle of the other half, 0.5 s of flight and the
+racket numbers of the earlier Gazebo calibration (bounciness 0.854, friction 0.3):
+
+| Topspin asked for | Topspin given | Racket speed |
+|---|---|---|
+| -100 rad/s | -100 | 0.8 to 3.0 m/s |
+| 0 | 0 | 1.3 to 2.8 m/s |
+| 100 rad/s | 3 to 65 | 2.3 to 3.5 m/s |
+
+According to the same physics models, every ball lands within 0.001 mm of the target, and passes the
+net at least 16 cm above it. One solution takes 0.035 ms on a laptop.
+
+Planned from the estimated flight 0.1 s before the hit, without spin asked for, the balls would land
+0.9 cm (median) and 5 cm (largest) from the target. With 2 mrad of added camera error it is 4 and 14
+cm. This assumes a racket that does exactly what was planned and a contact like our model, so it
+shows only what the estimate costs. No racket has moved yet.
