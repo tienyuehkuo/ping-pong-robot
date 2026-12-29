@@ -83,6 +83,36 @@ TEST(FlightTracker, NoticesAHit)
   }
 }
 
+TEST(FlightTracker, DoesNotKnowAFlightThatOneCameraHardlyShows)
+{
+  // The ball flies toward the camera. Its lines all fit, but hardly show how far away it is.
+  FlightTracker one_camera(kPath, kCameraError), both(kPath, kCameraError);
+  const auto lines = lines_to(incoming_ball(), 0.25, kCameraError);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    both.add(lines[i]);
+    if (i % 2 == 0) {
+      one_camera.add(lines[i]);
+    }
+  }
+  ASSERT_GE(lines.size(), 16u);  // So the one camera alone has enough lines for a new flight.
+  EXPECT_FALSE(one_camera.flight());
+  EXPECT_TRUE(both.flight());
+}
+
+TEST(FlightTracker, DoesNotKnowABallThatFallsBelowTheCamera)
+{
+  // Straight down, and at a slant, where rounding errors hide that the lines are all the same.
+  for (const Eigen::Vector3d & direction :
+    {Eigen::Vector3d(0, 0, -1), Eigen::Vector3d(0.3, 0.2, -0.9).normalized()})
+  {
+    FlightTracker tracker(kPath, kCameraError);
+    for (int i = 0; i < 20; ++i) {
+      tracker.add({i / 60., {0, 0, 1}, direction});
+      EXPECT_FALSE(tracker.flight()) << i;
+    }
+  }
+}
+
 TEST(FlightTracker, IgnoresASingleBadLine)
 {
   FlightTracker tracker(kPath, kCameraError);

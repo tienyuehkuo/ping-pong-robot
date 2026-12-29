@@ -36,7 +36,8 @@ public:
   FlightFit(const ball_physics::PathPrediction & path, double camera_error);
 
   /// The lines may come in any order. Always takes about the same time for as many lines.
-  /// Returns nothing if there are too few lines to tell.
+  /// Returns nothing if the lines cannot tell: too few of them, or, for example, all the same line,
+  /// which does not show how far away the ball is.
   ///
   /// `earlier` is an earlier answer for the same flight, if there is one: a better place to start
   /// than a guess. It may not begin after the first line.

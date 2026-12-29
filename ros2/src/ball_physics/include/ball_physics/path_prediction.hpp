@@ -17,6 +17,7 @@ public:
   Ball after(Ball ball, double seconds) const;
 
 private:
+  double time_to_lowest(const Ball & ball, double seconds) const;
   double time_to_table(const Ball & ball, double seconds) const;
 
   FlightModel flight_;

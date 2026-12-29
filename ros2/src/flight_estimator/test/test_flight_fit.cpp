@@ -10,6 +10,7 @@
 
 using flight_estimator::Fit;
 using flight_estimator::FlightFit;
+using flight_estimator::Line;
 using flight_estimator::Unknowns;
 
 namespace
@@ -128,6 +129,16 @@ TEST(FlightFit, NeedsEnoughLines)
   EXPECT_FALSE(fitter.fit({}));
   lines.resize(4);
   EXPECT_FALSE(fitter.fit(lines));
+}
+
+TEST(FlightFit, OneLineSeenAgainAndAgainIsNotEnough)
+{
+  // A ball that falls straight down below the camera. Nothing shows how far away it is.
+  std::vector<Line> lines;
+  for (int i = 0; i < 20; ++i) {
+    lines.push_back({i / 60., {0, 0, 1}, {0, 0, -1}});
+  }
+  EXPECT_FALSE(FlightFit(kPath, kCameraError).fit(lines));
 }
 
 TEST(FlightFit, RejectsAnImpossibleCameraError)

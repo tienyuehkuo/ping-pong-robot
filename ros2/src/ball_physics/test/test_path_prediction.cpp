@@ -65,6 +65,23 @@ TEST(PathPrediction, BallComesToRestOnTheTable)
   EXPECT_LT(end.velocity.norm(), 0.1);
 }
 
+TEST(PathPrediction, FindsABounceThatSpinHides)
+{
+  // Strong backspin lifts this fast ball. It dips below the table's surface and is above it again
+  // within a hundredth of a second.
+  const PathPrediction prediction(kAir, ContactModel({.bounciness = 0.85, .friction = 0.3}));
+  const Ball start{{0, 0, 0.0203}, {20, 0, -0.3}, {0, -1000, 0}};
+  ASSERT_GT(kAir.after(start, 0.01).position.z(), kRadius);
+  ASSERT_LT(kAir.after(start, 0.005).position.z(), kRadius);
+
+  const Ball at_once = prediction.after(start, 0.01);
+  const Ball in_halves = prediction.after(prediction.after(start, 0.005), 0.005);
+  expect_near(at_once.position, in_halves.position, 1e-6);
+  expect_near(at_once.velocity, in_halves.velocity, 1e-4);
+  expect_near(at_once.spin, in_halves.spin, 1e-3);
+  EXPECT_LT(at_once.velocity.x(), kAir.after(start, 0.01).velocity.x() - 0.05);  // Friction.
+}
+
 TEST(PathPrediction, RejectsWhatCannotBeRight)
 {
   for (const double bad : {-0.1, std::numeric_limits<double>::quiet_NaN(),

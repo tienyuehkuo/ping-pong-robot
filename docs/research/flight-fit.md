@@ -18,7 +18,8 @@ belong to one flight. The [flight tracker](flight-tracker.md) decides which line
   responds, and solves nine equations for the best change. If a change makes the misses worse, it
   tries smaller ones.
 - **Answer:** the ball, how sure each number is, and the usual size of a miss. Around 1 or less is a
-  good fit. A much larger one means that no single flight explains the lines.
+  good fit. A much larger one means that no single flight explains the lines. There is no answer if the
+  lines cannot determine a flight, such as when they are all the same.
 
 ## Compared with Gazebo (2026-12-27)
 
