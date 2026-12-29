@@ -17,6 +17,13 @@ struct Material
   double friction;
 };
 
+// Both follow from the ball being a hollow shell (moment of inertia 2/3 m r^2).
+// Sliding has stopped once friction has changed the ball's velocity by this part of it.
+constexpr double kPartToStopSliding = 0.4;
+// The spin changes by this times (from the middle of the ball to the touching point) x (change of
+// velocity).
+constexpr double kSpinPerPush = 1.5 / (kBallRadius * kBallRadius);
+
 /// Bounces the ball off a flat surface. Does not know when or where they meet.
 class ContactModel
 {

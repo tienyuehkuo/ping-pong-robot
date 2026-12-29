@@ -42,16 +42,14 @@ Ball ContactModel::after(
   Eigen::Vector3d sliding = velocity + ball.spin.cross(to_touching_point);
   sliding -= sliding.dot(away) * away;
 
-  // Friction changes both speed and spin. For a hollow ball, sliding has stopped once the speed
-  // has changed by 2/5 of it. Friction may be too weak to get that far.
-  const double to_stop_sliding = 0.4 * sliding.norm();
+  // Friction changes both speed and spin, until sliding stops or for as much as it can.
+  const double to_stop_sliding = kPartToStopSliding * sliding.norm();
   const double strongest = material_.friction * push_away;
   const double part = to_stop_sliding > strongest ? strongest / to_stop_sliding : 1;
-  const Eigen::Vector3d change = -0.4 * part * sliding;
+  const Eigen::Vector3d change = -kPartToStopSliding * part * sliding;
 
   ball.velocity += push_away * away + change;
-  // The same push, at the touching point of a hollow ball (moment of inertia 2/3 m r^2).
-  ball.spin += 1.5 / (kBallRadius * kBallRadius) * to_touching_point.cross(change);
+  ball.spin += kSpinPerPush * to_touching_point.cross(change);
   return ball;
 }
 

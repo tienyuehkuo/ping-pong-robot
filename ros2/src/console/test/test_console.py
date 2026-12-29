@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import Flight, SightLine
+from ping_pong_interfaces.msg import Flight, SightLine, Swing
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
@@ -40,6 +40,7 @@ def robot():
     }
     console.observers = cameras.create_publisher(SightLine, 'sight_lines', keep_all)
     console.estimator = cameras.create_publisher(Flight, 'flight', keep_all)
+    console.planner = cameras.create_publisher(Swing, 'swing', 1)
     executor = SingleThreadedExecutor()
     executor.add_node(console)
     spinning = threading.Thread(target=executor.spin, daemon=True)
@@ -160,7 +161,7 @@ def test_every_flight_reaches_the_page(robot):
     ball = Point(x=1.0, y=0.5, z=0.25)
     flight = Flight(known=True, position=ball, path=[ball, Point(x=0.5)])
     flight.velocity.x, flight.spin.y = -4.0, 60.0
-    with urlopen(f'{robot.address}/flight', timeout=5) as stream:
+    with urlopen(f'{robot.address}/mind', timeout=5) as stream:
         wait_until(lambda: robot.estimator.get_subscription_count() == 1)
         robot.estimator.publish(flight)
         robot.estimator.publish(Flight(known=False))
@@ -176,6 +177,25 @@ def test_every_flight_reaches_the_page(robot):
             dict(kind='flight', known=False),
         ]
     wait_until(lambda: robot.estimator.get_subscription_count() == 0)
+
+
+def test_the_newest_swing_reaches_the_page(robot):
+    swing = Swing(status=Swing.PLANNED, position=Point(x=-1.0, z=0.25), return_path=[Point(x=0.5)])
+    swing.facing.x, swing.velocity.z = 1.0, 2.0
+    with urlopen(f'{robot.address}/mind', timeout=5) as stream:
+        wait_until(lambda: robot.planner.get_subscription_count() == 1)
+        robot.planner.publish(swing)
+        assert read(stream)[0] == dict(
+            kind='swing',
+            planned=True,
+            racket=[-1.0, 0.0, 0.25],
+            facing=[1.0, 0.0, 0.0],
+            velocity=[0.0, 0.0, 2.0],
+            path=[[0.5, 0.0, 0.0]],
+        )
+        robot.planner.publish(Swing(status=Swing.TOO_LOW))
+        assert read(stream)[0] == dict(kind='swing', planned=False)
+    wait_until(lambda: robot.planner.get_subscription_count() == 0)
 
 
 def test_a_slow_page_skips_pictures_but_not_answers():

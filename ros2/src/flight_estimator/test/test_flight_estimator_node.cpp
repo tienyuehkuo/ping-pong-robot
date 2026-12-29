@@ -121,6 +121,24 @@ TEST_F(FlightEstimatorNodeTest, SaysWhereTheBallIsAndWhereItGoes)
   EXPECT_LT(last.path.back().z, -0.65);
 }
 
+TEST_F(FlightEstimatorNodeTest, CountsTheBounceOnOurSide)
+{
+  std::vector<SightLine> messages;
+  for (const Line & line : lines_to(incoming_ball(), 0.6)) {
+    messages.push_back(to_message(line));
+  }
+  const auto flights = answers(messages, messages.size());
+  ASSERT_EQ(flights.size(), messages.size());
+  ASSERT_TRUE(flights.back().known);
+  EXPECT_EQ(flights.back().bounces_on_our_side, 1u);
+  for (const Flight & flight : flights) {
+    // Before it bounces, the ball still falls.
+    if (flight.known && flight.velocity.z < 0 && flight.position.x > -0.3) {
+      EXPECT_EQ(flight.bounces_on_our_side, 0u);
+    }
+  }
+}
+
 TEST_F(FlightEstimatorNodeTest, AFlightIsOverOnceTheBallMustBeOnTheFloor)
 {
   std::vector<SightLine> messages;

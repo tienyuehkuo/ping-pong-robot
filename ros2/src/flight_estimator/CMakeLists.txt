@@ -12,6 +12,7 @@ find_package(ament_cmake REQUIRED)
 find_package(ball_physics REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(node_tools REQUIRED)
 find_package(ping_pong_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -29,7 +30,9 @@ target_link_libraries(flight_estimator_node PUBLIC
   ping_pong_interfaces::ping_pong_interfaces__rosidl_typesupport_cpp
   rclcpp::rclcpp
   ${geometry_msgs_TARGETS})
-target_link_libraries(flight_estimator_node PRIVATE rclcpp_components::component)
+target_link_libraries(flight_estimator_node PRIVATE
+  node_tools::node_tools
+  rclcpp_components::component)
 rclcpp_components_register_node(flight_estimator_node
   PLUGIN "flight_estimator::FlightEstimatorNode"
   EXECUTABLE flight_estimator)

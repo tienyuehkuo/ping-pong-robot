@@ -1,4 +1,4 @@
-"""Watch Gazebo serves: from pictures to sight lines to the ball's flight, all on the console."""
+"""Watch Gazebo serves: from pictures to sight lines to the ball's flight to a swing, on the console."""
 
 from launch import LaunchDescription
 from launch.substitutions import PathJoinSubstitution
@@ -22,7 +22,19 @@ def generate_launch_description():
         package='flight_estimator',
         plugin='flight_estimator::FlightEstimatorNode',
         name='flight_estimator',
-        parameters=[PathJoinSubstitution([settings, 'flight_estimator.yaml'])],
+        parameters=[
+            PathJoinSubstitution([settings, 'physics.yaml']),
+            PathJoinSubstitution([settings, 'flight_estimator.yaml']),
+        ],
+    )
+    planner = ComposableNode(
+        package='swing_planner',
+        plugin='swing_planner::SwingPlannerNode',
+        name='swing_planner',
+        parameters=[
+            PathJoinSubstitution([settings, 'physics.yaml']),
+            PathJoinSubstitution([settings, 'swing_planner.yaml']),
+        ],
     )
     return LaunchDescription(
         [
@@ -33,7 +45,7 @@ def generate_launch_description():
                 package='rclcpp_components',
                 executable='component_container',
                 arguments=['--executor-type', 'multi-threaded'],
-                composable_node_descriptions=[*observers, estimator],
+                composable_node_descriptions=[*observers, estimator, planner],
                 output='screen',
             ),
             # Open to every address, because in Docker the page comes from outside.

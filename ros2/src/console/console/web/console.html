@@ -10,8 +10,9 @@ body { margin: 0; padding: 16px; box-sizing: border-box; background: #fff; font:
 .options label { display: flex; gap: 8px; align-items: center; }
 /* The same colors as in the 3D view. */
 .path { --color: #ff7a1a; } .velocity { --color: #3ddc68; } .spin { --color: #ff5ad1; }
+.swing { --color: #ff4d4d; } .return { --color: #b69cff; }
 .options input[type=checkbox] { accent-color: var(--color); }
-.path, .velocity, .spin { border-bottom: 3px solid var(--color); }
+.path, .velocity, .spin, .swing, .return { border-bottom: 3px solid var(--color); }
 output { min-width: 3ch; font-variant-numeric: tabular-nums; }
 /* The table beside the two pictures; on a narrow screen, below them. */
 main { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
@@ -31,6 +32,8 @@ canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; 
 <label class="path"><input id="path" type="checkbox" checked> Path ahead</label>
 <label class="velocity"><input id="velocity" type="checkbox" checked> Velocity</label>
 <label class="spin"><input id="spin" type="checkbox" checked> Spin</label>
+<label class="swing"><input id="swing" type="checkbox" checked> Planned swing</label>
+<label class="return"><input id="return" type="checkbox" checked> Planned return</label>
 </div>
 <main>
 <canvas id="table" title="Drag to turn, scroll to zoom, double-click to reset"></canvas>
@@ -47,7 +50,7 @@ const CIRCLE_GAP = 3;  // picture pixels
 const OLDEST_ALPHA = 0.15;
 // The table frame: metres from the middle of the tabletop, x toward the opponent, z up.
 const TABLE_X = 1.37, TABLE_Y = 0.7625, NET_Y = 0.915, NET_Z = 0.1525;
-const BALL_RADIUS = 0.02;
+const BALL_RADIUS = 0.02, RACKET_WIDTH = 0.2, RACKET_HEIGHT = 0.14;
 // Lengths of the arrows: metres for each metre per second, and for each radian per second.
 const VELOCITY_LENGTH = 0.1, SPIN_LENGTH = 0.005;
 const FIRST_VIEW = {turn: 255 * Math.PI / 180, rise: 25 * Math.PI / 180, distance: 7};
@@ -101,8 +104,8 @@ async function follow(address, receive) {
   }
 }
 
-// What can be shown of the flight, each with its switch and the color of its label.
-const flightParts = Object.fromEntries(['path', 'velocity', 'spin'].map(name => {
+// What can be shown of the flight and the plan, each with its switch and the color of its label.
+const parts = Object.fromEntries(['path', 'velocity', 'spin', 'swing', 'return'].map(name => {
   const input = document.getElementById(name);
   return [name, {input, color: getComputedStyle(input.parentElement).getPropertyValue('--color').trim()}];
 }));
@@ -179,14 +182,34 @@ class CameraView {
 const dot = (a, b) => a.reduce((sum, value, axis) => sum + value * b[axis], 0);
 const along = (from, direction, metres) => from.map((value, axis) => value + metres * direction[axis]);
 
-// The table, both cameras' sight lines and the estimated flight, seen from a point that can be moved around it.
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+// The corners of a rectangle that faces a direction of length 1. Two of its edges are level.
+function rectangle(middle, facing, width, height) {
+  // Facing straight up or down, every edge is level, so any will do.
+  const level = Math.hypot(facing[0], facing[1]) > 1e-6 ? cross([0, 0, 1], facing) : [0, 1, 0];
+  const side = level.map(value => value / Math.hypot(...level)), up = cross(facing, side);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) =>
+    along(along(middle, side, x * width / 2), up, y * height / 2));
+}
+
+// Points around a circle that lies flat.
+function ring([x, y, z], radius) {
+  return Array.from({length: 32}, (_, i) => {
+    const angle = i / 32 * 2 * Math.PI;
+    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle), z];
+  });
+}
+
+// The table, both cameras' sight lines, the estimated flight and the planned swing, seen from a point that can be moved around it.
 class TableView {
   constructor(canvas) {
     this.canvas = canvas;
     this.paint = canvas.getContext('2d');
     this.changed = true;
     this.flight = null;  // The estimator's newest answer.
-    this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0};
+    this.swing = null;  // The planner's.
+    this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0, swings: 0, planned: 0};
     this.reset();
     canvas.addEventListener('pointerdown', event => canvas.setPointerCapture(event.pointerId));
     canvas.addEventListener('pointermove', event => {
@@ -287,11 +310,22 @@ class TableView {
     this.drawFlat([[0, -NET_Y, 0], [0, NET_Y, 0], [0, NET_Y, NET_Z], [0, -NET_Y, NET_Z]], '#fff2', '#fffa');
   }
 
-  hearFlight(flight) {
-    this.flight = flight;
+  hear(record) {
     this.changed = true;
-    this.stats.flights += 1;
-    this.stats.known += flight.known;
+    if (record.kind === 'flight') {
+      this.flight = record;
+      this.stats.flights += 1;
+      this.stats.known += record.known;
+    } else {
+      this.swing = record;
+      this.stats.swings += 1;
+      this.stats.planned += record.planned;
+    }
+  }
+
+  forget() {
+    this.flight = this.swing = null;
+    this.changed = true;
   }
 
   // The ball, the path ahead of it and its arrows. Nothing while the flight is not known.
@@ -300,19 +334,37 @@ class TableView {
     if (!this.flight?.known) return;
     const {ball, path, velocity, spin} = this.flight;
     this.paint.lineWidth = 2.5 * devicePixelRatio;
-    if (flightParts.path.input.checked) this.drawPath(path, above);
+    if (parts.path.input.checked) this.drawPath(path, parts.path.color, above);
     if ((ball[2] >= 0) !== above || this.depth(ball) < NEAR) return;
-    if (flightParts.velocity.input.checked) this.drawArrow(ball, along(ball, velocity, VELOCITY_LENGTH), flightParts.velocity.color);
-    if (flightParts.spin.input.checked) this.drawArrow(ball, along(ball, spin, SPIN_LENGTH), flightParts.spin.color);
+    if (parts.velocity.input.checked) this.drawArrow(ball, along(ball, velocity, VELOCITY_LENGTH), parts.velocity.color);
+    if (parts.spin.input.checked) this.drawArrow(ball, along(ball, spin, SPIN_LENGTH), parts.spin.color);
     const radius = BALL_RADIUS * FOCAL * this.canvas.height / this.depth(ball);
-    this.paint.fillStyle = flightParts.path.color;
+    this.paint.fillStyle = parts.path.color;
     this.paint.beginPath();
     this.paint.arc(...this.project(ball), Math.max(radius, 5 * devicePixelRatio), 0, 2 * Math.PI);
     this.paint.fill();
   }
 
-  drawPath(path, above) {
-    this.paint.strokeStyle = flightParts.path.color;
+  // The racket at the moment of the hit with its velocity, and the ball's way from there to the
+  // target. All of it is above the tabletop. Nothing while there is no plan.
+  drawSwing() {
+    if (!this.swing?.planned) return;
+    const {racket, facing, velocity, path} = this.swing;
+    this.paint.lineWidth = 2.5 * devicePixelRatio;
+    if (parts.return.input.checked) {
+      const {color} = parts.return, landing = path.at(-1);
+      this.drawPath(path, color, true);
+      this.drawFlat(ring([landing[0], landing[1], 0], 2 * BALL_RADIUS), color + '66', color);
+    }
+    if (parts.swing.input.checked) {
+      const {color} = parts.swing;
+      this.drawFlat(rectangle(racket, facing, RACKET_WIDTH, RACKET_HEIGHT), color + '66', color);
+      this.drawArrow(racket, along(racket, velocity, VELOCITY_LENGTH), color);
+    }
+  }
+
+  drawPath(path, color, above) {
+    this.paint.strokeStyle = color;
     this.paint.beginPath();
     for (let i = 1; i < path.length; ++i) {
       const ends = [path[i - 1], path[i]];
@@ -362,6 +414,7 @@ class TableView {
     this.drawTable();
     this.stats.lines = this.drawSightLines(true);
     this.drawCameras();
+    this.drawSwing();
     this.drawFlight(true);
     this.stats.drawn += 1;
   }
@@ -374,11 +427,11 @@ historySlider.addEventListener('input', () => {
 });
 document.getElementById('clear').addEventListener('click', () => {
   for (const view of views) view.sightLines = [];
-  table.flight = null;
+  table.forget();
   redrawLines();
 });
 const table = new TableView(document.getElementById('table'));
-for (const {input} of Object.values(flightParts)) input.addEventListener('input', () => { table.changed = true; });
+for (const {input} of Object.values(parts)) input.addEventListener('input', () => { table.changed = true; });
 
 // The circles and the 3D lines show the same sight lines, so they always change together.
 function redrawLines() {
@@ -387,7 +440,7 @@ function redrawLines() {
 }
 
 for (const view of views) follow(`/cameras/${view.camera}`, (record, data) => view.receive(record, data));
-follow('/flight', flight => table.hearFlight(flight));
+follow('/mind', record => table.hear(record));
 requestAnimationFrame(function drawAll() {
   for (const view of views) view.draw();
   table.draw();

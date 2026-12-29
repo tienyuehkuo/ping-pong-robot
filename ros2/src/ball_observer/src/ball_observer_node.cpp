@@ -10,44 +10,20 @@
 #include <rclcpp_components/register_node_macro.hpp>
 #include <sensor_msgs/image_encodings.hpp>
 
+#include "node_tools/settings.hpp"
+
 namespace ball_observer
 {
 
 namespace
 {
+using node_tools::fixed_after_start;
+using node_tools::required;
+using node_tools::required_numbers;
+
 // An observer that keeps up answers within a few hundredths of a second.
 constexpr double kLateS = 0.2;
 constexpr std::chrono::seconds kRemindEvery{5};
-
-rcl_interfaces::msg::ParameterDescriptor fixed_after_start()
-{
-  // The settings are read once, so refuse later changes instead of ignoring them.
-  rcl_interfaces::msg::ParameterDescriptor descriptor;
-  descriptor.read_only = true;
-  return descriptor;
-}
-
-/// A setting that has no sensible default, such as calibration.
-template<typename T>
-T required(rclcpp::Node & node, const std::string & name)
-{
-  try {
-    return node.declare_parameter<T>(name, fixed_after_start());
-  } catch (const rclcpp::exceptions::UninitializedStaticallyTypedParameterException &) {
-    throw std::invalid_argument("the setting '" + name + "' is missing");
-  }
-}
-
-std::vector<double> required_numbers(
-  rclcpp::Node & node, const std::string & name, std::size_t count)
-{
-  auto numbers = required<std::vector<double>>(node, name);
-  if (numbers.size() != count) {
-    throw std::invalid_argument(
-            "the setting '" + name + "' needs " + std::to_string(count) + " numbers");
-  }
-  return numbers;
-}
 
 Lens read_lens(rclcpp::Node & node)
 {
