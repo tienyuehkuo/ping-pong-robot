@@ -15,6 +15,9 @@ constexpr std::size_t kLinesForNewFlight = 8;
 constexpr double kLargestMiss = 10;
 constexpr double kLargestTypicalMiss = 3;
 constexpr std::size_t kSuspectsForDoubt = 2;
+// Metres. With both cameras the position is soon sure to about 2 cm. One camera alone can take many
+// more lines, as it hardly sees how far away the ball is.
+constexpr double kMostUnsure = 0.1;
 
 void insert_in_order(std::vector<Line> & lines, const Line & line)
 {
@@ -26,6 +29,12 @@ void insert_in_order(std::vector<Line> & lines, const Line & line)
 double miss_of_added_line(const Fit & without, const Fit & with)
 {
   return std::sqrt(std::max(0., with.squares - without.squares));
+}
+
+/// The usual error of the ball's position, in metres.
+double unsureness(const Fit & fit)
+{
+  return std::sqrt(fit.covariance.topLeftCorner<3, 3>().trace());
 }
 }  // namespace
 
@@ -48,7 +57,10 @@ void FlightTracker::add(const Line & line)
 
 std::optional<Fit> FlightTracker::flight() const
 {
-  return suspects_.size() < kSuspectsForDoubt ? flight_ : std::nullopt;
+  if (!flight_ || suspects_.size() >= kSuspectsForDoubt || unsureness(*flight_) > kMostUnsure) {
+    return std::nullopt;
+  }
+  return flight_;
 }
 
 /// Adds the line to the current flight if it fits.

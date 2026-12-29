@@ -90,6 +90,10 @@ std::optional<Fit> FlightFit::fit(
     // However many misses there are, they come down to nine equations.
     const Eigen::LDLT<Eigen::Matrix<double, 9, 9>> equations(
       responses.transpose() * responses);
+    // Without a pivot above zero, some change of the ball would not change any miss.
+    if (!(equations.vectorD().array() > 0).all()) {
+      return std::nullopt;
+    }
     const Unknowns change = equations.solve(-responses.transpose() * misses.of(best));
     covariance = equations.solve(Eigen::Matrix<double, 9, 9>::Identity());
     best = best_jump(misses, best, change);

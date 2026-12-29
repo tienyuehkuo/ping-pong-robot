@@ -24,8 +24,9 @@ public:
   /// Lines of different cameras may arrive a little out of order.
   void add(const Line & line);
 
-  /// The current flight. Nothing while it is not known: before there are enough lines, and after
-  /// several suspects in a row, when the ball was probably hit.
+  /// The current flight. Nothing while it is not known: before there are enough lines, while they
+  /// leave the ball's position too unsure, and after several suspects in a row, when the ball was
+  /// probably hit.
   std::optional<Fit> flight() const;
 
 private:
