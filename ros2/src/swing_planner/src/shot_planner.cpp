@@ -12,6 +12,12 @@ namespace
 {
 // Halving a second ten times leaves a millisecond.
 constexpr int kHalvings = 10;
+constexpr double kStepS = 0.01;
+
+bool is_before_net(const ball_physics::Ball & ball)
+{
+  return ball.position.x() < 0;
+}
 }  // namespace
 
 ShotPlanner::ShotPlanner(
@@ -58,11 +64,20 @@ std::optional<Shot> ShotPlanner::plan(const ball_physics::Ball & arriving, Targe
 
 bool ShotPlanner::is_over_net(const Swing & swing, double flight_time_s) const
 {
-  const double time_to_net = ball_physics::time_of_change(
-    flight_time_s,
-    [&](double time) {return flight_.after(swing.ball_after, time).position.x() < 0;});
-  const double middle = flight_.after(swing.ball_after, time_to_net).position.z();
-  return middle - ball_physics::kBallRadius - kNetHeight >= net_.clearance;
+  // Walk until the next step passes the net, then find the moment within that step.
+  ball_physics::Ball ball = swing.ball_after;
+  for (double time = 0; time < flight_time_s; time += kStepS) {
+    const auto next = flight_.after(ball, kStepS);
+    if (is_before_net(next)) {
+      ball = next;
+      continue;
+    }
+    const double part = ball_physics::time_of_change(
+      kStepS, [&](double seconds) {return is_before_net(flight_.after(ball, seconds));});
+    const double middle = flight_.after(ball, part).position.z();
+    return middle - ball_physics::kBallRadius - kNetHeight >= net_.clearance;
+  }
+  return false;
 }
 
 }  // namespace swing_planner

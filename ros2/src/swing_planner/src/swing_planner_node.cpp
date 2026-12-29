@@ -111,14 +111,13 @@ void SwingPlannerNode::describe(
   message.facing = to_message<Vector3>(shot.swing.facing);
   message.velocity = to_message<Vector3>(shot.swing.velocity);
 
-  const auto add_point_after = [&](double seconds) {
-      message.return_path.push_back(
-        to_message<Point>(flight_.after(shot.swing.ball_after, seconds).position));
-    };
+  ball_physics::Ball ball = shot.swing.ball_after;
   for (int step = 0; step * kPathStepS < shot.flight_time_s; ++step) {
-    add_point_after(step * kPathStepS);
+    message.return_path.push_back(to_message<Point>(ball.position));
+    ball = flight_.after(ball, kPathStepS);
   }
-  add_point_after(shot.flight_time_s);
+  const auto landing = flight_.after(shot.swing.ball_after, shot.flight_time_s);
+  message.return_path.push_back(to_message<Point>(landing.position));
   message.landing_time = hit_time + rclcpp::Duration::from_seconds(shot.flight_time_s);
 }
 

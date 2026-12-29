@@ -124,7 +124,7 @@ asked for:
 | 0.3 s | 4 to 8 of 23 | 0.39 s | 5 cm |
 
 In all these cases a longer flight was also a higher one, from 0.2 to 1 s. The search relies on that.
-One plan takes 0.1 ms on a laptop, or 1 ms if the time has to change.
+One plan takes 0.04 ms on a laptop, or up to 0.5 ms if the time has to change.
 
 How much clearance is needed depends on how wrong the height can be. Planned from the estimated
 flight 0.1 s before the hit, the ball would pass the net this far from the planned height:
