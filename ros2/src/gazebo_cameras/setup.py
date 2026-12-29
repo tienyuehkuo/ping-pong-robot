@@ -1,3 +1,5 @@
+from glob import glob
+
 from setuptools import setup
 
 NAME = 'gazebo_cameras'
@@ -9,7 +11,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', [f'resource/{NAME}']),
         (f'share/{NAME}', ['package.xml']),
-        (f'share/{NAME}/config', ['config/cameras.yaml', 'config/flight_estimator.yaml']),
+        (f'share/{NAME}/config', glob('config/*.yaml')),
         (f'share/{NAME}/launch', ['launch/watch_ball.launch.py']),
     ],
     install_requires=['setuptools'],

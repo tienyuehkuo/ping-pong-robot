@@ -1,0 +1,18 @@
+# Where to hit the ball and where to send it, in the table frame: metres, seconds and radians per
+# second. The planner also needs physics.yaml.
+
+/swing_planner:
+  ros__parameters:
+    racket:  # from the earlier calibration of Gazebo's racket
+      bounciness: 0.854499
+      friction: 0.3
+    hit_line:
+      x: -0.97  # 40 cm before our end of the table
+      lowest_z: 0.1  # the middle of the ball
+    target:
+      place: [0.685, 0.0]  # the middle of the opponent's half
+      flight_time_s: 0.5  # longer if the ball would not clear the net
+      spin: [0.0, 0.0, 0.0]  # as near to this as the racket can give; y is topspin
+    net:
+      clearance: 0.05  # between the net and the ball
+      longest_flight_s: 1.0

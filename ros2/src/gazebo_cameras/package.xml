@@ -14,6 +14,7 @@
   <exec_depend>flight_estimator</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rclcpp_components</exec_depend>
+  <exec_depend>swing_planner</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

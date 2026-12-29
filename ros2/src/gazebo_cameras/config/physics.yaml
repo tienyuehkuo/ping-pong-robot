@@ -1,0 +1,11 @@
+# How the ball flies and bounces. Every node that predicts the ball reads these same numbers. A real
+# robot will get this file from its calibration. These numbers fit the Gazebo table.
+
+/**:
+  ros__parameters:
+    air:
+      drag: 0.134  # 1/m
+      curve: 0.0034208  # how strongly spin bends the path
+    table:
+      bounciness: 0.846515
+      friction: 0.292935
