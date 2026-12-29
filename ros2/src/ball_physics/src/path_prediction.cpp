@@ -19,6 +19,19 @@ bool is_over_table(const Eigen::Vector3d & position)
 {
   return std::abs(position.x()) <= kHalfTableLength && std::abs(position.y()) <= kHalfTableWidth;
 }
+
+/// The last moment at which `is_before` holds, if it holds now and no longer after `seconds`.
+template<typename Condition>
+double time_of_change(double seconds, const Condition & is_before)
+{
+  double before = 0, after = seconds;
+  // Halve the possible time again and again. Thirty times leaves far less than a nanosecond.
+  for (int i = 0; i < 30; ++i) {
+    const double middle = (before + after) / 2;
+    (is_before(middle) ? before : after) = middle;
+  }
+  return before;
+}
 }  // namespace
 
 PathPrediction::PathPrediction(const FlightModel & flight, const ContactModel & table)
@@ -35,10 +48,14 @@ Ball PathPrediction::after(Ball ball, double seconds) const
     const double length = std::min(seconds, kLookEveryS);
     seconds -= length;
     const Ball next = flight_.after(ball, length);
+    // Strong spin can lift a ball that has just dipped below the table's surface, so look at the
+    // lowest point on the way.
+    const bool turns_up = ball.velocity.z() < 0 && next.velocity.z() > 0;
+    const double lowest = turns_up ? time_to_lowest(ball, length) : length;
+    const double lowest_z = turns_up ? flight_.after(ball, lowest).position.z() : next.position.z();
     // The middle of the ball is one radius above the table when they touch.
-    const bool reaches_table =
-      ball.position.z() >= kBallRadius && next.position.z() < kBallRadius;
-    const double fall = reaches_table ? time_to_table(ball, length) : 0;
+    const bool reaches_table = ball.position.z() >= kBallRadius && lowest_z < kBallRadius;
+    const double fall = reaches_table ? time_to_table(ball, lowest) : 0;
     const Ball touching = reaches_table ? flight_.after(ball, fall) : next;
     if (!reaches_table || !is_over_table(touching.position)) {
       ball = next;
@@ -51,20 +68,18 @@ Ball PathPrediction::after(Ball ball, double seconds) const
   return ball;
 }
 
+/// When a ball that falls now and rises after `seconds` stops falling.
+double PathPrediction::time_to_lowest(const Ball & ball, double seconds) const
+{
+  return time_of_change(
+    seconds, [&](double time) {return flight_.after(ball, time).velocity.z() < 0;});
+}
+
 /// When a ball that is below the table's surface after `seconds` touched it.
 double PathPrediction::time_to_table(const Ball & ball, double seconds) const
 {
-  double above = 0, below = seconds;
-  // Halve the possible time again and again. Thirty times leaves far less than a nanosecond.
-  for (int i = 0; i < 30; ++i) {
-    const double middle = (above + below) / 2;
-    if (flight_.after(ball, middle).position.z() >= kBallRadius) {
-      above = middle;
-    } else {
-      below = middle;
-    }
-  }
-  return above;
+  return time_of_change(
+    seconds, [&](double time) {return flight_.after(ball, time).position.z() >= kBallRadius;});
 }
 
 }  // namespace ball_physics
