@@ -50,7 +50,7 @@ const CIRCLE_GAP = 3;  // picture pixels
 const OLDEST_ALPHA = 0.15;
 // The table frame: metres from the middle of the tabletop, x toward the opponent, z up.
 const TABLE_X = 1.37, TABLE_Y = 0.7625, NET_Y = 0.915, NET_Z = 0.1525;
-const BALL_RADIUS = 0.02, RACKET_RADIUS = 0.08;
+const BALL_RADIUS = 0.02, RACKET_WIDTH = 0.2, RACKET_HEIGHT = 0.14;
 // Lengths of the arrows: metres for each metre per second, and for each radian per second.
 const VELOCITY_LENGTH = 0.1, SPIN_LENGTH = 0.005;
 const FIRST_VIEW = {turn: 255 * Math.PI / 180, rise: 25 * Math.PI / 180, distance: 7};
@@ -184,14 +184,20 @@ const along = (from, direction, metres) => from.map((value, axis) => value + met
 
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-// Points around a circle that faces a direction of length 1.
-function circle(middle, facing, radius) {
-  // Any direction that is not the facing itself gives a first side.
-  const start = cross(facing, Math.abs(facing[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
-  const side = start.map(value => value / Math.hypot(...start)), other = cross(facing, side);
+// The corners of a rectangle that faces a direction of length 1. Two of its edges are level.
+function rectangle(middle, facing, width, height) {
+  // Facing straight up or down, every edge is level, so any will do.
+  const level = Math.hypot(facing[0], facing[1]) > 1e-6 ? cross([0, 0, 1], facing) : [0, 1, 0];
+  const side = level.map(value => value / Math.hypot(...level)), up = cross(facing, side);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) =>
+    along(along(middle, side, x * width / 2), up, y * height / 2));
+}
+
+// Points around a circle that lies flat.
+function ring([x, y, z], radius) {
   return Array.from({length: 32}, (_, i) => {
     const angle = i / 32 * 2 * Math.PI;
-    return along(along(middle, side, radius * Math.cos(angle)), other, radius * Math.sin(angle));
+    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle), z];
   });
 }
 
@@ -348,11 +354,11 @@ class TableView {
     if (parts.return.input.checked) {
       const {color} = parts.return, landing = path.at(-1);
       this.drawPath(path, color, true);
-      this.drawFlat(circle([landing[0], landing[1], 0], [0, 0, 1], 2 * BALL_RADIUS), color + '66', color);
+      this.drawFlat(ring([landing[0], landing[1], 0], 2 * BALL_RADIUS), color + '66', color);
     }
     if (parts.swing.input.checked) {
       const {color} = parts.swing;
-      this.drawFlat(circle(racket, facing, RACKET_RADIUS), color + '66', color);
+      this.drawFlat(rectangle(racket, facing, RACKET_WIDTH, RACKET_HEIGHT), color + '66', color);
       this.drawArrow(racket, along(racket, velocity, VELOCITY_LENGTH), color);
     }
   }

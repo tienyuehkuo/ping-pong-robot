@@ -83,8 +83,8 @@ line in the 3D view, and as a circle where the ball was in the picture.
   radians per second: with the right thumb along the arrow, the fingers curl the way the ball
   turns. Each has a switch, except the dot. All disappear while the flight is not known. When the
   cameras see no ball, the last ones stay, like the old lines, until a new sight line comes.
-- The red disc is the racket at the planned moment of the hit, and its arrow is its velocity, as long
-  as the ball's would be. The violet curve is where the ball should go from there, and the ring is
+- The red rectangle is the racket at the planned moment of the hit, tilted as planned, with two edges
+  level. Its arrow is its velocity, as long as the ball's would be. The violet curve is where the ball should go from there, and the ring is
   where it should land. Each has a switch. They change with every new plan, and disappear when there
   is no swing, also once the ball has passed the hit line.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
