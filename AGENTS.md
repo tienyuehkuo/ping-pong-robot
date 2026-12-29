@@ -18,9 +18,11 @@ Controller search must use its own contact/flight predictors, never MuJoCo
 trial rollouts, privileged world state, or per-shot refinement against world
 execution. Independent evaluation may inspect world truth explicitly as test
 instrumentation, not feed it back into the current search. Keep the world
-(including the net) unchanged. Net-aware planning is deferred while developing
-contact-to-final-target accuracy; do not add net-clearance objectives or remove
-the net to improve metrics. Distinguish pure predicted flight from actual
+(including the net) unchanged, and never remove the net to improve metrics.
+The ROS 2 swing planner keeps a minimum clearance over the net by making the
+flight longer, never by moving the target (Joseph, 2026-12-29). Net-aware
+planning stays deferred in the earlier Python controller; do not add
+net-clearance objectives there. Distinguish pure predicted flight from actual
 world contacts in reports.
 
 ## Canonical table contact (Joseph, 2026-12-09)
