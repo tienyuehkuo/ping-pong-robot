@@ -80,13 +80,15 @@ void FlightEstimatorNode::on_sight_line(const SightLine & message)
   answer.header.stamp = *newest_;
   answer.header.frame_id = "table";
   if (const auto flight = tracker_.flight()) {
-    const auto ball = path_.after(flight->ball, newest_->seconds() - flight->time_s);
+    const auto [ball, bounces] =
+      path_.travel(flight->ball, newest_->seconds() - flight->time_s);
     answer.path = path_ahead(ball);
     // A flight ends at the floor. After a pause between two balls, this one is long over.
     answer.known = !answer.path.empty();
     answer.position = to_message<geometry_msgs::msg::Point>(ball.position);
     answer.velocity = to_message<geometry_msgs::msg::Vector3>(ball.velocity);
     answer.spin = to_message<geometry_msgs::msg::Vector3>(ball.spin);
+    answer.bounces_on_our_side = bounces;
   }
   publisher_->publish(answer);
 }

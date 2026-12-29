@@ -16,6 +16,10 @@ geometry_msgs/Point position
 geometry_msgs/Vector3 velocity
 geometry_msgs/Vector3 spin
 
+# How often the ball has bounced on our side, where x is negative, since this flight began. A ball
+# may be hit after exactly one bounce. What is still to come is not counted.
+uint32 bounces_on_our_side
+
 # Where the ball will be if nobody hits it, every 0.01 seconds from the stamp on. It includes
 # bounces on the table, and ends at the floor or after 2 seconds.
 geometry_msgs/Point[] path

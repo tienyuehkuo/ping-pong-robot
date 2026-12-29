@@ -7,6 +7,13 @@
 namespace ball_physics
 {
 
+/// Where the ball is after some time, and what happened on the way.
+struct Travel
+{
+  Ball ball;
+  int bounces_on_our_side;  // On our half of the table, where x is negative.
+};
+
 /// Predicts where the ball goes, through bounces on the table. Knows no net and no racket.
 class PathPrediction
 {
@@ -14,7 +21,10 @@ public:
   PathPrediction(const FlightModel & flight, const ContactModel & table);
 
   /// The ball this many seconds later. Throws std::invalid_argument for a negative time.
-  Ball after(Ball ball, double seconds) const;
+  Ball after(const Ball & ball, double seconds) const;
+
+  /// The same, and how often the ball bounced on our side on the way.
+  Travel travel(Ball ball, double seconds) const;
 
 private:
   double time_to_lowest(const Ball & ball, double seconds) const;

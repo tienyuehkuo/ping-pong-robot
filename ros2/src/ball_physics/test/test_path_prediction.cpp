@@ -58,6 +58,17 @@ TEST(PathPrediction, BallMissesTheTableBeyondItsEdges)
   EXPECT_LT(prediction.after({{0, 0, -0.1}, {0, 0, 0}, kNoSpin}, 0.2).position.z(), -0.25);
 }
 
+TEST(PathPrediction, CountsBouncesOnOurSideOnly)
+{
+  // Bounces every 0.41 seconds after the first: at x = 0.6, then at about -0.2 and -1.
+  const PathPrediction prediction(kVacuum, ContactModel({.bounciness = 0.85, .friction = 0}));
+  const Ball start{{1.1, 0, kRadius + 0.3}, {-2, 0, 0}, kNoSpin};
+  EXPECT_EQ(prediction.travel(start, 0.2).bounces_on_our_side, 0);
+  EXPECT_EQ(prediction.travel(start, 0.5).bounces_on_our_side, 0);
+  EXPECT_EQ(prediction.travel(start, 0.8).bounces_on_our_side, 1);
+  EXPECT_EQ(prediction.travel(start, 1.15).bounces_on_our_side, 2);
+}
+
 TEST(PathPrediction, BallComesToRestOnTheTable)
 {
   const Ball end = PathPrediction(kAir, kTable).after({{0, 0, 0.3}, {0, 0, 0}, kNoSpin}, 20);
