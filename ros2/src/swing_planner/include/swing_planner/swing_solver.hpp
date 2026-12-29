@@ -11,15 +11,14 @@
 namespace swing_planner
 {
 
-/// What the ball should do after the hit. In the table frame.
+/// How the ball should arrive on the other side. In the table frame.
 struct Target
 {
   double x, y;           // Where it lands on the table, in metres,
   double flight_time_s;  // and how long after the hit. Longer means higher.
-  // In radians per second. Topspin turns the top of the ball the way it flies, and sidespin turns
-  // it left as seen from above. Less than zero is the other way round.
-  double topspin;
-  double sidespin;
+  // In radians per second. For a ball that flies straight ahead, y is topspin and z is sidespin
+  // that curves it left. A racket cannot give every spin, so this is a wish.
+  Eigen::Vector3d spin;
 };
 
 /// How the racket meets the ball.
@@ -40,16 +39,16 @@ public:
   /// Throws std::invalid_argument if the racket's numbers cannot be right.
   SwingSolver(const ball_physics::FlightModel & flight, const ball_physics::Material & racket);
 
-  /// `arriving` is the ball just before the hit. If friction is too weak for the spin that the
-  /// target asks for, the ball gets as much of it as possible and still lands in the right place.
+  /// `arriving` is the ball just before the hit. The ball lands in the right place at the right
+  /// time, with the spin nearest to the target's that the racket can give.
   /// Returns nothing if there is no such swing: the racket would have to pull the ball.
   /// Throws std::invalid_argument if the target makes no sense.
   std::optional<Swing> solve(const ball_physics::Ball & arriving, const Target & target) const;
 
 private:
-  Eigen::Vector3d spin_after(
+  Eigen::Vector3d nearest_spin(
     const ball_physics::Ball & arriving, const Eigen::Vector3d & velocity,
-    const Target & target) const;
+    const Eigen::Vector3d & wanted) const;
   Swing swing_for(
     const ball_physics::Ball & arriving, const Eigen::Vector3d & velocity,
     const Eigen::Vector3d & spin) const;

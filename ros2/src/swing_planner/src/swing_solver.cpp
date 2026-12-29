@@ -20,13 +20,6 @@ using Eigen::Vector3d;
 // Each round makes the miss about five times smaller.
 constexpr int kRounds = 10;
 constexpr double kLargestMiss = 0.001;  // metres
-const Vector3d kUp = Vector3d::UnitZ();
-
-/// The direction in which the ball flies, seen from above.
-Vector3d forward(const Vector3d & velocity)
-{
-  return Vector3d(velocity.x(), velocity.y(), 0).normalized();
-}
 
 /// The part of a vector that is at right angles to a direction of length 1.
 Vector3d sideways(const Vector3d & vector, const Vector3d & direction)
@@ -36,10 +29,8 @@ Vector3d sideways(const Vector3d & vector, const Vector3d & direction)
 
 void check(const Target & target)
 {
-  for (const double number : {target.x, target.y, target.topspin, target.sidespin}) {
-    if (!std::isfinite(number)) {
-      throw std::invalid_argument("a target must be finite");
-    }
+  if (!std::isfinite(target.x) || !std::isfinite(target.y) || !target.spin.allFinite()) {
+    throw std::invalid_argument("a target must be finite");
   }
   if (!(target.flight_time_s > 0) || !std::isfinite(target.flight_time_s)) {
     throw std::invalid_argument("the ball needs time to fly to the target");
@@ -58,8 +49,9 @@ std::optional<Swing> SwingSolver::solve(const Ball & arriving, const Target & ta
   check(target);
   const double time = target.flight_time_s;
   const Vector3d goal(target.x, target.y, kBallRadius);
+  // The spin does not change in the air, so the ball leaves with the spin it lands with.
   const auto miss_with = [&](const Vector3d & velocity) -> Vector3d {
-      const Vector3d spin = spin_after(arriving, velocity, target);
+      const Vector3d spin = nearest_spin(arriving, velocity, target.spin);
       return flight_.after({arriving.position, velocity, spin}, time).position - goal;
     };
 
@@ -71,31 +63,27 @@ std::optional<Swing> SwingSolver::solve(const Ball & arriving, const Target & ta
   }
 
   // The racket can only push. Written so that numbers that are not finite do not pass.
-  const bool pushes_forward = (velocity - arriving.velocity).dot(forward(velocity)) > 0;
+  const Vector3d ahead(velocity.x(), velocity.y(), 0);
+  const bool pushes_forward = (velocity - arriving.velocity).dot(ahead) > 0;
   if (!pushes_forward || !(miss_with(velocity).norm() <= kLargestMiss)) {
     return std::nullopt;
   }
-  return swing_for(arriving, velocity, spin_after(arriving, velocity, target));
+  return swing_for(arriving, velocity, nearest_spin(arriving, velocity, target.spin));
 }
 
-/// The spin of a ball that leaves with this velocity: what the target asks for, as far as the
-/// racket can give it.
-Vector3d SwingSolver::spin_after(
-  const Ball & arriving, const Vector3d & velocity, const Target & target) const
+/// Of all spins that the racket can give a ball that leaves with this velocity, the one nearest to
+/// the wanted spin.
+Vector3d SwingSolver::nearest_spin(
+  const Ball & arriving, const Vector3d & velocity, const Vector3d & wanted) const
 {
   const Vector3d change = velocity - arriving.velocity;
-  const Vector3d push = change.normalized();
-  const Vector3d ahead = forward(velocity);
 
-  // The spin around the direction of the push cannot change. That decides the third part of the
-  // spin, which the target leaves open.
-  const Vector3d asked = target.topspin * kUp.cross(ahead) + target.sidespin * kUp;
-  const Vector3d wanted = asked + push.dot(arriving.spin - asked) / push.dot(ahead) * ahead;
+  // The spin around the direction of the push cannot change.
+  const Vector3d spin_change = sideways(wanted - arriving.spin, change.normalized());
 
   // Friction can push sideways at most `friction` times as hard as the racket pushes straight.
   const double friction = racket_.friction;
   const double strongest_rub = friction / std::hypot(1, friction) * change.norm();
-  const Vector3d spin_change = wanted - arriving.spin;
   const double needed_rub = spin_change.norm() / (kSpinPerPush * kBallRadius);
   const double part = needed_rub > strongest_rub ? strongest_rub / needed_rub : 1;
   return arriving.spin + part * spin_change;

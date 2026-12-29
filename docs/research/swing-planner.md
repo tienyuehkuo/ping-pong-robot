@@ -54,9 +54,16 @@ Pi, or with real cameras.
 
 ## Finding the swing
 
-A target is a landing place, a flight time, topspin and sidespin: five numbers, as many as the
-racket can choose (two for its facing, three for its velocity). The third part of the spin, around
-the direction of the push, stays what it was.
+A target says how the ball arrives: the landing place, the flight time and the spin, as a vector in
+the table frame. For a ball that flies straight ahead, y is topspin and z is sidespin. In the flight
+model the spin does not change in the air, so the ball leaves the racket with the same spin.
+
+These are six numbers, but the racket has only five to choose: two for its facing and three for its
+velocity. The place and the time are always met. The spin is a wish, and the ball gets the nearest
+spin that the racket can give:
+
+- The spin around the direction of the push cannot change, so that part of the wish is dropped.
+- If friction is too weak for the rest of the change, the ball gets only a part of it.
 
 **First, the velocity at which the ball must leave.** Start with a straight line to the target. In
 each round, work out the spin, predict where the ball is after the flight time, and change the
@@ -70,8 +77,7 @@ each round makes the miss about five times smaller, and there are always ten.
   (1 + bounciness).
 - Speed along the racket: such that the racket slides past the ball just as fast as the rub needs.
 
-If friction is too weak for the spin asked for, the ball gets as much as possible and still lands in
-the right place. There is no swing if the racket would have to pull the ball. The net and the limits
+There is no swing if the racket would have to pull the ball. The net and the limits
 of an arm are not considered.
 
 The earlier project searches for the racket's facing and velocity in one go. That can weigh limits of
@@ -84,8 +90,8 @@ racket numbers of the earlier Gazebo calibration (bounciness 0.854, friction 0.3
 
 | Topspin asked for | Topspin given | Racket speed |
 |---|---|---|
-| -100 rad/s | -100 | 0.8 to 3.0 m/s |
-| 0 | 0 | 1.3 to 2.8 m/s |
+| -100 rad/s | -100 to -89 | 0.8 to 3.0 m/s |
+| 0 | -1 to 3 | 1.3 to 2.8 m/s |
 | 100 rad/s | 3 to 65 | 2.3 to 3.5 m/s |
 
 According to the same physics models, every ball lands within 0.001 mm of the target, and passes the
