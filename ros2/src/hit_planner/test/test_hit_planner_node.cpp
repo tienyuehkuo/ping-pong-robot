@@ -13,6 +13,7 @@
 using ball_physics::Ball;
 using ping_pong_interfaces::msg::Flight;
 using ping_pong_interfaces::msg::Hit;
+using ping_pong_interfaces::msg::Target;
 using hit_planner::HitPlannerNode;
 using Eigen::Vector3d;
 using namespace std::chrono_literals;
@@ -60,6 +61,15 @@ Flight to_message(const Ball & ball, unsigned bounces = 0)
   return flight;
 }
 
+Target to_target(double x, double y)
+{
+  Target target;
+  target.x = x;
+  target.y = y;
+  target.flight_time_s = 0.5;
+  return target;
+}
+
 Vector3d vector(const auto & message)
 {
   return {message.x, message.y, message.z};
@@ -83,13 +93,15 @@ protected:
     tester_ = std::make_shared<rclcpp::Node>("tester");
     // As the estimator sends them.
     estimator_ = tester_->create_publisher<Flight>("flight", rclcpp::QoS(rclcpp::KeepAll()));
+    aimer_ = tester_->create_publisher<Target>("target", 1);
     subscription_ = tester_->create_subscription<Hit>(
       "hit", 1, [this](const Hit & hit) {newest_ = hit;});
     executor_.add_node(node_);
     executor_.add_node(tester_);
     spin_until(
       [this] {
-        return estimator_->get_subscription_count() && subscription_->get_publisher_count();
+        return estimator_->get_subscription_count() && aimer_->get_subscription_count() &&
+               subscription_->get_publisher_count();
       });
   }
 
@@ -99,6 +111,16 @@ protected:
     estimator_->publish(flight);
     spin_until([this] {return newest_.has_value();});
     return newest_.value();
+  }
+
+  /// Sends a target and gives the planner time to hear it.
+  void aim(const Target & target)
+  {
+    aimer_->publish(target);
+    const auto end = std::chrono::steady_clock::now() + 200ms;
+    while (std::chrono::steady_clock::now() < end) {
+      executor_.spin_some(10ms);
+    }
   }
 
   void spin_until(const auto & done)
@@ -111,6 +133,7 @@ protected:
 
   std::shared_ptr<rclcpp::Node> node_, tester_;
   rclcpp::Publisher<Flight>::SharedPtr estimator_;
+  rclcpp::Publisher<Target>::SharedPtr aimer_;
   rclcpp::Subscription<Hit>::SharedPtr subscription_;
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::optional<Hit> newest_;
@@ -139,6 +162,41 @@ TEST_F(HitPlannerNodeTest, AHitAsDescribedSendsTheBallToTheTarget)
   EXPECT_LT((vector(hit.return_path.front()) - arriving.position).norm(), 1e-4);
   EXPECT_LT((vector(hit.return_path[20]) - kAir.after(after, 0.2).position).norm(), 2e-3);
   EXPECT_LT((vector(hit.return_path.back()) - Vector3d(0.7, 0.2, 0.02)).norm(), 1e-3);
+}
+
+void expect_landing(const Hit & hit, double x, double y)
+{
+  ASSERT_EQ(hit.status, Hit::PLANNED);
+  EXPECT_LT((vector(hit.return_path.back()) - Vector3d(x, y, 0.02)).norm(), 2e-3);
+}
+
+TEST_F(HitPlannerNodeTest, AimsAtTheNewestTarget)
+{
+  aim(to_target(1.0, 0.3));
+  aim(to_target(1.0, -0.3));
+  expect_landing(answer(to_message(kServe)), 1.0, -0.3);
+}
+
+TEST_F(HitPlannerNodeTest, KeepsTheTargetWhileAHitIsPlanned)
+{
+  expect_landing(answer(to_message(kServe)), 0.7, 0.2);
+  aim(to_target(1.0, -0.3));
+  expect_landing(answer(to_message(kServe)), 0.7, 0.2);
+  // The ball was hit, so its flight is not known for a moment. The next one gets the new target.
+  Flight unknown = to_message(kServe);
+  unknown.known = false;
+  EXPECT_EQ(answer(unknown).status, Hit::NO_FLIGHT);
+  expect_landing(answer(to_message(kServe)), 1.0, -0.3);
+}
+
+TEST_F(HitPlannerNodeTest, IgnoresAnImpossibleTarget)
+{
+  aim(to_target(-0.7, 0.0));  // On our own half.
+  aim(to_target(1.5, 0.0));  // Behind the table,
+  aim(to_target(0.7, 0.8));  // and beside it.
+  aim(to_target(std::nan(""), 0.0));
+  aim(Target());
+  expect_landing(answer(to_message(kServe)), 0.7, 0.2);
 }
 
 TEST_F(HitPlannerNodeTest, SaysWhyThereIsNoHit)

@@ -57,7 +57,7 @@ One choice takes about 0.006 ms on a laptop. It has not run on a Raspberry Pi or
 
 ## Finding the racket's facing and velocity
 
-A target says how the ball arrives: the landing place, the flight time and the spin, as a vector in
+A target comes on the topic `/target`, or from the settings until then. It says how the ball arrives: the landing place, the flight time and the spin, as a vector in
 the table frame. For a ball that flies straight ahead, y is topspin and z is sidespin. In the flight
 model the spin does not change in the air, so the ball leaves the racket with the same spin.
 

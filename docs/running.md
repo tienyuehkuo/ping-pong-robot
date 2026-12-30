@@ -75,6 +75,22 @@ program in `hardware`, `arm_cable`, connects each arm to its own robot's network
   times real time, mostly because the processor draws four cameras. The controllers follow the simulated time, so they
   get more time to think than with real hardware. Do not take two-arm results as proof of real-time play.
 
+## Aim somewhere else
+
+A robot returns balls to the middle of the other half until it gets another target on `/target`. While `robot` is
+running, let it aim for its opponent's right corner:
+
+```sh
+docker compose exec robot bash -c "source install/setup.bash && ros2 topic pub --once -w 1 --keep-alive 3 /target ping_pong_interfaces/msg/Target '{x: 1.0, y: 0.4, flight_time_s: 0.5}'"
+```
+
+- The place is in the robot's own table frame: x toward the opponent, from 0 to 1.37 m, and y to the left, up to
+  0.76 m to each side. A target off the opponent's half is refused, and the log says why.
+- `flight_time_s` is needed. Longer means higher. `spin` can be added, and is only a wish.
+- A new target waits while a hit is planned, because the arm may be swinging already. It counts from the next ball on.
+- Without `--keep-alive 3`, the command ends before its message has left.
+- With two robots, each has its own `/target`. Use `robot_2` in the command for the other one.
+
 ## Build and test by hand
 
 ```sh
@@ -108,6 +124,7 @@ docker compose exec robot bash -c "source install/setup.bash && ros2 topic echo 
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 | `/hit` | `ping_pong_interfaces/Hit` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no hit |
+| `/target` | `ping_pong_interfaces/Target` | Where returned balls should land, after how long and with which spin. Nobody sends it yet, except you |
 | `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent when the goal or the racket's state is updated |
 | `/racket_state` | `ping_pong_interfaces/RacketState` | Where the racket really is and how it moves. The arm sends it for every measurement |
 
@@ -140,7 +157,8 @@ and they refuse to start without them:
 - `physics.yaml`: two numbers for the air and two for the table, measured in earlier experiments with this table.
   Both nodes read this one file, so they cannot disagree.
 - `flight_estimator.yaml`: the usual camera error and the floor's height.
-- `hit_planner.yaml`: the racket's rubber, the hit line, the target and the clearance over the net.
+- `hit_planner.yaml`: the racket's rubber, the hit line, the clearance over the net, and the target until one
+  arrives on `/target`.
 - `racket_path_planner.yaml`: the racket's home, and how far ahead a new path starts.
 
 How they work: [planning a hit](design/hit-planner.md),

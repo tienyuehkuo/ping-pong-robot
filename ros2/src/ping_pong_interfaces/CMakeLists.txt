@@ -13,6 +13,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SightLine.msg"
   "msg/Hit.msg"
   "msg/RacketState.msg"
+  "msg/Target.msg"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )
 
