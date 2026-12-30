@@ -1,6 +1,6 @@
 # Run it
 
-Everything runs in Docker. A simulated UR15 returns served balls, one every 4 seconds, if it can reach them:
+Everything runs in Docker. A simulated UR15 returns served balls, about one every 4 seconds, if it can reach them:
 
 ```sh
 docker compose up --build
@@ -32,7 +32,8 @@ docker compose run --rm hardware python3 -m simulated_table.score_serves /result
 
 It says for every serve whether the racket hit the ball, where the ball then landed, and whether the racket or the
 arm touched the table, and it counts the results at the end. A serve is *returned* if the racket hits it between its
-first and second bounce and it next lands on the other half. Going over by way of the net counts too.
+first and second bounce and it next lands on the other half. Going over by way of the net counts too. With two robots,
+it also says how many hits each rally had.
 
 The touches come from Gazebo's own contact reports on the ball and the table. The sensors slow the simulator by
 about 10%. [What was measured](design/ur15-arm.md#returning-single-serves-2026-12-30).
@@ -53,9 +54,11 @@ Both arms are in one Gazebo, whose ROS side is a single network. There, each arm
 program in `hardware`, `arm_cable`, connects each arm to its own robot's network, like the cable of a real arm. So
 `robot` (network 1) and `robot_2` (network 2) each find one arm, two cameras and the time, and nothing of the other.
 
-- All serves go to `robot`. `robot_2` tries to hit what comes back, until the next serve 4 s later. Nobody counts
-  rallies yet, and the score does not tell the two rackets apart.
-- Two arms are too much for real time on the computer used here (Apple M4, 10 CPUs): the simulation runs at about 0.7
+- All serves go to `robot`. The next one comes only when the rally is over: when the ball falls below the table, bounces
+  twice on one half, lands on the half of whoever hit it, or touches nothing new for 3 s.
+- A rally is written to the results file only when it is over. If you stop the simulation before that, its record is lost.
+- The score counts the hits of a rally, but does not tell the two rackets apart.
+- Two arms are too much for real time on the computer used here (Apple M4, 10 CPUs): the simulation runs at 0.6 to 0.7
   times real time, mostly because the processor draws four cameras. The controllers follow the simulated time, so they
   get more time to think than with real hardware. Do not take two-arm results as proof of real-time play.
 

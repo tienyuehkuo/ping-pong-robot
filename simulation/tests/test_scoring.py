@@ -71,3 +71,11 @@ def test_only_the_newest_run_counts():
 def test_the_results_are_counted():
     scores = [score(SERVED), score(SERVED), score(SERVED, HIT, touch(1.3, 'ball', 'table', x=0.7))]
     assert count_results(scores) == {'missed': 2, 'returned': 1}
+
+
+def test_a_rally_counts_the_hits_until_it_is_over():
+    back = touch(1.6, 'ball', 'racket', x=0.99)
+    late = touch(2.4, 'ball', 'racket', x=-0.99)
+    touches = [SERVED, HIT, touch(1.3, 'ball', 'table', x=0.7), back, late]
+    assert score_serve(dict(serve=0, touches=touches, over_at=2.1)).rally == 2
+    assert score(SERVED).rally == 0
