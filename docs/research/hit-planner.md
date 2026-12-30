@@ -1,9 +1,12 @@
-# Planning a swing
+# Planning a hit
 
-The swing planner is to decide when, where, at what angle and how fast the racket meets the ball.
-It chooses where to hit, finds the swing, and gets the ball over the net. These parts are plain C++ in
-`ros2/src/swing_planner`, and a node connects them to the `flight` and `swing` topics. No racket
-listens yet.
+The hit planner decides when, where, at what angle and how fast the racket meets the ball. Its answer is
+the racket's state at the moment of the hit. How the racket gets there and back is not its concern, but
+that of the [racket path planner](racket-path.md).
+
+It chooses where to hit, finds how the racket must meet the ball, and gets the ball over the net. These
+parts are plain C++ in `ros2/src/hit_planner`, and a node connects them to the `flight` and `hit`
+topics.
 
 ## Where to hit
 
@@ -52,7 +55,7 @@ all 24. Its hit point compared with where the ball really crossed the line, medi
 
 One choice takes about 0.006 ms on a laptop. It has not run on a Raspberry Pi or with real cameras.
 
-## Finding the swing
+## Finding the racket's facing and velocity
 
 A target says how the ball arrives: the landing place, the flight time and the spin, as a vector in
 the table frame. For a ball that flies straight ahead, y is topspin and z is sidespin. In the flight
@@ -70,7 +73,7 @@ each round, work out the spin, predict where the ball is after the flight time, 
 velocity by the miss divided by the flight time. Without air this is exact after one round. With air
 each round usually makes the miss about five times smaller, and there are always ten. That is too few
 for long flights with much spin, such as 0.9 s with 300 rad/s. If the ball would then land more than
-1 mm from the target, there is no swing.
+1 mm from the target, there is no hit.
 
 **Then the racket, from formulas.** `change` is the velocity after the hit minus the velocity before.
 
@@ -79,13 +82,13 @@ for long flights with much spin, such as 0.9 s with 300 rad/s. If the ball would
   (1 + bounciness).
 - Speed along the racket: such that the racket slides past the ball just as fast as the rub needs.
 
-There is also no swing if the racket would have to pull the ball. The limits of an arm are not considered,
+There is also no hit if the racket would have to pull the ball. The limits of an arm are not considered,
 and the net only in the next part.
 
 The earlier project searches for the racket's facing and velocity in one go. That can weigh limits of
 the arm, which these formulas cannot, but it has more unknowns and only finds an approximate racket.
 
-## Swings for the recorded serves (2026-12-29)
+## Hits for the recorded serves (2026-12-29)
 
 For the 23 playable serves, with the target in the middle of the other half, 0.5 s of flight and the
 racket numbers of the earlier Gazebo calibration (bounciness 0.854, friction 0.3):
@@ -142,8 +145,8 @@ contact like our model. Errors of a real racket come on top and are not measured
 ## Plans change until the hit
 
 The node plans again for every flight and remembers nothing, so a better estimate gives a better
-swing. It does not decide when a plan is final: that depends on how fast a racket can still react, so
-it is left to the part that moves the racket.
+hit. It does not decide when a plan is final: that depends on how fast a racket can still react, so
+it is left to the racket path planner.
 
 Live, for 11 serves of the simulated table (2026-12-29), this is how far each plan was from the last
 one before the hit, median and 95%:

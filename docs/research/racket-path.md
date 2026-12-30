@@ -1,13 +1,13 @@
 # Moving the racket to the ball
 
-The [swing planner](swing-planner.md) says where the racket must be at the hit, how it must face and
+The [hit planner](hit-planner.md) says where the racket must be at the hit, how it must face and
 how fast it must move. The racket path is the way there. It is plain C++ in `ros2/src/racket_path`,
 with a node around it that sends the path as points with times. No racket in Gazebo follows it yet. To
 watch it on the console, see [the ROS 2 demo](../demos/ros2-ball-observer.md).
 
 ## One smooth curve
 
-The racket always moves from its current state to one goal: the hit, or home if there is no swing. A
+The racket always moves from its current state to one goal: the hit, or home if there is none. A
 state is a place and an orientation, with their velocities and accelerations.
 
 Each number follows a polynomial of the fifth degree. That has six coefficients, just enough for
@@ -25,7 +25,7 @@ be solved again for every new plan, and only bends as much as the plan has chang
 The orientation is stored as one turn away from home: a vector along the axis, as long as the angle.
 Its three numbers follow the same curves as the place.
 
-A swing says where the racket faces, but not where its handle points, which makes no difference to
+A planned hit says where the racket faces, but not where its handle points, which makes no difference to
 the ball. The path takes the smallest turn from home that gives the right facing, so the handle stays
 about where it was.
 
