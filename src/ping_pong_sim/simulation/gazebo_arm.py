@@ -170,6 +170,9 @@ class ArmRacket(CommandedRacket):
         """Forget the old motion; the stage under way is planned at the next step."""
         self.targets, self.next_index = [], 0
 
+    def _follow_path(self, path, now):
+        raise NotImplementedError('an arm cannot follow a path of the racket yet')
+
     def _plan_stage(self, now):
         for segment in self.motion.segments:
             steps = math.floor((segment.end - now) / STEP_S + 1e-6)

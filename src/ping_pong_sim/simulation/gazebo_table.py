@@ -48,6 +48,14 @@ PRACTICE_SWING = dict(
     ),
 )
 
+PRACTICE_PATH = dict(
+    kind='path',
+    times_s=[0.1, 0.2],
+    positions=[[1.5, 0.0, 0.4], [1.4, 0.0, 0.4]],
+    velocities=[[0.0, 0.0, 0.0], [-1.0, 0.0, 0.0]],
+    rotations=[[0.0, 0.0, 0.0, 1.0], [0.0, 0.1, 0.0, 1.0]],
+)
+
 
 class RealTimePace:
     """Hold each step until its real time has come, and make up for late steps.
@@ -301,6 +309,7 @@ def play(connection, server, feed_server):
             practice = racket(1)
             practice.command(dict(PRACTICE_SWING, kind=kind), 0.0)
             practice.next_target(0.0)
+    CommandedRacket(1).command(PRACTICE_PATH, 0.0)
     players = join_players(Player(connection), server)
     request = players[0].request
     start = starting_state(request)

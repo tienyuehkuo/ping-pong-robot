@@ -1,13 +1,20 @@
-"""Check the pictures against a pretend table that speaks the real table's messages."""
+"""Check the pictures and the racket against a pretend table that speaks the real table's messages."""
 
 import json
 import socket
 import threading
 import time
 
+from builtin_interfaces.msg import Duration, Time
 from gazebo_cameras.node import SIZES, WATCH_S, GazeboCameras
+from gazebo_cameras.outcome import outcome
+from gazebo_cameras.racket import path_command, resting_place
+from geometry_msgs.msg import Transform, Twist
+import numpy as np
 import pytest
 import rclpy
+import rclpy.time
+from trajectory_msgs.msg import MultiDOFJointTrajectory, MultiDOFJointTrajectoryPoint
 
 LATE = dict(late_s=0.2), b''
 
@@ -18,8 +25,8 @@ class PretendTable:
     With any answer but 'cameras_ready' it hangs up, as a busy or broken table would.
     """
 
-    def __init__(self, messages, answer='cameras_ready'):
-        self.messages, self.answer = messages, answer
+    def __init__(self, messages, answer='cameras_ready', truth=()):
+        self.messages, self.answer, self.truth = messages, answer, truth
         self.heard = []
         self.server = socket.create_server(('127.0.0.1', 0))
         self.port = self.server.getsockname()[1]
@@ -47,9 +54,35 @@ class PretendTable:
             for record, picture in self.messages:
                 time.sleep(record.get('late_s', 0))
                 if 'kind' in record:
+                    # What to do next in the test is not part of the message.
+                    then = record.pop('then', None)
                     send(record, picture)
+                    if then:
+                        then()
+                        hear()
             hear()
-            send(dict(kind='truth', path=[]))
+            send(dict(kind='truth', path=[], contacts=list(self.truth)))
+
+
+def point(time_s, place, turn=(0.0, 0.0, 0.0, 1.0), speed=(0.0, 0.0, 0.0), turning=(0.0,) * 3):
+    pose, twist = Transform(), Twist()
+    pose.translation.x, pose.translation.y, pose.translation.z = place
+    pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w = turn
+    twist.linear.x, twist.linear.y, twist.linear.z = speed
+    twist.angular.x, twist.angular.y, twist.angular.z = turning
+    after = Duration(sec=int(time_s), nanosec=round(time_s % 1 * 1e9))
+    return MultiDOFJointTrajectoryPoint(
+        transforms=[pose], velocities=[twist], time_from_start=after
+    )
+
+
+def path(*points, stamp=None):
+    message = MultiDOFJointTrajectory(joint_names=['racket'], points=points)
+    message.header.stamp = stamp or Time()
+    return message
+
+
+HOME = path(point(0.0, (-1.5, 0.0, 0.4)))
 
 
 @pytest.fixture
@@ -58,6 +91,7 @@ def cameras():
     node = GazeboCameras()
     node.host = '127.0.0.1'
     node.sent = []
+    node.on_path(HOME)
     for number, publisher in enumerate(node.pictures, start=1):
         publisher.publish = lambda image, number=number: node.sent.append((number, image))
     yield node
@@ -129,3 +163,100 @@ def test_a_busy_or_lost_table_is_an_error_to_retry(cameras, answer, reason):
     cameras.port = PretendTable([], answer).port
     with pytest.raises(OSError, match=reason):
         cameras.play(0)
+
+
+def test_the_racket_waits_where_the_newest_path_ends(cameras):
+    table = PretendTable([clock(WATCH_S + 0.01)])
+    cameras.port = table.port
+    cameras.play(0)
+    racket = table.heard[0]['racket']
+    # Gazebo's x and y point the other way, and its racket is moved by its centre.
+    assert racket['position'] == pytest.approx([1.508, 0.0, 0.4])
+    assert racket['normal'] == pytest.approx([-1.0, 0.0, 0.0])
+
+
+def test_there_is_no_serve_until_the_racket_has_a_place(cameras):
+    cameras.newest_path = None
+    with pytest.raises(OSError, match='where the racket belongs'):
+        cameras.play(0)
+
+
+def test_a_path_during_a_serve_reaches_the_table_with_the_times_of_the_serve(cameras):
+    def send_path():
+        while not cameras.sent:
+            time.sleep(0.001)
+        # The first picture was taken at the moment of the serve.
+        served_ns = nanoseconds(cameras.sent[0][1])
+        stamp = rclpy.time.Time(nanoseconds=served_ns + 300_000_000).to_msg()
+        cameras.on_path(path(point(0.0, (-1.5, 0.0, 0.4)), point(0.5, (-1, 0, 0.3)), stamp=stamp))
+
+    record, data = picture(0, 0.0, 10)
+    table = PretendTable([clock(0.0), (dict(record, then=send_path), data), clock(WATCH_S + 1)])
+    cameras.port = table.port
+    cameras.play(0)
+    table.thread.join(5)
+    kinds = [record.get('kind') for record in table.heard]
+    assert kinds == [None, 'serve', 'path', 'finished']
+    assert table.heard[2]['times_s'] == pytest.approx([0.3, 0.8], abs=1e-6)
+    # Between serves there is nobody to tell.
+    cameras.on_path(HOME)
+
+
+def turned(quaternion, vector):
+    """The vector after the rotation x, y, z, w."""
+    axis, w = np.array(quaternion[:3]), quaternion[3]
+    return vector + 2 * np.cross(axis, np.cross(axis, vector) + w * np.array(vector))
+
+
+def test_the_racket_is_turned_and_moved_the_same_way_in_gazebo():
+    served_at = rclpy.time.Time.from_msg(Time(sec=100))
+    half = np.radians(30) / 2
+    # Tilted back by 30 degrees, so that it faces forward and up.
+    turn = (0.0, -np.sin(half), 0.0, np.cos(half))
+    facing = np.array([np.cos(np.radians(30)), 0.0, 0.5])
+    moving = path(
+        point(0.0, (-1.0, 0.2, 0.3), turn, speed=(2.0, 0.5, 1.0), turning=(0.0, 0.0, 3.0)),
+        stamp=Time(sec=101),
+    )
+    command = path_command(moving, served_at)
+    assert command['times_s'] == [1.0]
+    mirror = np.array([-1, -1, 1])
+    centre = np.array([-1.0, 0.2, 0.3]) - 0.008 * facing
+    assert command['positions'][0] == pytest.approx(centre * mirror)
+    # Gazebo's disc faces along its z axis.
+    assert turned(command['rotations'][0], [0, 0, 1]) == pytest.approx(facing * mirror)
+    # The centre lies behind the hitting side, so turning moves it a little to the other side.
+    speed = np.array([2.0, 0.5 - 3 * 0.008 * facing[0], 1.0])
+    assert command['velocities'][0] == pytest.approx(speed * mirror)
+    assert resting_place(moving)['position'] == command['positions'][0]
+
+
+def contact(name, x=0.0, y=0.0):
+    return dict(object=name, position=[x, y, 0.02])
+
+
+@pytest.mark.parametrize(
+    'contacts, words',
+    [
+        ([contact('table', 1), contact('floor', 3)], 'was not hit'),
+        ([contact('table', 1), contact('racket', 1)], 'touched nothing'),
+        ([contact('racket', 1), contact('racket', 1), contact('net')], 'touched the net'),
+        ([contact('racket', 1), contact('table', 0.4)], 'our own half'),
+        ([contact('racket', 1), contact('table', -0.7, 0.1)], r'landed at (0.70, -0.10)'),
+    ],
+)
+def test_the_log_says_what_became_of_the_ball(contacts, words):
+    assert words in outcome(contacts)
+
+
+def test_the_truth_is_saved_only_when_asked_for(cameras, tmp_path):
+    truth = [contact('racket', 1), contact('table', -0.7)]
+    for file in ('', str(tmp_path / 'truth.jsonl')):
+        cameras.truth_file = file
+        table = PretendTable([picture(0, 0.0, 10), clock(WATCH_S + 0.01)], truth=truth)
+        cameras.port = table.port
+        cameras.play(0)
+    (line,) = (tmp_path / 'truth.jsonl').read_text().splitlines()
+    saved = json.loads(line)
+    assert saved['contacts'] == truth
+    assert saved['served_at_ns'] == nanoseconds(cameras.sent[-1][1])
