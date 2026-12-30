@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>simulated_robot</name>
+  <version>0.1.0</version>
+  <description>Stands in for the hardware: a table, a ball, two cameras and a UR15 in one Gazebo.</description>
+  <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
+  <license>TODO: not chosen yet</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- They come with the image `arm`, and are not needed to build this package. -->
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ur15_with_racket</exec_depend>
+  <exec_depend>ur_simulation_gz</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

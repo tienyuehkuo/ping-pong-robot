@@ -15,13 +15,13 @@
   <xacro:include filename="$(find ur_simulation_gz)/urdf/ur_gz.ros2_control.xacro"/>
   <xacro:property name="limits" value="$(find ur_description)/config/$(arg ur_type)"/>
 
-  <!-- The frame `table` is the middle of the table's surface, x towards the opponent, z up. -->
+  <!-- The frame `table` is the middle of the table's surface, x towards the opponent, z up. Gazebo's
+       world has the same axes. -->
   <link name="world"/>
   <link name="table"/>
-  <joint name="table_above_floor" type="fixed">
+  <joint name="table_in_world" type="fixed">
     <parent link="world"/>
     <child link="table"/>
-    <origin xyz="0 0 0.76"/>
   </joint>
 
   <!-- See docs/research/ur15-arm.md for this place. The half turn lines up the maker's frame `base`
