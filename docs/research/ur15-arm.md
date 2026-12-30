@@ -121,27 +121,40 @@ The cameras have not been moved yet.
 
 ## Returning single serves (2026-12-30)
 
-The full controller played 31 different serves in a row, from pictures to joint speeds. The simulation kept up with real time (0.998).
-What happened was read from the simulator's own record, which the controller does not get:
+The full controller played 62 different serves in two runs, from pictures to joint speeds. The simulation kept up with real
+time (0.998 or better). What happened was read from the simulator's own record, which the controller does not get:
 
 | Result | Serves |
 |---|---|
-| **Returned to the other half** | **20** |
-| Out of reach: 8 missed, 1 hit too weakly | 9 |
-| Swing too fast for a joint | 1 |
+| **Returned to the other half** | **48** |
+| Wide to the right, out of reach | 10 |
+| Low ball, racket stopped by the table's end | 3 |
 | Ball too low, so no swing was planned | 1 |
 
-The returns landed 1.7 cm (median) from the target, and 17 of 20 within 6 cm. The other three were 13, 19 and 32 cm off.
+The returns landed 1.1 and 1.3 cm (median of each run) from the target, and 42 of 48 within 6 cm. The worst was 42 cm off.
 
-**The arm reaches only the left half.** It stands on the left, 80 cm from the middle. At the hit line it needs an almost
-straight elbow for balls in the middle, and cannot get to balls on the right at all. Its place was chosen for
-recorded rallies, where most balls came near the middle.
+**How the arm holds the racket matters more than where it stands.** At first, the racket was held at an angle to the
+wrist. The elbow then had to be almost straight for balls in the middle, and only 41 of the 62 serves came back. Now
+the handle points straight out of the wrist, and the elbow stays more bent. Other places for the arm were compared on
+paper, and the best ones in Gazebo:
+
+| Setup | First 31 serves | Other 31 serves |
+|---|---|---|
+| Racket at an angle to the wrist | 20 | 21 |
+| **Handle straight out of the wrist** | **22** | **26** |
+| The same, arm at (-1.3, 1.0, 0.3) | 22 | 26 |
+| Handle turned, arm at (-1.4, 1.0, 0.5) | 23 | |
+| Handle turned, arm on the right, at (-1.2, -1.0, 0.6) | 23 | |
+
+So the arm stayed where it was. On the right side, its elbow hit its own stand. With the elbow held high instead, it was too slow
+on paper. The price of the new angle is torque: on paper, a typical rally swing needs 80% of the limit instead of 63%.
+Rallies were not played with the new angle.
 
 **Why it got stuck before.** A ball on the right stretched the elbow completely. In that pose, Servo refuses every
-motion, even the way back. The table had nothing to do with it. Now a joint limit in `servo.yaml` keeps the elbow bent by about 11
-degrees. The arm still misses such balls, but it always came home.
+motion, even the way back. Now a joint limit in `servo.yaml` keeps the elbow bent by about 10 degrees. The arm still
+misses such balls, but it always came home.
 
-**The racket touched the table's end** in 4 of the 20 returns, before low balls. A real
-arm would hit the table with force. This is not solved.
+**The racket touched the table's end** in 8 of the 48 returns, before low balls. A real arm would hit the table with
+force. This is not solved.
 
 In this test, the racket's bounce and friction are those of the free rackets, and its radius is 8 cm instead of 12.
