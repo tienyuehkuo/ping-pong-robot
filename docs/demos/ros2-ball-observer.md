@@ -61,19 +61,6 @@ Afterwards, stop the table:
 docker compose stop gazebo-table
 ```
 
-## The arm
-
-A simulated UR15 can follow `/racket_path` in its own Gazebo, still without table or ball:
-
-```sh
-docker compose --profile arm run --build --rm arm
-```
-
-Our side speaks only of the racket. `path_follower` answers every `/racket_state` with the velocity that the racket
-should have. The arm's side does the rest: MoveIt Servo turns that velocity into joint speeds, and `racket_sensor` finds
-the racket from the joints. If the velocities stop for 0.1 s, Servo stops the arm. The settings are in
-`ros2/src/ur15_arm/config`. [What it was measured to do](../research/ur15-arm.md).
-
 ## Topics
 
 | Topic | Type | Meaning |
@@ -83,8 +70,6 @@ the racket from the joints. If the velocities stop for 0.1 s, Servo stops the ar
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 | `/hit` | `ping_pong_interfaces/Hit` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no hit |
 | `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent whenever that changes |
-| `/racket_state` | `ping_pong_interfaces/RacketState` | Where the arm's racket really is and how it moves, in the `table` frame, for every measurement of the arm |
-| `/servo_node/delta_twist_cmds` | `geometry_msgs/TwistStamped` | How fast the arm should move its racket, in the `table` frame |
 
 A flight describes the ball at the time of its newest sight line, which is its stamp, and not at the
 time of sending. Its path has a point every 0.01 s from then on, so a receiver can look up any later
