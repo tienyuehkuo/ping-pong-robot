@@ -97,14 +97,15 @@ class ServedBall:
         if number != self.number:
             self._finish()
             self.number = number
-            self._put_back(ecm)
+            self.start = serve(number)
             self.pace.restart(now)
-        elif since_ready - number * SERVE_EVERY_S < HOLD_S:
-            self._set_motion(ecm, (0, 0, 0), (0, 0, 0))
+        position, velocity, spin = self.start
+        if since_ready - number * SERVE_EVERY_S < HOLD_S:
+            # Stopping it is not enough, because it would still sink a little in every step.
+            self._put(ecm, position, (0, 0, 0), (0, 0, 0))
         elif not self.flying:
             self.flying = True
-            position, velocity, spin = serve(number)
-            self._set_motion(ecm, velocity, spin)
+            self._put(ecm, position, velocity, spin)
             self._record(now, [*position, *velocity, *spin])
         else:
             self._record(now, push_ball(ecm, self.ball, self.air))
@@ -117,16 +118,11 @@ class ServedBall:
         self.ball = find_link(world, ecm, 'ball', 'link')
         self.ball.enable_velocity_checks(ecm, True)
 
-    def _put_back(self, ecm):
-        from gz.math import Pose3d
+    def _put(self, ecm, position, velocity, spin):
+        """Move the ball to a place, and let it go from there."""
+        from gz.math import Pose3d, Vector3d
 
-        position, _, _ = serve(self.number)
         self.model.set_world_pose_cmd(ecm, Pose3d(*map(float, position), 0, 0, 0))
-        self._set_motion(ecm, (0, 0, 0), (0, 0, 0))
-
-    def _set_motion(self, ecm, velocity, spin):
-        from gz.math import Vector3d
-
         self.ball.set_linear_velocity(ecm, Vector3d(*map(float, velocity)))
         self.ball.set_angular_velocity(ecm, Vector3d(*map(float, spin)))
 
