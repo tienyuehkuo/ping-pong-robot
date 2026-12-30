@@ -13,6 +13,7 @@ BALL_START_M = (-0.7, 0.1, 0.5)  # The add-on moves it from here to the first se
 CAMERA_VERTICAL_FOV_RAD = math.radians(58)
 CAMERA_RATE_HZ = 30
 CAMERA_WIDTH, CAMERA_HEIGHT = 640, 480
+CAMERA_COLOR = (0.7, 0.7, 0.72, 1)  # Light, to stand out from the dark room.
 SIDE_CAMERAS = {1: (0, 1), -1: (2, 3)}
 TOUCH_TOPICS = {name: f'/ping_pong/touches/{name}' for name in ('ball', 'table')}
 CAMERAS = [
@@ -122,6 +123,26 @@ def _ball():
     )
 
 
+def _camera_looks():
+    """A camera's body and lens. They end at its viewpoint, so it does not see itself."""
+    body = _box((0.05, 0.1, 0.06))
+    lens = '<cylinder><radius>0.02</radius><length>0.02</length></cylinder>'
+    return (
+        f'<visual name="body"><pose>-0.045 0 0 0 0 0</pose>{body}{_material(CAMERA_COLOR)}</visual>'
+        f'<visual name="lens"><pose>-0.01 0 0 0 {math.pi / 2:.9g} 0</pose>'
+        f'<geometry>{lens}</geometry>{_material((0.02, 0.02, 0.03))}</visual>'
+    )
+
+
+def _camera_stand(index):
+    """A post from the floor to the camera's body. Only to be seen: nothing can touch it."""
+    (x, y, z), (ahead, aside, _) = CAMERAS[index]
+    back = 0.045 / math.hypot(ahead, aside)
+    place = (x - back * ahead, y - back * aside, (z + FLOOR_Z_M) / 2)
+    size = (0.03, 0.03, z - FLOOR_Z_M)
+    return fixed_box(f'camera_{index}_stand', place, size, CAMERA_COLOR, solid=False)
+
+
 def _camera(index):
     position, direction = CAMERAS[index]
     pitch, yaw = camera_angles(direction)
@@ -129,6 +150,7 @@ def _camera(index):
     return (
         f'<model name="camera_{index}"><static>true</static>'
         f'<pose>{_numbers(position)} 0 {pitch:.9g} {yaw:.9g}</pose><link name="link">'
+        f'{_camera_looks()}'
         f'<sensor name="camera" type="camera"><topic>{camera_topic(index)}</topic>'
         f'<update_rate>{CAMERA_RATE_HZ}</update_rate><always_on>true</always_on><camera>'
         f'<horizontal_fov>{horizontal:.9g}</horizontal_fov>'
@@ -136,6 +158,7 @@ def _camera(index):
         '<format>R8G8B8</format>'
         '<anti_aliasing>0</anti_aliasing></image>'
         '<clip><near>0.05</near><far>30</far></clip></camera></sensor></link></model>'
+        f'{_camera_stand(index)}'
     )
 
 
