@@ -107,6 +107,21 @@ These hits are this accurate because the racket does exactly what it is told, wi
 and because the racket's bounciness and friction were measured earlier with practice balls on this same
 Gazebo table. A real arm lags and bends, and a real rubber has to be measured first.
 
+## The first rallies (2026-12-30)
+
+Two separate controllers played each other for 12 games of 10 s, on side 1 and side -1 in turn. In 11 games
+the ball was still in play at the end, after 13 or 14 returns. In one, the serve was not hit. The estimators
+noticed every hit of the opponent from the sight lines alone.
+
+The paths of 53 of these returns were recorded. The balls landed 1.2 cm (median) and 3.8 cm (largest) from
+the target. But in 47 of the 49 hits after the first return, the racket went 2 to 3 cm deep through the table
+on its way. So these long rallies do not show yet that a real robot could play them.
+
+Low balls are not the reason here: the ball was 26 to 33 cm above the table at the hit. A trial with 0.6 s of
+flight raised it to 33 to 38 cm, and still 42 of 50 went through. The racket swings back first, and with the
+upward speed of the hit that means down, see [above](#it-swings-back-first). Waiting before the swing would
+make it swing back less.
+
 ## Not solved: low balls
 
 In four of the recorded serves the ball is only 13 to 20 cm above the table at the hit, and the racket has to come
