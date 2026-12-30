@@ -34,14 +34,16 @@ def rally(contacts, receiver):
             continue
         if landed:
             if what != 'racket' or contact['side'] != receiver:
-                end = f'robot {receiver:+d} did not hit it'
+                end = f'until robot {receiver:+d} did not hit it'
                 break
             receiver, hit, landed = -receiver, True, False
         elif what == 'table' and receiver * x > 0:
             returns, landed = returns + hit, True
         elif what != 'racket' or contact['side'] != -receiver:  # One hit can touch twice.
-            end = f'robot {-receiver:+d} sent it to the wrong place' if hit else 'the serve was bad'
+            end = 'until the serve was bad'
+            if hit:
+                end = f'until robot {-receiver:+d} sent it to the wrong place'
             break
     else:
-        end = 'it was still in play'
-    return f'was returned {returns} times, until {end}'
+        end = 'and was still in play'
+    return f'was returned {returns} times, {end}'

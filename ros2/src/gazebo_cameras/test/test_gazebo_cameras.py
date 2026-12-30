@@ -288,8 +288,8 @@ def test_the_truth_is_saved_only_when_asked_for(cameras, tmp_path):
             ],
             '2 times, until robot +1 did not hit',
         ),
-        ([contact('table', 1), contact('racket', 1)], 'still in play'),
-        ([contact('floor', 1)], 'the serve was bad'),
+        ([contact('table', 1), contact('racket', 1)], '0 times, and was still in play'),
+        ([contact('floor', 1)], '0 times, until the serve was bad'),
     ],
 )
 def test_the_log_says_how_a_rally_went(contacts, words):
