@@ -1,8 +1,9 @@
 # Moving the racket to the ball
 
 The [swing planner](swing-planner.md) says where the racket must be at the hit, how it must face and
-how fast it must move. The racket path is the way there. It is built as plain C++ in
-`ros2/src/racket_path`. No node uses it yet, and no racket moves.
+how fast it must move. The racket path is the way there. It is plain C++ in `ros2/src/racket_path`,
+with a node around it that sends the path as points with times. No racket in Gazebo follows it yet. To
+watch it on the console, see [the ROS 2 demo](../demos/ros2-ball-observer.md).
 
 ## One smooth curve
 
