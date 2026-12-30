@@ -11,6 +11,7 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
 from rclpy.time import Time
 from sensor_msgs.msg import Image
 from trajectory_msgs.msg import MultiDOFJointTrajectory
@@ -20,6 +21,7 @@ from console.web_server import web_server
 
 CAMERAS = ('camera_1', 'camera_2')
 CHECK_WATCHERS_S = 0.1
+SHOW_PATH_EVERY_S = 1 / 30
 REMIND_EVERY_S = 5.0
 JPEG_QUALITY = 80
 STATUS_NAMES = {
@@ -134,6 +136,8 @@ class Console(Node):
         self.topics.append((self.listen_to_hits, [self.mind]))
         self.topics.append((self.listen_to_racket_paths, [self.mind]))
         self.listening = {}
+        self.unread_path = None
+        self.create_timer(SHOW_PATH_EVERY_S, self.show_newest_path)
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
         self.server = web_server(host, port, self.feeds)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -181,13 +185,24 @@ class Console(Node):
         )
 
     def listen_to_racket_paths(self):
-        # A newer path replaces the older ones.
+        # An arm gets a new path for each of its measurements, far more than anybody can see. So they
+        # stay packed until it is time to show the newest one.
         return self.create_subscription(
             MultiDOFJointTrajectory,
             'racket_path',
-            lambda path: self.mind.tell(racket_record(path, self.get_clock().now())),
+            self.keep_path,
             without_holding_up(depth=1),
+            raw=True,
         )
+
+    def keep_path(self, packed):
+        self.unread_path = packed
+
+    def show_newest_path(self):
+        if self.unread_path is not None:
+            path = deserialize_message(self.unread_path, MultiDOFJointTrajectory)
+            self.unread_path = None
+            self.mind.tell(racket_record(path, self.get_clock().now()))
 
     def on_sight_line(self, line):
         if line.camera not in self.cameras:

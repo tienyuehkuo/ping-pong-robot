@@ -61,6 +61,18 @@ Afterwards, stop the table:
 docker compose stop gazebo-table
 ```
 
+## The arm
+
+A simulated UR15 can follow `/racket_path` in its own Gazebo, still without table or ball:
+
+```sh
+docker compose --profile arm run --build --rm arm
+```
+
+`path_follower` sends the velocity that the newest path asks for, MoveIt Servo turns it into joint speeds, and
+`racket_sensor` reports the racket on `/racket_state`. If the velocities stop for 0.1 s, Servo stops the arm. The
+settings are in `ros2/src/ur15_arm/config`. [What was measured](../research/ur15-arm.md#one-loop-with-the-planner-2026-12-30).
+
 ## Topics
 
 | Topic | Type | Meaning |
@@ -69,7 +81,8 @@ docker compose stop gazebo-table
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 | `/hit` | `ping_pong_interfaces/Hit` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no hit |
-| `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent whenever that changes |
+| `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent when the goal or the racket's state is updated |
+| `/racket_state` | `ping_pong_interfaces/RacketState` | Where the racket really is and how it moves. The arm sends it for every measurement; the free rackets do not |
 
 A flight describes the ball at the time of its newest sight line, which is its stamp, and not at the
 time of sending. Its path has a point every 0.01 s from then on, so a receiver can look up any later

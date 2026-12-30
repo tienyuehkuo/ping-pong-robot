@@ -11,8 +11,8 @@ Start the arm alone, without table or ball:
 docker compose --profile arm run --build --rm arm
 ```
 
-The first build downloads 517 MB and needs about 2.6 GB. The arm listens on
-`/joint_trajectory_controller/joint_trajectory` and reports `/joint_states`. There is no window.
+The first build downloads 517 MB and needs about 2.6 GB. The arm holds a racket,
+moves it along `/racket_path` and reports it on `/racket_state`. There is no window.
 
 ## On paper (2026-12-30)
 
@@ -31,7 +31,7 @@ reached with one arm posture and a fixed angle of the handle. The others ask for
 Not included: collisions with the table or the arm itself, friction, and the inertia of the motors. The racket and
 its holder were assumed to weigh 300 g. The best places were beside the end of the table, with the base 60 cm above it.
 
-## In Gazebo (2026-12-30)
+## Sending joint angles (2026-12-30)
 
 10.5 s of a recorded rally with 6 hits were sent to the simulated arm as one motion. The arm stood on a 1.4 m stand
 and held nothing.
@@ -51,3 +51,43 @@ the allowed 0.2 rad. The racket is then up to 4.3 cm off at a hit, even after al
 sends the motion has to notice this itself.
 
 The standard controller refuses a whole motion that does not end at rest.
+
+## One loop with the planner (2026-12-30)
+
+The arm now gets only how fast its racket should move. Everything that knows the arm is on the arm's side:
+
+```text
+/hit ──→ racket path planner ── /racket_path ──→ path_follower ──→ MoveIt Servo ──→ joint speeds ──→ UR15
+                  ↑                                                                                   │
+                  └───────────── /racket_state ←── racket_sensor ←── /joint_states ───────────────────┘
+```
+
+- `path_follower` answers every racket state with the velocity that the newest path asks for 6 ms after the measurement,
+  because the simulated arm needs that long to obey. A real arm has its own delay. Nothing is corrected here.
+- `racket_sensor` finds the racket from the joints.
+- The [planner](racket-path.md#one-loop) starts every new path from that racket. This is the only correction.
+
+The planner and the arm ran together on the recorded hits of 21 s of a rally, 11 in all. The racket was
+found from the joints with separate formulas and compared with the hit that was asked for:
+
+| Pace | Off at the hit, median | Largest |
+|---|---|---|
+| As recorded, two runs | 0.2 cm | 0.8 cm |
+| Velocities interrupted for 0.15 s, back 0.25 s before the hit, two runs | 1.5 and 2.0 cm | 4.5 cm |
+| 1.3 times faster | 1.1 cm | 2.5 cm |
+| 1.6 times faster, more than the arm can do | 6.6 cm | 8.3 cm |
+
+At the recorded pace, the racket faced the right way within 0.1 degrees, and its speed was right within 0.03 m/s.
+
+- **One loop is enough at the recorded pace.**
+- **It catches up slowly.** Each new path starts from the speed that the racket really has. So after an interruption, and
+  near the limits of the joints, some of the error is left at the hit.
+- **Nothing notices a swing that is too fast.** Servo slows all joints together and does not report it.
+- **If `path_follower` or `racket_sensor` dies in the middle of a swing, the arm stops.** It keeps its last velocity for
+  0.1 s and stands still by 0.13 s.
+- **That stop needs a running clock.** When one program was frozen instead, the simulation's clock stood still for all of
+  ROS while the arm went on moving. It ended fully stretched, and Servo refused to move it out of that pose. Nothing
+  brings the arm back from there yet.
+
+All swings come from one recording. Gazebo's joints reach any speed up to their limit at once, so this does not show
+that the motors are strong enough. The arm met no table and no ball.

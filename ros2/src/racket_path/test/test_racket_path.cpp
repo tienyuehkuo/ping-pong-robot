@@ -99,4 +99,15 @@ TEST(RacketPath, AngularVelocityHasNoJumpNearHome)
   }
 }
 
+TEST(RacketPath, FindsTheTurnOfARacketThatIsSeen)
+{
+  for (const double angle : {0., 1e-5, 0.4, 2.5}) {
+    const Motion turn{angle * Vector3d(0, 0.6, 0.8), {1, -2, 3}, kZero};
+    const Motion found =
+      racket_path::turn_from(racket_path::rotation(turn.value), angular_velocity(turn));
+    EXPECT_LT((found.value - turn.value).norm(), 1e-9) << angle;
+    EXPECT_LT((found.velocity - turn.velocity).norm(), 1e-9) << angle;
+  }
+}
+
 }  // namespace

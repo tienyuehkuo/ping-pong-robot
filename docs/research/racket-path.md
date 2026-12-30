@@ -32,19 +32,59 @@ about where it was.
 While the axis of the turn changes, the real angular velocity is not just the velocity of those three
 numbers, because the order of rotations matters. A formula corrects this.
 
-## Following changing plans
+## One loop
 
-A new plan arrives with almost every picture. There is always one goal, and one path to it from where
-the racket is at that moment:
+The planner keeps answering one question: from where the racket is now, what is the smoothest way to the goal?
+The goal is the newest hit, or home if there is none.
 
-- With a hit, the goal is the hit. The way home after it is planned at once.
-- Without one, the goal is home, half a second away. Hearing "no hit" again does not start that half
-  second anew.
-- A new hit on the way home is followed at once.
+```text
+  /hit
+   │
+   ▼
+racket path planner ── /racket_path ──→ arm
+   ▲                                     │
+   └────────── /racket_state ────────────┘
+```
 
-Two rules protect this from bad messages. In the last 0.1 s before a hit, the goal no longer changes,
-and no new hit is begun. And a hit less than 0.3 s after the last one must be the same ball, so it is
-ignored.
+It plans again whenever one of the two is updated, the racket's state or the goal. There is no clock. So an error of
+the arm is not corrected separately: the next path simply starts where the racket really is. The planner knows
+nothing about the arm.
+
+A path starts at the measured racket, at the time of the measurement. That is already a few milliseconds ago when the
+path is planned. The arm looks up what the path wants at the moment its command takes effect, so the first few
+milliseconds are never used. Meanwhile the racket still follows the path before, but near their start both are almost
+the same.
+
+A measurement tells place, facing and speed, but no acceleration. That comes from the path before. If each
+path started without acceleration, the racket would hardly get going.
+
+If the racket was never measured, as the free rackets in Gazebo, it is taken to be on its path. Then only a new goal
+gives a new path.
+
+**It never plans a move shorter than 0.1 s**, because even a small one would need a large acceleration. From this follows:
+
+- In the last 0.1 s before a hit, the last path is carried out.
+- A hit that is closer than that is not begun.
+- At home, a measured racket is led gently back, always within the next 0.1 s.
+
+The way home after a hit takes half a second and is planned together with the hit. One more rule protects from late
+messages: a hit less than 0.3 s after the last one must be the same ball, so it is ignored.
+
+With a pretend racket and no arm, which is measured 500 times a second and where a path takes 10 ms to have
+an effect, the loop does this:
+
+| Racket | Off at the hit without the loop | With the loop |
+|---|---|---|
+| Pushed 5 cm away, 0.3 s before the hit | 5.0 cm | less than 0.01 cm |
+| Always moves at 98% of the asked speed | 1.2 cm | 0.4 cm |
+| At 90% | 5.9 cm | 2.7 cm |
+
+At 500 updates a second, the planner needed about a tenth of a core of a Mac. The web console shows only 30 paths a
+second, because showing all of them took almost a whole core.
+
+A slow racket still misses, because each new path starts from its low speed. Nothing notices when
+an arm cannot reach a hit in time, or when it stops telling where the racket is.
+[How it works with a simulated UR15](ur15-arm.md#one-loop-with-the-planner-2026-12-30).
 
 ## It swings back first
 
