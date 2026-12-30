@@ -41,6 +41,18 @@ def test_only_the_wanted_cameras_and_additions_are_there():
     assert not names & {'camera_0', 'camera_1'}
 
 
+def test_cameras_can_be_seen_but_not_touched():
+    for index, (place, _) in enumerate(world.CAMERAS):
+        camera = scene().find(f"model[@name='camera_{index}']")
+        stand = scene().find(f"model[@name='camera_{index}_stand']")
+        assert camera.find('link/visual') is not None
+        assert camera.find('link/collision') is None
+        assert stand.find('link/collision') is None
+        middle, height = numbers(stand.find('pose'))[2], numbers(stand.find('.//size'))[2]
+        assert middle - height / 2 == pytest.approx(world.FLOOR_Z_M)
+        assert middle + height / 2 == pytest.approx(place[2])
+
+
 def optical_axes(orientation):
     """Right, down and forward of a camera, from its orientation as x, y, z, w."""
     x, y, z, w = orientation
