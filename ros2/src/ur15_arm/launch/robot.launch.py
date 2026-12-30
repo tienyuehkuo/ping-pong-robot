@@ -14,7 +14,7 @@ def generate_launch_description():
     arm = get_package_share_path('ur15_arm') / 'launch' / 'arm.launch.py'
     return LaunchDescription([
         DeclareLaunchArgument(
-            'hit_balls', default_value='false',
+            'hit_balls', default_value='true',
             description='If false, the ball is only watched and the arm stays at home.'),
         IncludeLaunchDescription(str(controller), launch_arguments={
             'use_sim_time': 'true',

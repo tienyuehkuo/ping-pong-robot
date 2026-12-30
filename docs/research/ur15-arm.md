@@ -5,10 +5,10 @@ path as closely as it can. We use the **UR15** from Universal Robots, because it
 versions of ROS 2 and Gazebo: the description with masses and limits, the simulation, and a driver for the
 real arm with the same kind of interface.
 
-Start the arm at the table, with a ball and two cameras. It still only watches the ball:
+Let the arm return served balls at the table:
 
 ```sh
-docker compose --profile robot up --build
+docker compose --profile robot up --build hardware robot
 ```
 
 The first build downloads 517 MB and needs about 2.6 GB. The [demo guide](../demos/ros2-ball-observer.md#the-arm-at-the-table)
@@ -119,5 +119,42 @@ only 0.64 of real time, because that never makes up for a late step. So the add-
 Beyond the net, the cameras found 381 of 384 balls. The worst balls are those on the left, where the arm stands.
 The cameras have not been moved yet.
 
-**First try to hit.** With `hit_balls:=true`, the arm moved toward a ball and then stopped for good, with the racket 14 cm above the
-table. Servo reported an awkward posture. The cause has not been looked into, and no hit has been made.
+## Returning single serves (2026-12-30)
+
+The full controller played 62 different serves in two runs, from pictures to joint speeds. The simulation kept up with real
+time (0.998 or better). What happened was read from the simulator's own record, which the controller does not get:
+
+| Result | Serves |
+|---|---|
+| **Returned to the other half** | **48** |
+| Wide to the right, out of reach | 10 |
+| Low ball, racket stopped by the table's end | 3 |
+| Ball too low, so no swing was planned | 1 |
+
+The returns landed 1.1 and 1.3 cm (median of each run) from the target, and 42 of 48 within 6 cm. The worst was 42 cm off.
+
+**How the arm holds the racket matters more than where it stands.** At first, the racket was held at an angle to the
+wrist. The elbow then had to be almost straight for balls in the middle, and only 41 of the 62 serves came back. Now
+the handle points straight out of the wrist, and the elbow stays more bent. Other places for the arm were compared on
+paper, and the best ones in Gazebo:
+
+| Setup | First 31 serves | Other 31 serves |
+|---|---|---|
+| Racket at an angle to the wrist | 20 | 21 |
+| **Handle straight out of the wrist** | **22** | **26** |
+| The same, arm at (-1.3, 1.0, 0.3) | 22 | 26 |
+| Handle turned, arm at (-1.4, 1.0, 0.5) | 23 | |
+| Handle turned, arm on the right, at (-1.2, -1.0, 0.6) | 23 | |
+
+So the arm stayed where it was. On the right side, its elbow hit its own stand. With the elbow held high instead, it was too slow
+on paper. The price of the new angle is torque: on paper, a typical rally swing needs 80% of the limit instead of 63%.
+Rallies were not played with the new angle.
+
+**Why it got stuck before.** A ball on the right stretched the elbow completely. In that pose, Servo refuses every
+motion, even the way back. Now a joint limit in `servo.yaml` keeps the elbow bent by about 10 degrees. The arm still
+misses such balls, but it always came home.
+
+**The racket touched the table's end** in 8 of the 48 returns, before low balls. A real arm would hit the table with
+force. This is not solved.
+
+In this test, the racket's bounce and friction are those of the free rackets, and its radius is 8 cm instead of 12.

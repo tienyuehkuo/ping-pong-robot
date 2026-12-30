@@ -26,9 +26,10 @@ services:
     working_dir: /ros2
     command: ["bash"]
 
-  # A UR15 at the table, in two containers: docker compose --profile robot up --build
+  # A UR15 at the table, in two containers: docker compose --profile robot up --build hardware robot
   # `hardware` simulates the table, the ball, two cameras and the arm. Only pictures, joints and
-  # the time leave it. What the ball really did goes to results/ball_at_table.jsonl.
+  # the time leave it. What the ball really did, and what touched it, goes to
+  # results/ball_at_table.jsonl.
   hardware:
     profiles: ["robot"]
     build:
@@ -40,6 +41,7 @@ services:
     environment:
       GZ_IP: 127.0.0.1  # Gazebo's own messages stay inside; only ROS goes out.
       PING_PONG_TRUTH_FILE: /results/ball_at_table.jsonl
+      PYTHONPATH: /src
     volumes:
       - ./ros2:/ros2:ro
       - ./src:/src:ro
@@ -51,7 +53,7 @@ services:
       - >-
         colcon --log-base /tmp/log build --base-paths /ros2/src --build-base /tmp/build
         --install-base /tmp/install --packages-select ur15_with_racket simulated_robot
-        && source /tmp/install/setup.bash && export PYTHONPATH=/src:$$PYTHONPATH
+        && source /tmp/install/setup.bash
         && exec ros2 launch simulated_robot hardware.launch.py
 
   # `robot` is what would run on the robot's own computer: the controller and the arm's side.

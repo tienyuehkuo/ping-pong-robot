@@ -2,8 +2,8 @@
 
 Gazebo's own physics handles gravity and every contact. `push_ball` adds the force of the air.
 `ServedBall` is a Gazebo add-on that serves one ball after another toward the robot on side -1, and keeps
-the simulation at the pace of real time. What
-the ball really did goes to a file if one is asked for, and never to a controller.
+the simulation at the pace of real time. What the ball really did, and what touched it or the
+table, goes to a file if one is asked for, and never to a controller.
 """
 
 import json
@@ -12,6 +12,7 @@ import time
 
 from ping_pong_sim.physics.ball_physics import Aerodynamics
 from ping_pong_sim.scenarios.serves import launch
+from ping_pong_sim.simulation.gazebo_touches import Touches
 
 TRUTH_FILE = 'PING_PONG_TRUTH_FILE'
 FIRST_SERVE_S = 15.0  # An arm needs this long to get ready.
@@ -81,6 +82,7 @@ class ServedBall:
         self.number = -1  # The serve that is being played.
         self.flying = False
         self.path = []
+        self.touches = Touches()
 
     def configure(self, world, _sdf, _ecm, _events):
         self.world = world
@@ -104,11 +106,17 @@ class ServedBall:
             # Stopping it is not enough, because it would still sink a little in every step.
             self._put(ecm, position, (0, 0, 0), (0, 0, 0))
         elif not self.flying:
-            self.flying = True
+            self.flying = self.above_table = True
+            self.touches.listen_to('ball')
             self._put(ecm, position, velocity, spin)
             self._record(now, [*position, *velocity, *spin])
         else:
-            self._record(now, push_ball(ecm, self.ball, self.air))
+            state = push_ball(ecm, self.ball, self.air)
+            self._record(now, state)
+            if self.above_table and state[2] < 0:
+                # A ball lying on the floor touches it in every step, which would slow us down.
+                self.above_table = False
+                self.touches.ignore('ball')
 
     def _connect(self, ecm):
         from gz.sim import Model, World
@@ -117,6 +125,7 @@ class ServedBall:
         self.model = Model(world.model_by_name(ecm, 'ball'))
         self.ball = find_link(world, ecm, 'ball', 'link')
         self.ball.enable_velocity_checks(ecm, True)
+        self.touches.connect()
 
     def _put(self, ecm, position, velocity, spin):
         """Move the ball to a place, and let it go from there."""
@@ -131,10 +140,16 @@ class ServedBall:
 
     def _finish(self):
         """Write down what the last ball really did."""
+        touches = self.touches.take(since_s=self.path[0][0]) if self.path else []
         if self.path and self.truth_file:
             path = [[round(value, 5) for value in row] for row in self.path[::WRITE_EVERY_STEPS]]
             truth = json.dumps(
-                dict(serve=self.number, path=path, largest_lag_s=self.pace.largest_lag_s)
+                dict(
+                    serve=self.number,
+                    path=path,
+                    touches=touches,
+                    largest_lag_s=self.pace.largest_lag_s,
+                )
             )
             with open(self.truth_file, 'a') as file:
                 file.write(truth + '\n')

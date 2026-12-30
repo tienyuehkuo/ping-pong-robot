@@ -35,7 +35,7 @@ def table_and_arm():
     world = Path(tempfile.mkdtemp()) / 'table.sdf'
     world.write_text(world_sdf(
         cameras=SIDE_CAMERAS[SIDE], step_s=STEP_S, rackets=(), additions=ADD_ONS + arm_stand(),
-        speed=0))  # As fast as it can, because the ball's add-on keeps time.
+        report_touches=True, speed=0))  # As fast as it can, because the ball's add-on keeps time.
     return IncludeLaunchDescription(
         str(get_package_share_path('ur_simulation_gz') / 'launch' / 'ur_sim_control.launch.py'),
         launch_arguments={
