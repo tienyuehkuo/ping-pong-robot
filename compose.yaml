@@ -42,10 +42,10 @@ services:
     environment:
       GZ_IP: 127.0.0.1  # Gazebo's own messages stay inside; only ROS goes out.
       PING_PONG_TRUTH_FILE: /results/ball_at_table.jsonl
-      PYTHONPATH: /src
+      PYTHONPATH: /simulation
     volumes:
       - ./ros2:/ros2:ro
-      - ./src:/src:ro
+      - ./simulation:/simulation:ro
       - ./results:/results
     # It builds in its own folders, so that it does not disturb the build of `robot`.
     command:

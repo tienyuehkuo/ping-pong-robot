@@ -16,7 +16,7 @@ from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
-from ping_pong_sim.simulation.gazebo_world import SIDE_CAMERAS, camera_topic, fixed_box, world_sdf
+from simulated_table.world import SIDE_CAMERAS, camera_topic, fixed_box, world_sdf
 
 STEP_S = 0.0005
 FLOOR_Z_M = -0.76
@@ -25,7 +25,7 @@ STAND_WIDTH_M = 0.2
 ADD_ONS = """
 <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
 <plugin filename="gz-sim-python-system-loader-system" name="gz::sim::systems::PythonSystemLoader">
-  <module_name>ping_pong_sim.simulation.gazebo_ball</module_name>
+  <module_name>simulated_table.ball</module_name>
 </plugin>
 """
 
@@ -60,9 +60,7 @@ def table(robots):
     world = Path(tempfile.mkdtemp()) / 'table.sdf'
     world.write_text(world_sdf(
         cameras=[index for robot in robots for index in SIDE_CAMERAS[robot.side]],
-        step_s=STEP_S, rackets=(), report_touches=True,
-        additions=ADD_ONS + ''.join(arm_stand(robot) for robot in robots),
-        speed=0))  # As fast as it can, because the ball's add-on keeps time.
+        step_s=STEP_S, additions=ADD_ONS + ''.join(arm_stand(robot) for robot in robots)))
     gazebo = get_package_share_path('ros_gz_sim') / 'launch' / 'gz_sim.launch.py'
     return IncludeLaunchDescription(
         str(gazebo), launch_arguments={'gz_args': f'-s -r -v 4 {world}'}.items())
