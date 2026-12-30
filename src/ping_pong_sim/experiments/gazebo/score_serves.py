@@ -1,5 +1,7 @@
 """Print the score of the arm at the table, from the simulator's own record.
 
+Needs only the standard library, so that it also runs in the container of the simulator:
+
     python -m ping_pong_sim.experiments.gazebo.score_serves results/ball_at_table.jsonl
 """
 
