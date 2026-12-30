@@ -63,13 +63,13 @@ docker compose stop gazebo-table
 
 ## The arm at the table
 
-A simulated UR15 stands at the table while balls are served. It holds the racket at home and does not hit yet:
+A simulated UR15 returns served balls, one every 4 seconds, if it can reach them:
 
 ```sh
-docker compose --profile robot up --build
+docker compose --profile robot up --build hardware robot
 ```
 
-The page is at http://localhost:8778. There are two containers, split as they would be with real hardware:
+The page is at http://localhost:8778. To let the arm only watch, start `robot.launch.py` with `hit_balls:=false`. There are two containers, split as they would be with real hardware:
 
 | Container | What it runs | What it sends |
 |---|---|---|
@@ -82,7 +82,7 @@ The page is at http://localhost:8778. There are two containers, split as they wo
 - What the ball really did is never sent. `hardware` writes it to `results/ball_at_table.jsonl`, which `robot`
   cannot open.
 
-[What was measured](../research/ur15-arm.md#at-the-table-2026-12-30).
+[What was measured](../research/ur15-arm.md#returning-single-serves-2026-12-30).
 
 ## Topics
 

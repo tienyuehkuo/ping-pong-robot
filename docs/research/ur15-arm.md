@@ -5,10 +5,10 @@ path as closely as it can. We use the **UR15** from Universal Robots, because it
 versions of ROS 2 and Gazebo: the description with masses and limits, the simulation, and a driver for the
 real arm with the same kind of interface.
 
-Start the arm at the table, with a ball and two cameras. It still only watches the ball:
+Let the arm return served balls at the table:
 
 ```sh
-docker compose --profile robot up --build
+docker compose --profile robot up --build hardware robot
 ```
 
 The first build downloads 517 MB and needs about 2.6 GB. The [demo guide](../demos/ros2-ball-observer.md#the-arm-at-the-table)
@@ -119,5 +119,29 @@ only 0.64 of real time, because that never makes up for a late step. So the add-
 Beyond the net, the cameras found 381 of 384 balls. The worst balls are those on the left, where the arm stands.
 The cameras have not been moved yet.
 
-**First try to hit.** With `hit_balls:=true`, the arm moved toward a ball and then stopped for good, with the racket 14 cm above the
-table. Servo reported an awkward posture. The cause has not been looked into, and no hit has been made.
+## Returning single serves (2026-12-30)
+
+The full controller played 31 different serves in a row, from pictures to joint speeds. The simulation kept up with real time (0.998).
+What happened was read from the simulator's own record, which the controller does not get:
+
+| Result | Serves |
+|---|---|
+| **Returned to the other half** | **20** |
+| Out of reach: 8 missed, 1 hit too weakly | 9 |
+| Swing too fast for a joint | 1 |
+| Ball too low, so no swing was planned | 1 |
+
+The returns landed 1.7 cm (median) from the target, and 17 of 20 within 6 cm. The other three were 13, 19 and 32 cm off.
+
+**The arm reaches only the left half.** It stands on the left, 80 cm from the middle. At the hit line it needs an almost
+straight elbow for balls in the middle, and cannot get to balls on the right at all. Its place was chosen for
+recorded rallies, where most balls came near the middle.
+
+**Why it got stuck before.** A ball on the right stretched the elbow completely. In that pose, Servo refuses every
+motion, even the way back. The table had nothing to do with it. Now a joint limit in `servo.yaml` keeps the elbow bent by about 11
+degrees. The arm still misses such balls, but it always came home.
+
+**The racket touched the table's end** in 4 of the 20 returns, before low balls. A real
+arm would hit the table with force. This is not solved.
+
+In this test, the racket's bounce and friction are those of the free rackets, and its radius is 8 cm instead of 12.

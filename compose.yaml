@@ -26,7 +26,7 @@ services:
     working_dir: /ros2
     command: ["bash"]
 
-  # A UR15 at the table, in two containers: docker compose --profile robot up --build
+  # A UR15 at the table, in two containers: docker compose --profile robot up --build hardware robot
   # `hardware` simulates the table, the ball, two cameras and the arm. Only pictures, joints and
   # the time leave it. What the ball really did goes to results/ball_at_table.jsonl.
   hardware:
