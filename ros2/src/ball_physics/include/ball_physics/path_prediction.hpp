@@ -7,6 +7,10 @@
 namespace ball_physics
 {
 
+/// From the middle of the table to its edges, in metres.
+constexpr double kHalfTableLength = 1.37;
+constexpr double kHalfTableWidth = 0.7625;
+
 /// Where the ball is after some time, and what happened on the way.
 struct Travel
 {

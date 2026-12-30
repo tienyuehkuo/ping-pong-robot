@@ -22,6 +22,7 @@ h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
 h2 span { font-weight: 400; }
 canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; }
 #table { height: 100%; min-height: 360px; aspect-ratio: auto; cursor: grab; touch-action: none; }
+#table.aiming { cursor: crosshair; }
 #table:active { cursor: grabbing; }
 </style>
 </head>
@@ -36,8 +37,14 @@ canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; 
 <label class="return"><input id="return" type="checkbox" checked> Planned return</label>
 <label class="racket"><input id="racket" type="checkbox" checked> Racket and its path</label>
 </div>
+<div class="options">
+<span>Target: click the other half of the table</span>
+<label>Flight time <input id="flightTime" type="range" min="0.3" max="1" step="0.05" value="0.5"> <output></output> s</label>
+<label>Topspin <input id="topspin" type="range" min="-100" max="100" step="10" value="0"> <output></output> rad/s</label>
+<label>Sidespin <input id="sidespin" type="range" min="-100" max="100" step="10" value="0"> <output></output> rad/s</label>
+</div>
 <main>
-<canvas id="table" title="Drag to turn, scroll to zoom, double-click to reset"></canvas>
+<canvas id="table" title="Drag to turn, scroll to zoom, double-click beside the other half to reset. Click the other half to aim there."></canvas>
 <div class="cameras">
 <section><h2>Camera 1 <span></span></h2><canvas data-camera="camera_1" data-color="#00e5ff"></canvas></section>
 <section><h2>Camera 2 <span></span></h2><canvas data-camera="camera_2" data-color="#ffe14d"></canvas></section>
@@ -53,6 +60,8 @@ const OLDEST_ALPHA = 0.15;
 const TABLE_X = 1.37, TABLE_Y = 0.7625, NET_Y = 0.915, NET_Z = 0.1525;
 const BALL_RADIUS = 0.02, RACKET_WIDTH = 0.2, RACKET_HEIGHT = 0.14;
 // Lengths of the arrows: metres for each metre per second, and for each radian per second.
+const TARGET_RADIUS = 0.06, TARGET_COLOR = '#ffffff';
+const CLICK_PX = 4;  // a pointer that moves further is dragging
 const VELOCITY_LENGTH = 0.1, SPIN_LENGTH = 0.005;
 const FIRST_VIEW = {turn: 255 * Math.PI / 180, rise: 25 * Math.PI / 180, distance: 7};
 const FOCAL = 1.5;  // in heights of the canvas
@@ -110,6 +119,25 @@ const parts = Object.fromEntries(['path', 'velocity', 'spin', 'hit', 'return', '
   const input = document.getElementById(name);
   return [name, {input, color: getComputedStyle(input.parentElement).getPropertyValue('--color').trim()}];
 }));
+
+// How the ball should fly to the target. The place comes from a click on the table.
+const wishes = ['flightTime', 'topspin', 'sidespin'].map(name => document.getElementById(name));
+
+function showWishes() {
+  for (const input of wishes) input.parentElement.querySelector('output').value = input.value;
+}
+
+function setWishes({flight_time_s, spin}) {
+  [flight_time_s, spin[1], spin[2]].forEach((value, i) => { wishes[i].value = value; });
+  showWishes();
+}
+
+async function sendTarget({x, y}) {
+  const [flight_time_s, topspin, sidespin] = wishes.map(input => Number(input.value));
+  const body = JSON.stringify({x, y, flight_time_s, spin: [0, topspin, sidespin]});
+  const answer = await fetch('/target', {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
+  if (!answer.ok) throw new Error(answer.statusText);
+}
 
 class CameraView {
   constructor(section) {
@@ -212,17 +240,30 @@ class TableView {
     this.hit = null;  // The hit planner's.
     this.racket = null;  // Where the arm's racket was measured last.
     this.racketPath = null;  // The racket path planner's newest answer, and when it arrived.
+    this.aimed = null;  // The target that the hit planner uses.
+    this.wanted = null;  // The place asked for, until the hit planner uses it.
     this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0, hits: 0, planned: 0, rackets: 0, racketPaths: 0};
     this.reset();
-    canvas.addEventListener('pointerdown', event => canvas.setPointerCapture(event.pointerId));
+    let pressed = null;
+    canvas.addEventListener('pointerdown', event => {
+      canvas.setPointerCapture(event.pointerId);
+      pressed = event.button === 0 ? [event.clientX, event.clientY] : null;
+    });
+    canvas.addEventListener('pointerup', event => {
+      const place = this.otherHalf(event);
+      const still = pressed && Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) < CLICK_PX;
+      pressed = null;
+      if (place && still) this.want(place);
+    });
     canvas.addEventListener('pointermove', event => {
+      canvas.classList.toggle('aiming', !event.buttons && this.otherHalf(event) !== null);
       if (event.buttons) this.move({turn: -event.movementX * 0.005, rise: event.movementY * 0.005});
     });
     canvas.addEventListener('wheel', event => {
       event.preventDefault();
       this.move({zoom: Math.exp(event.deltaY * 0.001)});
     }, {passive: false});
-    canvas.addEventListener('dblclick', () => this.reset());
+    canvas.addEventListener('dblclick', event => { if (!this.otherHalf(event)) this.reset(); });
   }
 
   reset() {
@@ -255,6 +296,27 @@ class TableView {
   project(point) {
     const offset = along(point, this.eye, -1), scale = FOCAL * this.canvas.height / dot(offset, this.forward);
     return [this.canvas.width / 2 + scale * dot(offset, this.right), this.canvas.height / 2 - scale * dot(offset, this.up)];
+  }
+
+  // The place on the opponent's half under the pointer, or null if it points elsewhere.
+  otherHalf(event) {
+    if (!this.eye) return null;
+    const box = this.canvas.getBoundingClientRect(), scale = FOCAL * box.height;
+    const right = (event.clientX - box.left - box.width / 2) / scale;
+    const up = (box.top + box.height / 2 - event.clientY) / scale;
+    const direction = along(along(this.forward, this.right, right), this.up, up);
+    const distance = -this.eye[2] / direction[2];
+    const [x, y] = along(this.eye, direction, distance);
+    return distance > 0 && x > 0 && x <= TABLE_X && Math.abs(y) <= TABLE_Y ? {x, y} : null;
+  }
+
+  want(place) {
+    this.wanted = place;
+    this.changed = true;
+    sendTarget(place).catch(() => {
+      if (this.wanted === place) this.wanted = null;
+      this.changed = true;
+    });
   }
 
   // The ends on the canvas of a line from one distance to another, or null if all of it is behind the eye.
@@ -326,6 +388,10 @@ class TableView {
     } else if (record.kind === 'racket') {
       this.racket = record;
       this.stats.rackets += 1;
+    } else if (record.kind === 'aim') {
+      this.aimed = record;
+      this.wanted = null;
+      setWishes(record);
     } else {
       this.racketPath = {...record, arrived: performance.now()};
       this.stats.racketPaths += 1;
@@ -352,6 +418,14 @@ class TableView {
     this.paint.beginPath();
     this.paint.arc(...this.project(ball), Math.max(radius, 5 * devicePixelRatio), 0, 2 * Math.PI);
     this.paint.fill();
+  }
+
+  // A filled mark where the robot aims, and an empty one where it was asked to aim next.
+  drawTarget() {
+    this.paint.lineWidth = 2.5 * devicePixelRatio;
+    for (const [target, fill] of [[this.aimed, TARGET_COLOR + '66'], [this.wanted, '#0000']]) {
+      if (target) this.drawFlat(ring([target.x, target.y, 0], TARGET_RADIUS), fill, TARGET_COLOR);
+    }
   }
 
   // The racket at the moment of the hit with its velocity, and the ball's way from there to the
@@ -447,6 +521,8 @@ class TableView {
     this.drawRacket(false);
     this.paint.lineWidth = devicePixelRatio;
     this.drawTable();
+    this.drawTarget();
+    this.paint.lineWidth = devicePixelRatio;
     this.stats.lines = this.drawSightLines(true);
     this.drawCameras();
     this.drawHit();
@@ -469,6 +545,16 @@ document.getElementById('clear').addEventListener('click', () => {
 });
 const table = new TableView(document.getElementById('table'));
 for (const {input} of Object.values(parts)) input.addEventListener('input', () => { table.changed = true; });
+
+showWishes();
+for (const input of wishes) {
+  input.addEventListener('input', showWishes);
+  // The place stays the same.
+  input.addEventListener('change', () => {
+    const place = table.wanted ?? table.aimed;
+    if (place) table.want(place);
+  });
+}
 
 // The circles and the 3D lines show the same sight lines, so they always change together.
 function redrawLines() {

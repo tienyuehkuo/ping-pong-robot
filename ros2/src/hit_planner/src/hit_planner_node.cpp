@@ -1,6 +1,7 @@
 #include "hit_planner/hit_planner_node.hpp"
 
 #include <stdexcept>
+#include <utility>
 #include <variant>
 
 #include <rclcpp_components/register_node_macro.hpp>
@@ -66,12 +67,57 @@ HitPlannerNode::HitPlannerNode(const rclcpp::NodeOptions & options)
   shots_(read_shots(*this, flight_)),
   target_(read_target(*this))
 {
-  check(target_);
+  shots_.check(target_);
   // An older flight or hit is of no use once there is a newer one.
   const auto newest = rclcpp::QoS(rclcpp::KeepLast(1)).reliable();
   publisher_ = create_publisher<HitMessage>("hit", newest);
-  subscription_ = create_subscription<Flight>(
-    "flight", newest, [this](const Flight & flight) {publisher_->publish(answer(flight));});
+  aim_ = create_publisher<TargetMessage>("aim", rclcpp::QoS(newest).transient_local());
+  tell_aim();
+  flights_ = create_subscription<Flight>(
+    "flight", newest, [this](const Flight & flight) {plan(flight);});
+  targets_ = create_subscription<TargetMessage>(
+    "target", newest, [this](const TargetMessage & message) {aim(message);});
+}
+
+void HitPlannerNode::plan(const Flight & flight)
+{
+  const HitMessage message = answer(flight);
+  publisher_->publish(message);
+  hit_is_planned_ = message.status == HitMessage::PLANNED;
+  take_waiting_target();
+}
+
+void HitPlannerNode::aim(const TargetMessage & message)
+{
+  const Target target{.x = message.x, .y = message.y,
+    .flight_time_s = message.flight_time_s, .spin = to_vector(message.spin)};
+  try {
+    shots_.check(target);
+  } catch (const std::invalid_argument & error) {
+    RCLCPP_WARN(get_logger(), "kept the old target, because %s", error.what());
+    return;
+  }
+  waiting_target_ = target;
+  take_waiting_target();
+}
+
+void HitPlannerNode::take_waiting_target()
+{
+  if (waiting_target_ && !hit_is_planned_) {
+    target_ = *std::exchange(waiting_target_, std::nullopt);
+    RCLCPP_INFO(get_logger(), "now aiming at (%.2f, %.2f)", target_.x, target_.y);
+    tell_aim();
+  }
+}
+
+void HitPlannerNode::tell_aim() const
+{
+  TargetMessage message;
+  message.x = target_.x;
+  message.y = target_.y;
+  message.flight_time_s = target_.flight_time_s;
+  message.spin = to_message<Vector3>(target_.spin);
+  aim_->publish(message);
 }
 
 HitPlannerNode::HitMessage HitPlannerNode::answer(const Flight & flight) const

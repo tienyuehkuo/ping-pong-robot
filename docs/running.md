@@ -75,6 +75,25 @@ program in `hardware`, `arm_cable`, connects each arm to its own robot's network
   times real time, mostly because the processor draws four cameras. The controllers follow the simulated time, so they
   get more time to think than with real hardware. Do not take two-arm results as proof of real-time play.
 
+## Aim somewhere else
+
+A robot returns balls to the middle of the other half until it gets another target. Click the other half in
+the [console](#the-console)'s 3D view to aim there, and set the flight time and the spin with the sliders above it.
+The filled white mark is where the robot aims. An empty one is a new target that still waits.
+
+A program can send a target on `/target`. While `robot` is running, let it aim for its opponent's right corner:
+
+```sh
+docker compose exec robot bash -c "source install/setup.bash && ros2 topic pub --once -w 1 --keep-alive 3 /target ping_pong_interfaces/msg/Target '{x: 1.0, y: 0.4, flight_time_s: 0.5}'"
+```
+
+- The place is in the robot's own table frame: x toward the opponent, from 0 to 1.37 m, and y to the left, up to
+  0.76 m to each side. A target off the opponent's half is refused, and the log says why.
+- `flight_time_s` is needed, and at most 1 s. Longer means higher. `spin` can be added, and is only a wish.
+- A new target waits while a hit is planned, because the arm may be swinging already. It counts from the next ball on.
+- Without `--keep-alive 3`, the command ends before its message has left.
+- With two robots, each has its own `/target`. Use `robot_2` in the command for the other one.
+
 ## Build and test by hand
 
 ```sh
@@ -108,6 +127,8 @@ docker compose exec robot bash -c "source install/setup.bash && ros2 topic echo 
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 | `/hit` | `ping_pong_interfaces/Hit` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no hit |
+| `/target` | `ping_pong_interfaces/Target` | Where returned balls should land, after how long and with which spin. The console sends it |
+| `/aim` | `ping_pong_interfaces/Target` | The target that the planner uses now. New listeners get it at once |
 | `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent when the goal or the racket's state is updated |
 | `/racket_state` | `ping_pong_interfaces/RacketState` | Where the racket really is and how it moves. The arm sends it for every measurement |
 
@@ -140,7 +161,8 @@ and they refuse to start without them:
 - `physics.yaml`: two numbers for the air and two for the table, measured in earlier experiments with this table.
   Both nodes read this one file, so they cannot disagree.
 - `flight_estimator.yaml`: the usual camera error and the floor's height.
-- `hit_planner.yaml`: the racket's rubber, the hit line, the target and the clearance over the net.
+- `hit_planner.yaml`: the racket's rubber, the hit line, the clearance over the net, and the target until one
+  arrives on `/target`.
 - `racket_path_planner.yaml`: the racket's home, and how far ahead a new path starts.
 
 How they work: [planning a hit](design/hit-planner.md),
@@ -172,7 +194,9 @@ line in the 3D view, and as a circle where the ball was in the picture.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
 - **Clear** forgets all of them, the flight, the plan, the racket and its path.
-- In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
+- A click on the other half of the table sets the [target](#aim-somewhere-else). The sliders for it follow the target
+  that the planner uses. **Clear** does not change it.
+- In the 3D view, drag to turn, scroll to zoom and double-click beside the other half to reset. Each line starts at
   its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
   like railway tracks, so they can seem to stop. The tabletop hides what is below it.
 - One camera cannot tell how far away the ball is. It is where lines of both cameras from the
@@ -182,13 +206,14 @@ line in the 3D view, and as a circle where the ball was in the picture.
 
 The console is made never to hold up the controller:
 
-- It runs in its own process and only listens.
+- It runs in its own process. It only listens, except that it sends the target you choose.
 - It takes the newest picture and skips the rest if it is slow. It asks for the last 100
   answers. Nothing lost is sent again for it, so a frozen console does not make the cameras or
   observers hold on to anything.
 - It receives pictures only while a page is open.
 
-It has no password. Compose opens it only to this computer (`127.0.0.1`).
+It has no password. Compose opens it only to this computer (`127.0.0.1`). Whoever can open it can
+change the target.
 
 ## Shared memory
 

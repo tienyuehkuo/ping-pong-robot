@@ -16,7 +16,7 @@ constexpr double kNetHeight = 0.1525;  // metres above the table, at x = 0
 struct NetRule
 {
   double clearance;         // At least this much air between the net and the ball, in metres.
-  double longest_flight_s;  // Do not make the flight longer than this to get over the net.
+  double longest_flight_s;  // No flight may take longer, also not to get over the net.
 };
 
 struct Shot
@@ -37,8 +37,13 @@ public:
 
   /// `arriving` is the ball just before the hit, on our side. Takes the target's flight time, or
   /// else the shortest longer one that gets the ball over the net. Returns nothing if there is
-  /// none. Throws std::invalid_argument if the target is not on the other side or makes no sense.
+  /// none. Throws std::invalid_argument if the target does not pass the check.
   std::optional<Shot> plan(const ball_physics::Ball & arriving, Target target) const;
+
+  /// Throws std::invalid_argument if the target is not on the other side, makes no sense, or asks
+  /// for more than the longest flight. The time to plan a shot grows with its flight, so a very
+  /// long one would block the planner.
+  void check(const Target & target) const;
 
 private:
   bool is_over_net(const Hit & hit, double flight_time_s) const;

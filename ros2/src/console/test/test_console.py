@@ -7,15 +7,15 @@ import json
 import threading
 import time
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import Flight, Hit, RacketState, SightLine
+from ping_pong_interfaces.msg import Flight, Hit, RacketState, SightLine, Target
 import pytest
 import rclpy
 from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
-from rclpy.qos import HistoryPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile
 from geometry_msgs.msg import Point, Transform
 from sensor_msgs.msg import Image
 from trajectory_msgs.msg import MultiDOFJointTrajectory, MultiDOFJointTrajectoryPoint
@@ -45,8 +45,13 @@ def robot():
     console.planner = cameras.create_publisher(Hit, 'hit', 1)
     console.racket = cameras.create_publisher(MultiDOFJointTrajectory, 'racket_path', 1)
     console.arm = cameras.create_publisher(RacketState, 'racket_state', 1)
+    lasting = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    console.aim = cameras.create_publisher(Target, 'aim', lasting)
+    console.heard_targets = []
+    cameras.create_subscription(Target, 'target', console.heard_targets.append, 1)
     executor = SingleThreadedExecutor()
     executor.add_node(console)
+    executor.add_node(cameras)
     spinning = threading.Thread(target=executor.spin, daemon=True)
     spinning.start()
     yield console
@@ -264,6 +269,44 @@ def test_rackets_and_paths_are_thinned_out_but_the_last_ones_are_shown(robot):
     for numbers in shown.values():
         assert len(numbers) < sent / 4
         assert numbers == sorted(numbers)
+
+
+def send(robot, body, address='/target', kind='application/json'):
+    order = Request(robot.address + address, body.encode(), {'Content-Type': kind})
+    with urlopen(order, timeout=5) as answer:
+        return answer.status
+
+
+def test_a_page_can_set_the_target(robot):
+    wait_until(lambda: robot.targets.get_subscription_count() == 1)
+    target = dict(x=1, y=-0.25, flight_time_s=0.5, spin=[0, 50, -20])
+    assert send(robot, json.dumps(target)) == 204
+    wait_until(lambda: robot.heard_targets)
+    heard = robot.heard_targets[0]
+    assert (heard.x, heard.y, heard.flight_time_s) == (1.0, -0.25, 0.5)
+    assert (heard.spin.x, heard.spin.y, heard.spin.z) == (0.0, 50.0, -20.0)
+
+
+def test_orders_that_make_no_sense_are_refused(robot):
+    good = json.dumps(dict(x=1, y=0, flight_time_s=0.5, spin=[0, 0, 0]))
+    for body in ('', 'x', '[]', '{}', good.replace('[0, 0, 0]', '[0]'), ' ' * 20_000 + good):
+        with pytest.raises(HTTPError, match='400'):
+            send(robot, body)
+    with pytest.raises(HTTPError, match='404'):
+        send(robot, good, address='/mind')
+    # Another website could send this type.
+    with pytest.raises(HTTPError, match='415'):
+        send(robot, good, kind='text/plain')
+    time.sleep(0.2)
+    assert not robot.heard_targets
+
+
+def test_every_page_learns_the_aim_even_if_it_opens_later(robot):
+    robot.aim.publish(Target(x=0.5, y=0.25, flight_time_s=0.5))
+    expected = dict(kind='aim', x=0.5, y=0.25, flight_time_s=0.5, spin=[0.0, 0.0, 0.0])
+    for _ in range(2):
+        with urlopen(f'{robot.address}/mind', timeout=5) as stream:
+            assert read(stream)[0] == expected
 
 
 def test_a_slow_page_skips_pictures_but_not_answers():

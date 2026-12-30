@@ -6,6 +6,8 @@
 
 #include <Eigen/Geometry>
 
+#include "ball_physics/path_prediction.hpp"
+
 namespace hit_planner
 {
 
@@ -35,6 +37,11 @@ void check(const Target & target)
   }
   if (!(target.x > 0)) {
     throw std::invalid_argument("the target must be on the other side, where x is positive");
+  }
+  if (target.x > ball_physics::kHalfTableLength ||
+    std::abs(target.y) > ball_physics::kHalfTableWidth)
+  {
+    throw std::invalid_argument("the target must be on the table");
   }
   if (!(target.flight_time_s > 0) || !std::isfinite(target.flight_time_s)) {
     throw std::invalid_argument("the ball needs time to fly to the target");

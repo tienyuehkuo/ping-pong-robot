@@ -9,10 +9,10 @@
     hit_line:
       x: -0.97  # 40 cm before our end of the table
       lowest_z: 0.1  # the middle of the ball
-    target:
+    target:  # until a message on /target says otherwise
       place: [0.685, 0.0]  # the middle of the opponent's half
       flight_time_s: 0.5  # longer if the ball would not clear the net
       spin: [0.0, 0.0, 0.0]  # as near to this as the racket can give; y is topspin
     net:
       clearance: 0.05  # between the net and the ball
-      longest_flight_s: 1.0
+      longest_flight_s: 1.0  # also the most that a target may ask for

@@ -6,6 +6,7 @@
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
   <license>TODO: not chosen yet</license>
 
+  <depend>geometry_msgs</depend>
   <depend>ping_pong_interfaces</depend>
   <depend>rclpy</depend>
   <depend>sensor_msgs</depend>
@@ -13,7 +14,6 @@
 
   <exec_depend>python3-pil</exec_depend>
 
-  <test_depend>geometry_msgs</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>

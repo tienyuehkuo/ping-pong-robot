@@ -35,6 +35,7 @@ class LiveFeed:
     def __init__(self):
         self._changed = threading.Condition()
         self._watchers = []
+        self._lasting = None
 
     @property
     def watchers(self):
@@ -52,11 +53,19 @@ class LiveFeed:
                 watcher.answers.append(answer)
             self._changed.notify_all()
 
+    def tell_lasting(self, answer):
+        """Like tell, but pages that open later get it too, until a newer one replaces it."""
+        with self._changed:
+            self._lasting = answer
+            self.tell(answer)
+
     @contextmanager
     def watch(self):
         watcher = Watcher(self._changed)
         with self._changed:
             self._watchers.append(watcher)
+            if self._lasting is not None:
+                watcher.answers.append(self._lasting)
         try:
             yield watcher
         finally:

@@ -33,8 +33,17 @@ ShotPlanner::ShotPlanner(
   }
 }
 
+void ShotPlanner::check(const Target & target) const
+{
+  hit_planner::check(target);
+  if (target.flight_time_s > net_.longest_flight_s) {
+    throw std::invalid_argument("the flight to the target takes longer than the longest allowed");
+  }
+}
+
 std::optional<Shot> ShotPlanner::plan(const ball_physics::Ball & arriving, Target target) const
 {
+  check(target);
   const auto shot_in = [&](double flight_time_s) -> std::optional<Shot> {
       target.flight_time_s = flight_time_s;
       const auto hit = solver_.solve(arriving, target);

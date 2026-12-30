@@ -1,16 +1,17 @@
-"""Show what the controller is doing on a web page. It only listens, so it cannot disturb it."""
+"""Show what the controller is doing on a web page, and pass on the target chosen there."""
 
 from contextlib import suppress
 from functools import partial
 from io import BytesIO
 import threading
 
+from geometry_msgs.msg import Vector3
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import Flight, Hit, RacketState, SightLine
+from ping_pong_interfaces.msg import Flight, Hit, RacketState, SightLine, Target
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
 from rclpy.time import Time
 from sensor_msgs.msg import Image
@@ -92,6 +93,31 @@ def hit_record(hit):
     return record
 
 
+def aim_record(target):
+    """What the page needs to know about where the planner aims."""
+    return dict(
+        kind='aim',
+        x=target.x,
+        y=target.y,
+        flight_time_s=target.flight_time_s,
+        spin=numbers(target.spin),
+    )
+
+
+def target_message(record):
+    """The target that a page asks for. Whether it can be hit is for the planner to say."""
+    try:
+        x, y, z = map(float, record['spin'])
+        return Target(
+            x=float(record['x']),
+            y=float(record['y']),
+            flight_time_s=float(record['flight_time_s']),
+            spin=Vector3(x=x, y=y, z=z),
+        )
+    except (KeyError, TypeError) as error:
+        raise ValueError('not a target') from error
+
+
 def racket_facing(rotation):
     """Where the racket's own x axis points, straight out of the side that hits the ball."""
     x, y, z, w = rotation.x, rotation.y, rotation.z, rotation.w
@@ -147,7 +173,14 @@ class Console(Node):
         self.unread = {}  # The newest message of each kind, still packed.
         self.create_timer(SHOW_RACKET_EVERY_S, self.show_racket)
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
-        self.server = web_server(host, port, self.feeds)
+        # The aim rarely changes, so the console always listens, to have it ready for a new page.
+        lasting = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(
+            Target, 'aim', lambda aim: self.mind.tell_lasting(aim_record(aim)), lasting
+        )
+        self.targets = self.create_publisher(Target, 'target', 1)
+        orders = {'/target': lambda record: self.targets.publish(target_message(record))}
+        self.server = web_server(host, port, self.feeds, orders)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.get_logger().info(f'Console is on port {self.server.server_port}')
 

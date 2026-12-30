@@ -11,8 +11,6 @@ namespace ball_physics
 
 namespace
 {
-constexpr double kHalfTableLength = 1.37;
-constexpr double kHalfTableWidth = 0.7625;
 const Eigen::Vector3d kUp = Eigen::Vector3d::UnitZ();
 // Look this often whether the ball has reached the table.
 constexpr double kLookEveryS = 0.01;
