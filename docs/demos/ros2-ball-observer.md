@@ -82,6 +82,19 @@ The page is at http://localhost:8778. To let the arm only watch, start `robot.la
 - What the ball really did is never sent. `hardware` writes it to `results/ball_at_table.jsonl`, which `robot`
   cannot open.
 
+Score the newest run, also while it is still going on:
+
+```sh
+docker compose --profile robot run --rm hardware python3 -m ping_pong_sim.experiments.gazebo.score_serves /results/ball_at_table.jsonl
+```
+
+It says for every serve whether the racket hit the ball, where the ball then landed, and whether the racket or the
+arm touched the table, and it counts the results at the end. A serve is *returned* if the racket hits it between its first
+and second bounce and it next lands on the other half. Going over by way of the net counts too.
+
+The touches come from Gazebo's own contact reports on the ball and the table. They go into the same file, and
+the controller sees neither. The sensors slow the simulator by about 10%.
+
 [What was measured](../research/ur15-arm.md#returning-single-serves-2026-12-30).
 
 ## Topics
