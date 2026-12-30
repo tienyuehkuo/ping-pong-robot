@@ -40,6 +40,9 @@ MultiDOFJointTrajectory path_in(const std::string & frame)
   return path;
 }
 
+/// Tests of other packages run at the same time and use the same topics.
+constexpr char kOwnTopics[] = "__ns:=/path_follower_test";
+
 class PathFollowerNodeTest : public testing::Test
 {
 protected:
@@ -73,9 +76,11 @@ protected:
     return heard_;
   }
 
-  rclcpp::Node::SharedPtr helper_ = std::make_shared<rclcpp::Node>("helper");
+  rclcpp::Node::SharedPtr helper_ = std::make_shared<rclcpp::Node>(
+    "helper", rclcpp::NodeOptions().arguments({"--ros-args", "-r", kOwnTopics}));
   std::shared_ptr<PathFollowerNode> follower_ = std::make_shared<PathFollowerNode>(
-    rclcpp::NodeOptions().parameter_overrides(settings()));
+    rclcpp::NodeOptions().arguments({"--ros-args", "-r", kOwnTopics})
+    .parameter_overrides(settings()));
   rclcpp::executors::SingleThreadedExecutor executor_;
   rclcpp::Publisher<MultiDOFJointTrajectory>::SharedPtr path_;
   rclcpp::Publisher<RacketState>::SharedPtr racket_;

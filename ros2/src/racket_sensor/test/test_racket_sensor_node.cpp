@@ -18,6 +18,9 @@ using namespace std::chrono_literals;
 namespace
 {
 
+/// Tests of other packages run at the same time and use the same topics.
+constexpr char kOwnTopics[] = "__ns:=/racket_sensor_test";
+
 class RacketSensorNodeTest : public testing::Test
 {
 protected:
@@ -60,9 +63,10 @@ protected:
     return heard_;
   }
 
-  rclcpp::Node::SharedPtr helper_ = std::make_shared<rclcpp::Node>("helper");
+  rclcpp::Node::SharedPtr helper_ = std::make_shared<rclcpp::Node>(
+    "helper", rclcpp::NodeOptions().arguments({"--ros-args", "-r", kOwnTopics}));
   std::shared_ptr<RacketSensorNode> sensor_ = std::make_shared<RacketSensorNode>(
-    rclcpp::NodeOptions().parameter_overrides(
+    rclcpp::NodeOptions().arguments({"--ros-args", "-r", kOwnTopics}).parameter_overrides(
       {{"base_frame", "table"}, {"racket_frame", "racket"}}));
   rclcpp::executors::SingleThreadedExecutor executor_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr description_;
