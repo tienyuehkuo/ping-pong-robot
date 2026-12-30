@@ -24,6 +24,8 @@ using node_tools::to_vector;
 using trajectory_msgs::msg::MultiDOFJointTrajectoryPoint;
 
 constexpr double kPointStepS = 0.01;
+// Closer than this, two points could get the same time in a message.
+constexpr double kClosestPointsS = 1e-6;
 
 RacketPathPlanner read_planner(rclcpp::Node & node)
 {
@@ -125,7 +127,7 @@ RacketPathPlannerNode::Trajectory RacketPathPlannerNode::path_from(
   path.joint_names = {"racket"};
   const double start_s = start.seconds();
   const double way_s = std::max(0., planner_.home_from_s() - start_s);
-  for (int step = 0; step * kPointStepS < way_s; ++step) {
+  for (int step = 0; step * kPointStepS < way_s - kClosestPointsS; ++step) {
     const double time_s = step * kPointStepS;
     path.points.push_back(to_point(planner_.at(start_s + time_s), time_s));
   }

@@ -278,6 +278,24 @@ TEST_F(RacketPathPlannerNodeTest, APathBeginsWithTheMeasurementAndItsTime)
   EXPECT_LT((place(paths[0].points.back()) - kHome).norm(), 1e-9);
 }
 
+/// At home, a path takes 0.1 s, which is just ten steps.
+TEST_F(RacketPathPlannerNodeTest, NoTwoPointsHaveTheSameTime)
+{
+  // Early times, as in a simulation. Late ones are too coarse to show it.
+  rclcpp::Time time(20, 0, RCL_ROS_TIME);
+  const auto arm = tester_->create_wall_timer(2ms, [&] {
+        time = time + rclcpp::Duration(2ms);
+        measure_above_home(0, time);
+      });
+  const auto paths = listen(300ms);
+  EXPECT_GT(paths.size(), 50u);
+  for (const auto & path : paths) {
+    for (std::size_t i = 1; i < path.points.size(); ++i) {
+      ASSERT_GT(seconds(path.points[i]) - seconds(path.points[i - 1]), 1e-7);
+    }
+  }
+}
+
 TEST_F(RacketPathPlannerNodeTest, ANewHitIsPlannedFromTheLastMeasurement)
 {
   const rclcpp::Time measured_at = tester_->now();
