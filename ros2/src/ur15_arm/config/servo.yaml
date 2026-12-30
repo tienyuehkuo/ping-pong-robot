@@ -19,3 +19,8 @@ moveit_servo:
   # The maker's values. Beyond the first one, the arm slows down near awkward postures.
   lower_singularity_threshold: 100.0
   hard_stop_singularity_threshold: 200.0
+
+# The elbow must stay bent. Once it is straight, Servo refuses every motion, even the way back.
+robot_description_planning:
+  joint_limits:
+    elbow_joint: {has_position_limits: true, min_position: -3.14159, max_position: -0.1}  # radians
