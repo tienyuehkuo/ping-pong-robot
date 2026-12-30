@@ -173,3 +173,27 @@ target in its middle.
 - **It settles into an easy pattern.** Both robots aim at the middle of the other half, so each gets nearly the same ball
   every time. Nobody tries to win.
 - **It ran at 0.61 times real time**, so the controllers had more time to think than they would have in reality.
+
+## Legal serves (2026-12-31)
+
+All results above are from balls that started in the air over the far half and bounced only on the robot's half. Now
+every serve starts behind the far end and bounces on both halves. The controller was not changed: it already predicted
+bounces on both halves, and counts only those on its own.
+
+One arm played 18 of these serves in real time:
+
+| Result | Serves |
+|---|---|
+| **Returned to the other half** | **13** |
+| Hit into the net, landed on its own half | 2 |
+| Missed | 3 |
+
+All 18 were legal by the simulator's record. The returns landed 5 cm (median) from the target, the worst 26 cm. The
+racket or the arm touched the table in 10 of them.
+
+- **This is a small test.** It should have been 62 serves, but was cut short. The first 16 had the same results in two
+  runs.
+- **The easier balls are not a fair comparison.** They were slower and came at other places and angles.
+- **Crosscourt is the hardest kind.** Two of its three serves were missed. They pass on the robot's right, the side it
+  reached badly before. Why the other three serves were lost was not looked into.
+- **Two arms:** the first legal serve led to a rally of 23 hits.

@@ -9,12 +9,14 @@ def touch(start, *things, x=0.0, y=0.0):
     return dict(things=sorted(things), start=start, end=start, place=[x, y, 0.0])
 
 
+FIRST_BOUNCE = touch(0.2, 'ball', 'table', x=1.1)
 SERVED = touch(0.5, 'ball', 'table', x=-0.4)
 HIT = touch(0.8, 'ball', 'racket', x=-0.99)
 
 
 def score(*touches):
-    return score_serve(dict(serve=7, touches=touches))
+    """Score a serve after its first bounce, on the server's half."""
+    return score_serve(dict(serve=7, touches=[FIRST_BOUNCE, *touches]))
 
 
 @pytest.mark.parametrize(
@@ -24,7 +26,8 @@ def score(*touches):
         ([SERVED, HIT, touch(1.0, 'ball', 'net'), touch(1.3, 'ball', 'table', x=0.2)], 'returned'),
         ([SERVED, touch(1.0, 'ball', 'table', x=-1.2)], 'missed'),
         ([SERVED], 'missed'),
-        ([], 'missed'),
+        ([], 'serve was a fault'),  # It never came to the robot's half.
+        ([touch(0.4, 'ball', 'table', x=0.3), SERVED], 'serve was a fault'),
         ([SERVED, HIT, touch(1.2, 'ball', 'table', x=-0.3)], 'hit, landed on own half'),
         ([SERVED, HIT, touch(1.5, 'ball', 'floor', x=2.0)], 'hit, landed off the table'),
         # Too early or too late does not count.
@@ -76,6 +79,10 @@ def test_the_results_are_counted():
 def test_a_rally_counts_the_hits_until_it_is_over():
     back = touch(1.6, 'ball', 'racket', x=0.99)
     late = touch(2.4, 'ball', 'racket', x=-0.99)
-    touches = [SERVED, HIT, touch(1.3, 'ball', 'table', x=0.7), back, late]
+    touches = [FIRST_BOUNCE, SERVED, HIT, touch(1.3, 'ball', 'table', x=0.7), back, late]
     assert score_serve(dict(serve=0, touches=touches, over_at=2.1)).rally == 2
     assert score(SERVED).rally == 0
+
+
+def test_a_serve_must_bounce_on_the_servers_half_first():
+    assert score_serve(dict(serve=0, touches=[SERVED, HIT])).result == 'serve was a fault'

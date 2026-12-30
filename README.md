@@ -17,7 +17,8 @@ You need Docker. The first start downloads 517 MB and builds everything.
 docker compose up --build
 ```
 
-Then open http://localhost:8778. A UR15 arm returns served balls, about one every 4 seconds.
+Then open http://localhost:8778. A UR15 arm returns served balls, about one every 4 seconds. The simulator
+serves in place of a human, because the rules ask for two hands: one to throw the ball up and one to hit it.
 
 Two arms, each with its own controller and page (the second is at http://localhost:8779):
 
@@ -59,21 +60,25 @@ Each step is a ROS 2 node. The reasoning and tests behind them, in order: [ball 
 
 ## How well it plays
 
-**One arm returned 48 of 62 different serves**, in real time, on 2026-12-30. Half of the returns landed within about
-1 cm of the target, and 42 of the 48 within 6 cm. The other 14 serves:
+**One arm returned 13 of 18 legal serves**, in real time, on 2026-12-31. They start behind the end of the table and
+bounce on both halves, as the rules ask. Half of the returns landed within 5 cm of the target. Two came back into the
+net and three were missed. This is a small test; a longer one is still to be done.
+
+**It returned 48 of 62 easier balls** the day before. Those started above the table and bounced only on the robot's
+half. Half of the returns landed within about 1 cm of the target, and 42 of the 48 within 6 cm. The other 14 balls:
 
 - 10 went wide to the right, out of the arm's reach.
 - 3 were so low that the table's end stopped the racket.
 - 1 was too low to plan a swing.
 
-**Two arms kept one rally going for at least 150 hits**, on 2026-12-30. It was still going when we stopped counting,
-after 100 seconds of simulated time. That was one rally from one serve, at 0.6 times real time.
+**Two arms kept one rally going for 1,025 hits**, on 2026-12-30. It was still going when we stopped it, after 11 minutes
+of simulated time. That was one rally at 0.6 times real time, and it started with one of the easier balls.
 
 What does not work yet:
 
 - **Two arms are too slow to simulate.** They run at 0.6 to 0.7 times real time on our computer, so this does not prove
   that they could play in real time.
-- **The racket sometimes touches the table** when the ball is low. A real arm must not do that.
+- **The racket often touches the table**, in 10 of the 18 legal serves. A real arm must not do that.
 - **Nothing was tried on real hardware.** The simulated cameras are perfect and their calibration is exact.
   [Where the simulation is kinder than reality](docs/goal.md#where-the-simulation-is-kinder-than-reality).
 

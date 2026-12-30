@@ -126,11 +126,11 @@ def test_the_truth_is_told_after_the_ball_and_starts_where_it_really_did(play, m
 
 def test_the_ball_is_not_listened_to_while_it_lies_on_the_floor(play, monkeypatch):
     monkeypatch.setattr(ball_add_on, 'FIRST_SERVE_S', 2.0)
-    play(2.1)
+    play(2.01)
     assert 'ball' in play.touches.wanted
     play(4.0)  # Long after it fell below the table.
     assert 'ball' not in play.touches.wanted
-    play(2.1 + ball_add_on.SERVE_EVERY_S)
+    play(2.01 + ball_add_on.SERVE_EVERY_S)
     assert 'ball' in play.touches.wanted
 
 
