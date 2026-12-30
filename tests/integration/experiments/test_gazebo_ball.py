@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pytest
 
+from ping_pong_sim.evaluation.serve_scores import score_serve
 from ping_pong_sim.simulation import gazebo_ball, gazebo_touches, gazebo_world
 
 STEP_S = 0.0005
@@ -165,6 +166,18 @@ def test_reports_of_one_touch_become_one_note():
     assert notes[1]['end'] == pytest.approx(1.4005)
     assert notes[3]['place'] == pytest.approx((2.1, 0, 0))
     assert touches.take(since_s=0) == []
+
+
+def test_a_touch_that_goes_on_into_the_serve_is_kept():
+    touches = gazebo_touches.Touches()
+    for now in np.arange(14.2, 14.3, STEP_S):  # Over before the serve.
+        touches._receive(report(now, 'ur::forearm_link::c', 'table::link::c'))
+    for now in np.arange(14.9, 15.03, STEP_S):
+        touches._receive(report(now, 'ur::wrist_3_link::racket', 'table::link::c'))
+    (note,) = notes = touches.take(since_s=15.0)
+    assert note['things'] == ('racket', 'table')
+    assert note['start'] == pytest.approx(14.9)
+    assert score_serve(dict(serve=0, touches=notes)).table_touched
 
 
 def test_only_a_world_that_is_asked_reports_touches():

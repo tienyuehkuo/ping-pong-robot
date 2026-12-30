@@ -48,10 +48,10 @@ class Touches:
             self.reports.append((now, tuple(pair), (place.x, place.y, place.z)))
 
     def take(self, since_s):
-        """Hand over the touches that began at `since_s` or later, and start afresh."""
+        """Hand over the touches that lasted until `since_s` or came later, and start afresh."""
         while self.reports:
             self._note(*self.reports.popleft())
-        taken = [note for note in self.notes if note['start'] >= since_s]
+        taken = [note for note in self.notes if note['end'] >= since_s]
         self.notes, self.last = [], {}
         return taken
 
