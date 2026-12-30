@@ -1,0 +1,6 @@
+# How the racket gets to the ball, in the table frame: metres and seconds.
+
+/racket_path_planner:
+  ros__parameters:
+    home: [-1.5, 0.0, 0.4]  # where it waits, facing the opponent; see docs/research/racket-path.md
+    start_ahead_s: 0.01  # how long a new path may take to reach whoever moves the racket

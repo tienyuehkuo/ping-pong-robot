@@ -1,4 +1,6 @@
+#include <limits>
 #include <optional>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -53,6 +55,14 @@ TEST(RacketPathPlanner, WaitsAtHomeWithoutAHit)
   EXPECT_TRUE(is_home(planner.at(kStart)));
   EXPECT_FALSE(planner.follow(std::nullopt, kStart));
   EXPECT_TRUE(is_home(planner.at(kStart + 5)));
+  EXPECT_LT(planner.home_from_s(), 0);
+}
+
+TEST(RacketPathPlanner, RefusesAHomeThatCannotBeRight)
+{
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_THROW(RacketPathPlanner({nan, 0, 0}, kForward), std::invalid_argument);
+  EXPECT_THROW(RacketPathPlanner(kHome, {0, 0, 0}), std::invalid_argument);
 }
 
 TEST(RacketPathPlanner, HitsAndGoesHome)
@@ -63,7 +73,8 @@ TEST(RacketPathPlanner, HitsAndGoesHome)
   EXPECT_TRUE(is_home(planner.at(kStart)));
   EXPECT_TRUE(hits(planner.at(hit.time_s), hit));
   EXPECT_LT(difference(planner.at(hit.time_s - 1e-9), planner.at(hit.time_s)), 1e-4);
-  EXPECT_TRUE(is_home(planner.at(hit.time_s + 0.5)));
+  EXPECT_DOUBLE_EQ(planner.home_from_s(), hit.time_s + 0.5);
+  EXPECT_TRUE(is_home(planner.at(planner.home_from_s())));
   EXPECT_TRUE(is_home(planner.at(hit.time_s + 5)));
 }
 

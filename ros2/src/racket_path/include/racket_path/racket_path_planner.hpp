@@ -25,6 +25,7 @@ struct Hit
 class RacketPathPlanner
 {
 public:
+  /// Throws std::invalid_argument if a number is not finite, or the facing has no length.
   RacketPathPlanner(const Eigen::Vector3d & home, const Eigen::Vector3d & home_facing);
 
   /// Changes the goal from this moment on. Without a hit, the goal is home. Returns whether the
@@ -37,6 +38,10 @@ public:
   /// The racket at this time, if the goal does not change again. The past is forgotten: ask only
   /// for times after the last change.
   RacketState at(double time_s) const;
+
+  /// The racket is home from this time on, if the goal does not change again. Minus infinity if it
+  /// has never left.
+  double home_from_s() const;
 
 private:
   struct Way

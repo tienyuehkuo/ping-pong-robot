@@ -1,4 +1,4 @@
-"""Watch Gazebo serves: from pictures to sight lines to the ball's flight to a swing, on the console."""
+"""Watch Gazebo serves: from pictures to sight lines to the ball's flight to a swing to the racket's path."""
 
 from launch import LaunchDescription
 from launch.substitutions import PathJoinSubstitution
@@ -36,6 +36,12 @@ def generate_launch_description():
             PathJoinSubstitution([settings, 'swing_planner.yaml']),
         ],
     )
+    racket = ComposableNode(
+        package='racket_path',
+        plugin='racket_path::RacketPathPlannerNode',
+        name='racket_path_planner',
+        parameters=[PathJoinSubstitution([settings, 'racket_path_planner.yaml'])],
+    )
     return LaunchDescription(
         [
             # One process for the whole controller, with a thread for each node.
@@ -45,7 +51,7 @@ def generate_launch_description():
                 package='rclcpp_components',
                 executable='component_container',
                 arguments=['--executor-type', 'multi-threaded'],
-                composable_node_descriptions=[*observers, estimator, planner],
+                composable_node_descriptions=[*observers, estimator, planner, racket],
                 output='screen',
             ),
             # Open to every address, because in Docker the page comes from outside.

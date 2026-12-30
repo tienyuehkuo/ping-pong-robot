@@ -1,5 +1,8 @@
 #include "racket_path/racket_path_planner.hpp"
 
+#include <limits>
+#include <stdexcept>
+
 namespace racket_path
 {
 
@@ -17,6 +20,9 @@ RacketPathPlanner::RacketPathPlanner(
   const Eigen::Vector3d & home, const Eigen::Vector3d & home_facing)
 : home_facing_(home_facing), home_{{home, kZero, kZero}, {kZero, kZero, kZero}}
 {
+  if (!home.allFinite() || !home_facing.allFinite() || home_facing.isZero()) {
+    throw std::invalid_argument("home needs a finite place and a facing");
+  }
 }
 
 bool RacketPathPlanner::follow(const std::optional<Hit> & hit, double now_s)
@@ -56,6 +62,11 @@ RacketState RacketPathPlanner::at(double time_s) const
     return to_hit_->at(time_s);
   }
   return to_home_ ? to_home_->at(time_s) : home_;
+}
+
+double RacketPathPlanner::home_from_s() const
+{
+  return to_home_ ? to_home_->end_s : -std::numeric_limits<double>::infinity();
 }
 
 RacketPathPlanner::Way RacketPathPlanner::way(
