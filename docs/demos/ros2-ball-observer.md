@@ -69,7 +69,8 @@ docker compose stop gazebo-table
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 | `/hit` | `ping_pong_interfaces/Hit` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no hit |
-| `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent whenever that changes |
+| `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent when the goal or the racket's state is updated |
+| `/racket_state` | `ping_pong_interfaces/RacketState` | Where the racket really is and how it moves. Nothing sends this yet; an arm will |
 
 A flight describes the ball at the time of its newest sight line, which is its stamp, and not at the
 time of sending. Its path has a point every 0.01 s from then on, so a receiver can look up any later
