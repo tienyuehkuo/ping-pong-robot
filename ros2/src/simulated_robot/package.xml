@@ -2,16 +2,30 @@
 <package format="3">
   <name>simulated_robot</name>
   <version>0.1.0</version>
-  <description>Stands in for the hardware: a table, a ball, two cameras and a UR15 in one Gazebo.</description>
+  <description>Stands in for the hardware: a table, a ball, and for one or two robots a UR15 and two cameras.</description>
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
   <license>TODO: not chosen yet</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <depend>rclcpp</depend>
+
   <!-- They come with the image `arm`, and are not needed to build this package. -->
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>forward_command_controller</exec_depend>
+  <exec_depend>gz_ros2_control</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ur15_with_racket</exec_depend>
   <exec_depend>ur_simulation_gz</exec_depend>
+
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>ament_index_python</test_depend>
+  <test_depend>rclpy</test_depend>
+  <test_depend>sensor_msgs</test_depend>
+  <test_depend>std_msgs</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
