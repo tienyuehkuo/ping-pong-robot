@@ -27,6 +27,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pil \
 ENV FASTDDS_BUILTIN_TRANSPORTS=LARGE_DATA
 WORKDIR /ros2
 
+# The same shell with Gazebo and the Universal Robots arms. Kept apart, because it is 2.6 GB larger.
+FROM ros AS arm
+RUN apt-get update && apt-get install -y --no-install-recommends ros-lyrical-ur-simulation-gz \
+    && rm -rf /var/lib/apt/lists/*
+ENV LIBGL_ALWAYS_SOFTWARE=1
+
 FROM python:3.13-slim AS demo
 RUN apt-get update && apt-get install -y --no-install-recommends libosmesa6 libgl1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
