@@ -1,0 +1,6 @@
+# How the racket is kept on its path.
+
+/path_follower:
+  ros__parameters:
+    arm_delay_s: 0.006  # measured in Gazebo; a real arm needs its own number
+    correction_per_s: 10.0  # 1 cm off adds 10 cm/s
