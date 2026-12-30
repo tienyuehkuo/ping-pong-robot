@@ -62,6 +62,15 @@
       <inertia ixx="0.0016" iyy="0.0008" izz="0.0008" ixy="0" ixz="0" iyz="0"/>
     </inertial>
   </link>
+  <!-- Only for Gazebo. The same bounce and friction as the free rackets. -->
+  <gazebo reference="racket">
+    <collision>
+      <surface>
+        <bounce><restitution_coefficient>0.86</restitution_coefficient><threshold>0.01</threshold></bounce>
+        <friction><ode><mu>0.3</mu><mu2>0.3</mu2></ode></friction>
+      </surface>
+    </collision>
+  </gazebo>
   <joint name="racket_grip" type="fixed">
     <parent link="$(arg tf_prefix)tool0"/>
     <child link="racket"/>
