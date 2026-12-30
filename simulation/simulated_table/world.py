@@ -143,8 +143,8 @@ def world_sdf(*, cameras, step_s, additions=''):
     """The scene at rest, seen by the cameras with these numbers. `additions` are more parts for it.
 
     It runs as fast as possible, because the ball's add-on keeps time. Gazebo tells on
-    `TOUCH_TOPICS` what touches the ball and the table. Shadows and edge smoothing are off because the
-    processor draws every picture.
+    `TOUCH_TOPICS` what touches the ball and the table. Shadows and edge smoothing are off
+    because the processor draws every picture.
     """
     systems = (
         '<plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>'

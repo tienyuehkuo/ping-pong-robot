@@ -1,6 +1,6 @@
 # Can a UR15 play these swings?
 
-The ROS 2 controller moves a free racket that has no limits. The next step is an arm that follows the same
+At first, the controller moved a free racket that has no limits. Then an arm had to follow the same
 path as closely as it can. We use the **UR15** from Universal Robots, because its maker provides everything for our
 versions of ROS 2 and Gazebo: the description with masses and limits, the simulation, and a driver for the
 real arm with the same kind of interface.
@@ -8,10 +8,10 @@ real arm with the same kind of interface.
 Let the arm return served balls at the table:
 
 ```sh
-docker compose --profile robot up --build hardware robot
+docker compose up --build
 ```
 
-The first build downloads 517 MB and needs about 2.6 GB. The [demo guide](../demos/ros2-ball-observer.md#the-arm-at-the-table)
+The first build downloads 517 MB and needs about 2.6 GB. [How to run it](../running.md)
 says what runs where.
 
 ## On paper (2026-12-30)

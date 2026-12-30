@@ -2,5 +2,5 @@
 
 /racket_path_planner:
   ros__parameters:
-    home: [-1.5, 0.0, 0.4]  # where it waits, facing the opponent; see docs/research/racket-path.md
+    home: [-1.5, 0.0, 0.4]  # where it waits, facing the opponent; see docs/design/racket-path.md
     start_ahead_s: 0.01  # a path takes this long to reach a racket that is not measured

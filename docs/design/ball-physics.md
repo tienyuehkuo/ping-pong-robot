@@ -48,7 +48,7 @@ the spin itself and tells them apart. The calibration is not built yet.
 
 ## Compared with Gazebo (2026-12-27)
 
-The 48 saved serves of the [one-return test](gazebo-one-return.md). The model got only the true
+The 48 saved serves of the [one-return test](../../archive/docs/research/gazebo-one-return.md). The model got only the true
 state at the serve, and predicted up to the racket hit, 0.6 to 1.2 seconds later. `drag` (0.134) and
 `curve` (0.00342) came from the formula that the simulated air uses, `bounciness` (0.847) and
 `friction` (0.293) from the old project's camera calibration of this table. Nothing was fitted to
