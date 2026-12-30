@@ -1,8 +1,9 @@
-"""Publish the pictures of one robot's two Gazebo cameras, as real camera nodes would.
+"""Stand in for one robot's cameras and racket: publish pictures, and move the racket as told.
 
 The Gazebo table runs in another container. This node asks it for one serve after another
-and passes the pictures on. Nobody hits the ball back yet. Nothing else the simulator knows
-reaches ROS: the table reveals the true ball path after each serve, and it is thrown away.
+and passes the pictures on. The racket in Gazebo follows the newest path on `racket_path`.
+Nothing else the simulator knows reaches the controller. After each serve the table reveals
+what really happened, and that only goes to the log, and to a file if one is asked for.
 """
 
 from array import array
@@ -10,19 +11,25 @@ from contextlib import suppress
 import json
 import socket
 import struct
+import threading
 import time
 
 import rclpy
 from rclpy.duration import Duration
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import HistoryPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Image
+from trajectory_msgs.msg import MultiDOFJointTrajectory
+
+from gazebo_cameras.outcome import outcome
+from gazebo_cameras.racket import path_command, resting_place
 
 PORT = 5555
 SIZES = struct.Struct('!II')
 SERVE_TYPES = 6
-WATCH_S = 1.5  # By then a ball that nobody hits has left the table.
+WATCH_S = 2.5  # By then the ball has landed, whether it was hit or not.
 RETRY_S = 1.0
 SILENCE_LIMIT_S = 60  # Starting Gazebo can take many seconds.
 
@@ -33,6 +40,7 @@ class Table:
     def __init__(self, host, port):
         self.connection = socket.create_connection((host, port), timeout=SILENCE_LIMIT_S)
         self.reader = self.connection.makefile('rb')
+        self.sending = threading.Lock()  # Serves and racket paths come from different threads.
 
     def __enter__(self):
         return self
@@ -43,7 +51,8 @@ class Table:
 
     def send(self, **record):
         text = json.dumps(record).encode()
-        self.connection.sendall(SIZES.pack(len(text), 0) + text)
+        with self.sending:
+            self.connection.sendall(SIZES.pack(len(text), 0) + text)
 
     def receive(self):
         text_size, picture_size = SIZES.unpack(self._read(SIZES.size))
@@ -61,7 +70,7 @@ class Table:
             if record['kind'] == 'busy':
                 raise ConnectionError('the table is busy with another game')
             if record['kind'] == kind:
-                return
+                return record
 
 
 class GazeboCameras(Node):
@@ -70,12 +79,26 @@ class GazeboCameras(Node):
         self.host = self.declare_parameter('host', 'gazebo-table').value
         self.port = self.declare_parameter('port', PORT).value
         self.seed = self.declare_parameter('seed', 701).value
+        # What really happened goes here, one line of JSON for each serve. Only for scoring.
+        self.truth_file = self.declare_parameter('truth_file', '').value
+        self.newest_path = None
+        self.playing = None  # The table and the ROS time of the serve, while a ball is in play.
         # Hold every picture until the observer has it, however long that takes.
         keep_all = QoSProfile(history=HistoryPolicy.KEEP_ALL)
         self.pictures = [
             self.create_publisher(Image, f'camera_{number}/image_raw', keep_all)
             for number in (1, 2)
         ]
+        newest = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(MultiDOFJointTrajectory, 'racket_path', self.on_path, newest)
+
+    def on_path(self, path):
+        self.newest_path = path
+        if self.playing:
+            table, served_at = self.playing
+            # If the table is gone, the thread that plays the serve deals with it.
+            with suppress(OSError):
+                table.send(**path_command(path, served_at))
 
     def serve_forever(self):
         count = 0
@@ -88,18 +111,30 @@ class GazeboCameras(Node):
                 time.sleep(RETRY_S)
 
     def play(self, count):
-        """Ask for one serve and publish every picture of it."""
+        """Ask for one serve, publish every picture of it and let the racket follow its path."""
+        if self.newest_path is None:
+            raise ConnectionError('nobody says where the racket belongs')
         seed, kind = self.seed + count // SERVE_TYPES, count % SERVE_TYPES
         with Table(self.host, self.port) as table:
             # Even cases are served toward side +1, whose cameras these are.
-            table.send(seed=seed, case=2 * kind, side=1)
+            racket = resting_place(self.newest_path)
+            table.send(seed=seed, case=2 * kind, side=1, racket=racket)
             table.wait_for('cameras_ready')
             table.send(kind='serve')
             self.get_logger().info(f'Serve {count + 1}')
-            published = self.publish_pictures(table)
+            try:
+                published = self.publish_pictures(table)
+                _, served_at = self.playing or (None, None)
+            finally:
+                self.playing = None
             table.send(kind='finished')
-            table.wait_for('truth')
-        self.get_logger().info(f'Published {published} pictures')
+            truth = table.wait_for('truth')
+        self.get_logger().info(
+            f'Published {published} pictures. The ball {outcome(truth["contacts"])}.'
+        )
+        if self.truth_file and served_at:
+            with open(self.truth_file, 'a') as file:
+                file.write(json.dumps(dict(truth, served_at_ns=served_at.nanoseconds)) + '\n')
 
     def publish_pictures(self, table):
         """Pass on the pictures of one serve, with table times turned into ROS times."""
@@ -117,6 +152,7 @@ class GazeboCameras(Node):
                 estimate = self.get_clock().now() - since_serve
                 served_at = estimate if served_at is None else min(served_at, estimate)
             if record['kind'] == 'picture':
+                self.playing = table, served_at
                 self.pictures[record['camera']].publish(
                     self.image(record, data, served_at + since_serve)
                 )
@@ -138,7 +174,14 @@ def main():
     # Ctrl-C must interrupt waiting for the table, so leave it to Python.
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = GazeboCameras()
+    # Racket paths arrive while a serve is being played.
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
+    listening = threading.Thread(target=executor.spin, daemon=True)
+    listening.start()
     with suppress(KeyboardInterrupt):
         node.serve_forever()
+    executor.shutdown()
+    listening.join()
     node.destroy_node()
     rclpy.shutdown()

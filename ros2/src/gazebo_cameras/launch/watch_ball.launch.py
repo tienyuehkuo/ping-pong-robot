@@ -1,9 +1,11 @@
-"""Watch Gazebo serves: from pictures to sight lines, the ball's flight, a hit and the racket's path."""
+"""Return Gazebo serves: from pictures to sight lines, the ball's flight, a hit and the racket's path."""
 
 from launch import LaunchDescription
-from launch.substitutions import PathJoinSubstitution
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import ComposableNodeContainer, Node
 from launch_ros.descriptions import ComposableNode
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -42,8 +44,14 @@ def generate_launch_description():
         name='racket_path_planner',
         parameters=[PathJoinSubstitution([settings, 'racket_path_planner.yaml'])],
     )
+    truth_file = ParameterValue(LaunchConfiguration('truth_file'), value_type=str)
     return LaunchDescription(
         [
+            DeclareLaunchArgument(
+                'truth_file',
+                default_value='',
+                description='Save here what really happened in each serve, only for scoring.',
+            ),
             # One process for the whole controller, with a thread for each node.
             ComposableNodeContainer(
                 name='controller',
@@ -61,6 +69,11 @@ def generate_launch_description():
                 parameters=[{'host': '0.0.0.0'}],
                 output='screen',
             ),
-            Node(package='gazebo_cameras', executable='gazebo_cameras', output='screen'),
+            Node(
+                package='gazebo_cameras',
+                executable='gazebo_cameras',
+                parameters=[{'truth_file': truth_file}],
+                output='screen',
+            ),
         ]
     )
