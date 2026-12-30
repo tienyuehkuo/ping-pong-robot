@@ -56,9 +56,7 @@ def play(monkeypatch, tmp_path):
         places = []
         for step in steps:
             now = step * STEP_S
-            add_on.pre_update(
-                SimpleNamespace(paused=False, sim_time=timedelta(seconds=now)), None
-            )
+            add_on.pre_update(SimpleNamespace(paused=False, sim_time=timedelta(seconds=now)), None)
             places.append(ball.place.copy())
             ball.step()
             if now >= end_s:
