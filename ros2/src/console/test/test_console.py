@@ -225,6 +225,25 @@ def test_the_newest_racket_path_reaches_the_page(robot):
     wait_until(lambda: robot.racket.get_subscription_count() == 0)
 
 
+def test_many_racket_paths_are_thinned_out_but_the_last_one_is_shown(robot):
+    def path_to(x):
+        point = MultiDOFJointTrajectoryPoint(transforms=[Transform()])
+        point.transforms[0].translation.x = float(x)
+        return MultiDOFJointTrajectory(joint_names=['racket'], points=[point])
+
+    sent = 200
+    with urlopen(f'{robot.address}/mind', timeout=5) as stream:
+        wait_until(lambda: robot.racket.get_subscription_count() == 1)
+        for number in range(1, sent + 1):
+            robot.racket.publish(path_to(number))
+            time.sleep(0.002)
+        shown = [read(stream)[0]['places'][0][0]]
+        while shown[-1] != sent:
+            shown.append(read(stream)[0]['places'][0][0])
+    assert len(shown) < sent / 4
+    assert shown == sorted(shown)
+
+
 def test_a_slow_page_skips_pictures_but_not_answers():
     feed = LiveFeed()
     feed.tell('before anybody watched')
