@@ -203,6 +203,37 @@ TEST_F(HitPlannerNodeTest, IgnoresAnImpossibleTarget)
   expect_landing(answer(to_message(kServe)), 0.7, 0.2);
 }
 
+TEST_F(HitPlannerNodeTest, RefusesAFlightLongerThanTheLongest)
+{
+  // Planning one of these would never end.
+  for (const double seconds : {1.01, 1e20}) {
+    SCOPED_TRACE(seconds);
+    Target slow = to_target(1.0, -0.3);
+    slow.flight_time_s = seconds;
+    aim(slow);
+    expect_landing(answer(to_message(kServe)), 0.7, 0.2);
+    Flight unknown = to_message(kServe);
+    unknown.known = false;
+    answer(unknown);
+  }
+}
+
+TEST_F(HitPlannerNodeTest, SurvivesTargetsThatNoRacketCanReach)
+{
+  Target sudden = to_target(1.0, 0.0), spinning = sudden;
+  sudden.flight_time_s = 1e-300;
+  spinning.spin.y = 1e300;
+  for (const Target & target : {sudden, spinning}) {
+    aim(target);
+    answer(to_message(kServe));
+    Flight unknown = to_message(kServe);
+    unknown.known = false;
+    EXPECT_EQ(answer(unknown).status, Hit::NO_FLIGHT);
+  }
+  aim(to_target(1.0, -0.3));
+  expect_landing(answer(to_message(kServe)), 1.0, -0.3);
+}
+
 TEST_F(HitPlannerNodeTest, TellsWhichTargetIsInUse)
 {
   // The one from the settings was told before anybody listened.

@@ -118,7 +118,7 @@ The planner first tries the target's own time. If that is too low, it tries 0.05
 again, up to the longest time allowed. Once a ball gets over the net, it halves the last 0.05 s six
 times. That gives the shortest time that gets over the net, to within a millisecond.
 
-The start values are 5 cm between the net and the ball, and 1 s for the longest flight.
+The start values are 5 cm between the net and the ball, and 1 s for the longest flight. A target that asks for more is refused.
 
 ## Clearance for the recorded serves (2026-12-29)
 

@@ -15,4 +15,4 @@
       spin: [0.0, 0.0, 0.0]  # as near to this as the racket can give; y is topspin
     net:
       clearance: 0.05  # between the net and the ball
-      longest_flight_s: 1.0
+      longest_flight_s: 1.0  # also the most that a target may ask for

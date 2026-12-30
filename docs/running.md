@@ -89,7 +89,7 @@ docker compose exec robot bash -c "source install/setup.bash && ros2 topic pub -
 
 - The place is in the robot's own table frame: x toward the opponent, from 0 to 1.37 m, and y to the left, up to
   0.76 m to each side. A target off the opponent's half is refused, and the log says why.
-- `flight_time_s` is needed. Longer means higher. `spin` can be added, and is only a wish.
+- `flight_time_s` is needed, and at most 1 s. Longer means higher. `spin` can be added, and is only a wish.
 - A new target waits while a hit is planned, because the arm may be swinging already. It counts from the next ball on.
 - Without `--keep-alive 3`, the command ends before its message has left.
 - With two robots, each has its own `/target`. Use `robot_2` in the command for the other one.

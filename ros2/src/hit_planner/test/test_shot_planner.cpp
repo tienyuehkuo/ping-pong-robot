@@ -91,9 +91,7 @@ TEST(ShotPlanner, FindsNoShotIfTheFlightWouldTakeTooLong)
 {
   const ShotPlanner hasty(kAir, kRacket, {.clearance = 0.05, .longest_flight_s = 0.3});
   EXPECT_FALSE(hasty.plan(kLow, target_in(0.25)));
-  // A target may ask for more time than that, just not get more.
-  EXPECT_FALSE(hasty.plan(kLow, target_in(0.31)));
-  EXPECT_TRUE(hasty.plan(kLow, target_in(0.5)));
+  EXPECT_FALSE(hasty.plan(kLow, target_in(0.3)));
 }
 
 TEST(ShotPlanner, RejectsWhatCannotBeRight)
@@ -109,6 +107,9 @@ TEST(ShotPlanner, RejectsWhatCannotBeRight)
   our_side.x = -0.5;
   EXPECT_THROW(planner.plan(kLow, our_side), std::invalid_argument);
   EXPECT_THROW(planner.plan(kLow, target_in(nan)), std::invalid_argument);
+  // A target may not ask for more than the longest flight either.
+  EXPECT_NO_THROW(planner.check(target_in(1)));
+  EXPECT_THROW(planner.plan(kLow, target_in(1.01)), std::invalid_argument);
 }
 
 }  // namespace

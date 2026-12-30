@@ -6,7 +6,7 @@ float64 x
 float64 y
 
 # How long after the hit it should land. Longer means higher. The planner takes longer if the ball
-# would not clear the net.
+# would not clear the net. It refuses a target above the longest flight in its settings.
 float64 flight_time_s
 
 # In radians per second. For a ball that flies straight ahead, y is topspin and z is sidespin that

@@ -67,7 +67,7 @@ HitPlannerNode::HitPlannerNode(const rclcpp::NodeOptions & options)
   shots_(read_shots(*this, flight_)),
   target_(read_target(*this))
 {
-  check(target_);
+  shots_.check(target_);
   // An older flight or hit is of no use once there is a newer one.
   const auto newest = rclcpp::QoS(rclcpp::KeepLast(1)).reliable();
   publisher_ = create_publisher<HitMessage>("hit", newest);
@@ -92,7 +92,7 @@ void HitPlannerNode::aim(const TargetMessage & message)
   const Target target{.x = message.x, .y = message.y,
     .flight_time_s = message.flight_time_s, .spin = to_vector(message.spin)};
   try {
-    check(target);
+    shots_.check(target);
   } catch (const std::invalid_argument & error) {
     RCLCPP_WARN(get_logger(), "kept the old target, because %s", error.what());
     return;
