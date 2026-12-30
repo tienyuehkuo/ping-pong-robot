@@ -1,0 +1,20 @@
+# What runs inside the simulated arm, like the program in a real UR15's own box.
+
+/**/controller_manager:
+  ros__parameters:
+    update_rate: 500  # measurements per second, as in a real UR15
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    forward_velocity_controller:
+      type: forward_command_controller/ForwardCommandController
+
+/**/forward_velocity_controller:
+  ros__parameters:
+    interface_name: velocity
+    joints:
+      - shoulder_pan_joint
+      - shoulder_lift_joint
+      - elbow_joint
+      - wrist_1_joint
+      - wrist_2_joint
+      - wrist_3_joint

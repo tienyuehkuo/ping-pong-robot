@@ -73,7 +73,7 @@ The page is at http://localhost:8778. To let the arm only watch, start `robot.la
 
 | Container | What it runs | What it sends |
 |---|---|---|
-| `hardware` | One Gazebo with table, ball, two cameras and the arm | Pictures, joints and the time |
+| `hardware` | One Gazebo with table, ball, two cameras and the arm, and `arm_cable` | Pictures, joints and the time |
 | `robot` | The controller, the arm's side and the console | Joint speeds |
 
 - `path_follower` sends the velocity that the newest path asks for, MoveIt Servo turns it into joint speeds, and
@@ -96,6 +96,27 @@ The touches come from Gazebo's own contact reports on the ball and the table. Th
 the controller sees neither. The sensors slow the simulator by about 10%.
 
 [What was measured](../research/ur15-arm.md#returning-single-serves-2026-12-30).
+
+### Two arms
+
+A second UR15 can stand at the other end, with its own two cameras and its own controller:
+
+```sh
+ROBOTS=2 docker compose --profile robot up --build hardware robot robot_2
+```
+
+`robot_2` starts once `robot` is built and running. Its page is at http://localhost:8779. Both run the same program
+with the same settings, and neither is told its side.
+
+Both arms are in one Gazebo, whose ROS side is a single network. There, each arm has its own namespace. A small
+program in `hardware`, `arm_cable`, connects each arm to its own robot's network, like the cable of a real arm. So
+`robot` (network 1) and `robot_2` (network 2) each find one arm, two cameras and the time, and nothing of the other.
+
+- All serves still go to `robot`. `robot_2` tries to hit what comes back, until the next serve 4 s later. Nobody
+  counts rallies yet.
+- Two arms are too much for real time on the computer used here (Apple M4, 10 CPUs): the simulation runs at about 0.7
+  times real time, mostly because the processor draws four cameras. The controllers follow the simulated time, so they get
+  more time to think than with real hardware. Do not take two-arm results as proof of real-time play.
 
 ## Topics
 
