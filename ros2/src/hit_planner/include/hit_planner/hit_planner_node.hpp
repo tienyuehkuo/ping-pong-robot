@@ -22,6 +22,7 @@ namespace hit_planner
 ///
 /// The newest message on `target` says where the ball should go. Until the first one, the settings
 /// say it. A new target waits while a hit is planned, because the arm may be swinging already.
+/// `aim` always holds the target in use, also for those who start listening later.
 /// Throws while starting if a setting is missing or cannot be right.
 class HitPlannerNode : public rclcpp::Node
 {
@@ -36,6 +37,7 @@ private:
   void plan(const Flight & flight);
   void aim(const TargetMessage & message);
   void take_waiting_target();
+  void tell_aim() const;
   HitMessage answer(const Flight & flight) const;
   void describe(const HitPoint & point, const Shot & shot, HitMessage & message) const;
 
@@ -46,6 +48,7 @@ private:
   std::optional<Target> waiting_target_;
   bool hit_is_planned_ = false;
   rclcpp::Publisher<HitMessage>::SharedPtr publisher_;
+  rclcpp::Publisher<TargetMessage>::SharedPtr aim_;
   rclcpp::Subscription<Flight>::SharedPtr flights_;
   rclcpp::Subscription<TargetMessage>::SharedPtr targets_;
 };

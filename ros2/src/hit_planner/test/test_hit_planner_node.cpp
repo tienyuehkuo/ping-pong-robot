@@ -96,6 +96,8 @@ protected:
     aimer_ = tester_->create_publisher<Target>("target", 1);
     subscription_ = tester_->create_subscription<Hit>(
       "hit", 1, [this](const Hit & hit) {newest_ = hit;});
+    aim_subscription_ = tester_->create_subscription<Target>(
+      "aim", rclcpp::QoS(1).transient_local(), [this](const Target & target) {aim_ = target;});
     executor_.add_node(node_);
     executor_.add_node(tester_);
     spin_until(
@@ -136,7 +138,9 @@ protected:
   rclcpp::Publisher<Target>::SharedPtr aimer_;
   rclcpp::Subscription<Hit>::SharedPtr subscription_;
   rclcpp::executors::SingleThreadedExecutor executor_;
+  rclcpp::Subscription<Target>::SharedPtr aim_subscription_;
   std::optional<Hit> newest_;
+  std::optional<Target> aim_;
 };
 
 TEST_F(HitPlannerNodeTest, AHitAsDescribedSendsTheBallToTheTarget)
@@ -197,6 +201,27 @@ TEST_F(HitPlannerNodeTest, IgnoresAnImpossibleTarget)
   aim(to_target(std::nan(""), 0.0));
   aim(Target());
   expect_landing(answer(to_message(kServe)), 0.7, 0.2);
+}
+
+TEST_F(HitPlannerNodeTest, TellsWhichTargetIsInUse)
+{
+  // The one from the settings was told before anybody listened.
+  spin_until([this] {return aim_.has_value();});
+  ASSERT_TRUE(aim_);
+  EXPECT_EQ(aim_->x, 0.7);
+  EXPECT_EQ(aim_->y, 0.2);
+  EXPECT_EQ(aim_->flight_time_s, 0.5);
+  EXPECT_EQ(aim_->spin.y, 20);
+  EXPECT_EQ(answer(to_message(kServe)).status, Hit::PLANNED);
+  aim(to_target(1.0, -0.3));
+  EXPECT_EQ(aim_->x, 0.7);  // The new one still waits.
+  Flight unknown = to_message(kServe);
+  unknown.known = false;
+  answer(unknown);
+  spin_until([this] {return aim_->x == 1.0;});
+  EXPECT_EQ(aim_->x, 1.0);
+  aim(to_target(-1.0, 0.0));  // Refused.
+  EXPECT_EQ(aim_->x, 1.0);
 }
 
 TEST_F(HitPlannerNodeTest, SaysWhyThereIsNoHit)

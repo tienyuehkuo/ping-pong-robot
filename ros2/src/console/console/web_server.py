@@ -12,6 +12,7 @@ PAGE = files('console').joinpath('web/console.html')
 # Each message is a JSON record, then the bytes of a picture if it is one. Their sizes come first.
 SIZES = struct.Struct('!II')
 CHECK_PAGE_S = 1.0
+LONGEST_ORDER = 10_000  # bytes
 
 
 def message(record, picture=b''):
@@ -19,8 +20,12 @@ def message(record, picture=b''):
     return SIZES.pack(len(text), len(picture)) + text + picture
 
 
-def web_server(host, port, feeds):
-    """A server for the given LiveFeeds, by address. The caller runs and closes it."""
+def web_server(host, port, feeds, orders):
+    """A server for the given LiveFeeds, by address. The caller runs and closes it.
+
+    Orders are what a page can ask for: functions by address. Each takes the JSON that the page
+    sent, and raises ValueError if it makes no sense.
+    """
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -30,6 +35,25 @@ def web_server(host, port, feeds):
                 self.stream(feeds[self.path])
             else:
                 self.send_error(404)
+
+        def do_POST(self):
+            if self.path not in orders:
+                self.send_error(404)
+                return
+            # Browsers let no other website send this type here, so only our own page can.
+            if self.headers.get_content_type() != 'application/json':
+                self.send_error(415)
+                return
+            try:
+                length = int(self.headers.get('Content-Length', 0))
+                if not 0 <= length <= LONGEST_ORDER:
+                    raise ValueError('too long')
+                orders[self.path](json.loads(self.rfile.read(length)))
+            except ValueError:
+                self.send_error(400)
+                return
+            self.send_response(204)
+            self.end_headers()
 
         def send_page(self):
             body = PAGE.read_bytes()

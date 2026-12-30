@@ -71,6 +71,8 @@ HitPlannerNode::HitPlannerNode(const rclcpp::NodeOptions & options)
   // An older flight or hit is of no use once there is a newer one.
   const auto newest = rclcpp::QoS(rclcpp::KeepLast(1)).reliable();
   publisher_ = create_publisher<HitMessage>("hit", newest);
+  aim_ = create_publisher<TargetMessage>("aim", rclcpp::QoS(newest).transient_local());
+  tell_aim();
   flights_ = create_subscription<Flight>(
     "flight", newest, [this](const Flight & flight) {plan(flight);});
   targets_ = create_subscription<TargetMessage>(
@@ -104,7 +106,18 @@ void HitPlannerNode::take_waiting_target()
   if (waiting_target_ && !hit_is_planned_) {
     target_ = *std::exchange(waiting_target_, std::nullopt);
     RCLCPP_INFO(get_logger(), "now aiming at (%.2f, %.2f)", target_.x, target_.y);
+    tell_aim();
   }
+}
+
+void HitPlannerNode::tell_aim() const
+{
+  TargetMessage message;
+  message.x = target_.x;
+  message.y = target_.y;
+  message.flight_time_s = target_.flight_time_s;
+  message.spin = to_message<Vector3>(target_.spin);
+  aim_->publish(message);
 }
 
 HitPlannerNode::HitMessage HitPlannerNode::answer(const Flight & flight) const

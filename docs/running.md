@@ -77,8 +77,11 @@ program in `hardware`, `arm_cable`, connects each arm to its own robot's network
 
 ## Aim somewhere else
 
-A robot returns balls to the middle of the other half until it gets another target on `/target`. While `robot` is
-running, let it aim for its opponent's right corner:
+A robot returns balls to the middle of the other half until it gets another target. Click the other half in
+the [console](#the-console)'s 3D view to aim there, and set the flight time and the spin with the sliders above it.
+The filled white mark is where the robot aims. An empty one is a new target that still waits.
+
+A program can send a target on `/target`. While `robot` is running, let it aim for its opponent's right corner:
 
 ```sh
 docker compose exec robot bash -c "source install/setup.bash && ros2 topic pub --once -w 1 --keep-alive 3 /target ping_pong_interfaces/msg/Target '{x: 1.0, y: 0.4, flight_time_s: 0.5}'"
@@ -124,7 +127,8 @@ docker compose exec robot bash -c "source install/setup.bash && ros2 topic echo 
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 | `/hit` | `ping_pong_interfaces/Hit` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no hit |
-| `/target` | `ping_pong_interfaces/Target` | Where returned balls should land, after how long and with which spin. Nobody sends it yet, except you |
+| `/target` | `ping_pong_interfaces/Target` | Where returned balls should land, after how long and with which spin. The console sends it |
+| `/aim` | `ping_pong_interfaces/Target` | The target that the planner uses now. New listeners get it at once |
 | `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent when the goal or the racket's state is updated |
 | `/racket_state` | `ping_pong_interfaces/RacketState` | Where the racket really is and how it moves. The arm sends it for every measurement |
 
@@ -190,7 +194,9 @@ line in the 3D view, and as a circle where the ball was in the picture.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
 - **Clear** forgets all of them, the flight, the plan, the racket and its path.
-- In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
+- A click on the other half of the table sets the [target](#aim-somewhere-else). The sliders for it follow the target
+  that the planner uses. **Clear** does not change it.
+- In the 3D view, drag to turn, scroll to zoom and double-click beside the other half to reset. Each line starts at
   its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
   like railway tracks, so they can seem to stop. The tabletop hides what is below it.
 - One camera cannot tell how far away the ball is. It is where lines of both cameras from the
@@ -200,13 +206,14 @@ line in the 3D view, and as a circle where the ball was in the picture.
 
 The console is made never to hold up the controller:
 
-- It runs in its own process and only listens.
+- It runs in its own process. It only listens, except that it sends the target you choose.
 - It takes the newest picture and skips the rest if it is slow. It asks for the last 100
   answers. Nothing lost is sent again for it, so a frozen console does not make the cameras or
   observers hold on to anything.
 - It receives pictures only while a page is open.
 
-It has no password. Compose opens it only to this computer (`127.0.0.1`).
+It has no password. Compose opens it only to this computer (`127.0.0.1`). Whoever can open it can
+change the target.
 
 ## Shared memory
 
