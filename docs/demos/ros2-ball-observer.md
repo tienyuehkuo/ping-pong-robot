@@ -32,6 +32,29 @@ In a second terminal, read the lines of camera 1 that found the ball:
 docker compose --profile ros run --rm ros bash -c "source install/setup.bash && ros2 topic echo --filter 'm.camera == \"camera_1\" and m.status == 1' /sight_lines ping_pong_interfaces/msg/SightLine"
 ```
 
+## Two robots
+
+Two complete controllers can play each other. Each runs in its own container and on its own ROS
+network (`ROS_DOMAIN_ID`), so they share nothing but the ball. With the table running, start one in each
+terminal:
+
+```sh
+docker compose --profile ros run --rm --service-ports -e ROS_DOMAIN_ID=1 ros bash -c "source install/setup.bash && ros2 launch gazebo_cameras watch_ball.launch.py side:=1 robots:=2"
+```
+
+```sh
+docker compose --profile ros run --rm -p 127.0.0.1:8779:8778 -e ROS_DOMAIN_ID=2 ros bash -c "source install/setup.bash && ros2 launch gazebo_cameras watch_ball.launch.py side:=-1 robots:=2"
+```
+
+Each has its own console, at <http://localhost:8778> and <http://localhost:8779>. A game lasts 10 s, and
+serves go to each robot in turn. The robot on side 1 chooses the serve and the other one joins. Both logs
+say how often the ball was returned.
+
+Both controllers have the same program and settings, and neither is told its side: in both table frames,
+x points toward the opponent. Only the node that stands in for the cameras and the racket knows it.
+
+## Stop
+
 Afterwards, stop the table:
 
 ```sh
@@ -175,6 +198,10 @@ place of the hit by 0.1 to 1.3 cm.
 Gazebo's racket followed these paths for 47 serves: 45 balls were hit, and all 45 landed on the other
 half. In 10 of them the racket had to pass through the table, which no real racket can. See
 [the first hits](../research/racket-path.md#the-first-hits-in-gazebo-2026-12-30).
+
+Two controllers against each other, 12 games of 10 s: in 11, the ball was still in play at the end, after 13
+or 14 returns. In the other, the serve was not hit. Most of these hits are **not possible for a real racket**
+either; see [the first rallies](../research/racket-path.md#the-first-rallies-2026-12-30).
 
 These are clean, simulated pictures with a perfect lens and exact calibration. Real cameras
 have not been tried.

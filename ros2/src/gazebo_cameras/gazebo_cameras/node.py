@@ -1,8 +1,8 @@
 """Stand in for one robot's cameras and racket: publish pictures, and move the racket as told.
 
-The Gazebo table runs in another container. This node asks it for one serve after another
-and passes the pictures on. The racket in Gazebo follows the newest path on `racket_path`.
-Nothing else the simulator knows reaches the controller. After each serve the table reveals
+The Gazebo table runs in another container. This node asks it for one game after another, alone
+or against a second robot with its own controller, and passes the pictures on. The racket in Gazebo follows the newest path on `racket_path`.
+Nothing else the simulator knows reaches the controller. After each game the table reveals
 what really happened, and that only goes to the log, and to a file if one is asked for.
 """
 
@@ -23,13 +23,14 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Image
 from trajectory_msgs.msg import MultiDOFJointTrajectory
 
-from gazebo_cameras.outcome import outcome
+from gazebo_cameras.outcome import outcome, rally
 from gazebo_cameras.racket import path_command, resting_place
 
 PORT = 5555
 SIZES = struct.Struct('!II')
 SERVE_TYPES = 6
-WATCH_S = 2.5  # By then the ball has landed, whether it was hit or not.
+# How long a game lasts, for each number of robots. Alone, the ball has landed by then.
+WATCH_S = {1: 2.5, 2: 10.0}
 RETRY_S = 1.0
 SILENCE_LIMIT_S = 60  # Starting Gazebo can take many seconds.
 
@@ -79,7 +80,11 @@ class GazeboCameras(Node):
         self.host = self.declare_parameter('host', 'gazebo-table').value
         self.port = self.declare_parameter('port', PORT).value
         self.seed = self.declare_parameter('seed', 701).value
-        # What really happened goes here, one line of JSON for each serve. Only for scoring.
+        self.side = self.declare_parameter('side', 1).value  # Of Gazebo's x axis: 1 or -1.
+        self.robots = self.declare_parameter('robots', 1).value
+        if self.side not in (1, -1) or self.robots not in WATCH_S:
+            raise ValueError('side must be 1 or -1, and robots 1 or 2')
+        # What really happened goes here, one line of JSON for each game. Only for scoring.
         self.truth_file = self.declare_parameter('truth_file', '').value
         self.newest_path = None
         self.playing = None  # The table and the ROS time of the serve, while a ball is in play.
@@ -98,7 +103,7 @@ class GazeboCameras(Node):
             table, served_at = self.playing
             # If the table is gone, the thread that plays the serve deals with it.
             with suppress(OSError):
-                table.send(**path_command(path, served_at))
+                table.send(**path_command(path, served_at, self.side))
 
     def serve_forever(self):
         count = 0
@@ -111,14 +116,12 @@ class GazeboCameras(Node):
                 time.sleep(RETRY_S)
 
     def play(self, count):
-        """Ask for one serve, publish every picture of it and let the racket follow its path."""
+        """Play one game: publish every picture of it and let the racket follow its path."""
         if self.newest_path is None:
             raise ConnectionError('nobody says where the racket belongs')
-        seed, kind = self.seed + count // SERVE_TYPES, count % SERVE_TYPES
+        racket = resting_place(self.newest_path, self.side)
         with Table(self.host, self.port) as table:
-            # Even cases are served toward side +1, whose cameras these are.
-            racket = resting_place(self.newest_path)
-            table.send(seed=seed, case=2 * kind, side=1, racket=racket)
+            table.send(side=self.side, robots=self.robots, racket=racket, **self.serve(count))
             table.wait_for('cameras_ready')
             table.send(kind='serve')
             self.get_logger().info(f'Serve {count + 1}')
@@ -129,12 +132,35 @@ class GazeboCameras(Node):
                 self.playing = None
             table.send(kind='finished')
             truth = table.wait_for('truth')
-        self.get_logger().info(
-            f'Published {published} pictures. The ball {outcome(truth["contacts"])}.'
-        )
+        self.get_logger().info(f'Published {published} pictures. The ball {self.said(truth)}.')
         if self.truth_file and served_at:
             with open(self.truth_file, 'a') as file:
                 file.write(json.dumps(dict(truth, served_at_ns=served_at.nanoseconds)) + '\n')
+
+    def serve(self, count):
+        """Which serve to play. Of two robots, only the one on side +1 chooses.
+
+        If both counted for themselves, one missed game would leave them asking for different
+        serves forever.
+        """
+        if self.robots == 1:
+            toward = self.side
+        elif self.side == 1:
+            toward = 1 if count % 2 == 0 else -1
+            count //= 2
+        else:
+            return {}
+        # Even cases are served toward side +1, odd ones toward side -1.
+        case = 2 * (count % SERVE_TYPES) + (toward == -1)
+        return dict(seed=self.seed + count // SERVE_TYPES, case=case)
+
+    def said(self, truth):
+        contacts = truth['contacts']
+        if self.robots == 1:
+            return outcome(contacts, self.side)
+        # A good serve bounces first on the receiver's half.
+        receiver = 1 if contacts and contacts[0]['position'][0] > 0 else -1
+        return rally(contacts, receiver)
 
     def publish_pictures(self, table):
         """Pass on the pictures of one serve, with table times turned into ROS times."""
@@ -143,7 +169,7 @@ class GazeboCameras(Node):
             record, data = table.receive()
             if record['kind'] not in ('clock', 'picture'):
                 continue
-            if record['time_s'] > WATCH_S:
+            if record['time_s'] > WATCH_S[self.robots]:
                 return published
             since_serve = Duration(seconds=record['time_s'])
             if not published:

@@ -47,6 +47,8 @@ def generate_launch_description():
     truth_file = ParameterValue(LaunchConfiguration('truth_file'), value_type=str)
     return LaunchDescription(
         [
+            DeclareLaunchArgument('side', default_value='1', description='1 or -1'),
+            DeclareLaunchArgument('robots', default_value='1', description='1, or 2 to rally'),
             DeclareLaunchArgument(
                 'truth_file',
                 default_value='',
@@ -72,7 +74,13 @@ def generate_launch_description():
             Node(
                 package='gazebo_cameras',
                 executable='gazebo_cameras',
-                parameters=[{'truth_file': truth_file}],
+                parameters=[
+                    {
+                        'truth_file': truth_file,
+                        'side': ParameterValue(LaunchConfiguration('side'), value_type=int),
+                        'robots': ParameterValue(LaunchConfiguration('robots'), value_type=int),
+                    }
+                ],
                 output='screen',
             ),
         ]

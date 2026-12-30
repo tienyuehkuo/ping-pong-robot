@@ -173,6 +173,23 @@ def test_robots_of_different_games_are_never_paired(server, other):
     assert links[1].receive() is None
 
 
+@pytest.mark.parametrize('chooser', [1, -1])
+def test_one_robot_may_leave_the_serve_to_the_other(server, chooser):
+    links = []
+    for side in (1, -1):
+        link = MessageLink(socket.create_connection(server.getsockname()))
+        serve = dict(seed=7, case=3) if side == chooser else {}
+        # Each has its own racket somewhere else.
+        link.send(dict(side=side, robots=2, racket=dict(position=[side, 0, 0]), **serve))
+        links.append(link)
+    players = gazebo_table.join_players(gazebo_table.Player(server.accept()[0]), server)
+    assert [player.side for player in players] == [1, -1]
+    choice = gazebo_table.serve_choice(players)
+    assert (choice['seed'], choice['case']) == (7, 3)
+    with pytest.raises(ValueError, match='no robot chose'):
+        gazebo_table.serve_choice([p for p in players if p.side != chooser])
+
+
 def test_a_robot_that_was_turned_away_tries_again(server):
     asked = []
 

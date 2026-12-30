@@ -7,7 +7,7 @@ import time
 
 from builtin_interfaces.msg import Duration, Time
 from gazebo_cameras.node import SIZES, WATCH_S, GazeboCameras
-from gazebo_cameras.outcome import outcome
+from gazebo_cameras.outcome import outcome, rally
 from gazebo_cameras.racket import path_command, resting_place
 from geometry_msgs.msg import Transform, Twist
 import numpy as np
@@ -16,6 +16,7 @@ import rclpy
 import rclpy.time
 from trajectory_msgs.msg import MultiDOFJointTrajectory, MultiDOFJointTrajectoryPoint
 
+ALONE_S = WATCH_S[1]
 LATE = dict(late_s=0.2), b''
 
 
@@ -121,7 +122,7 @@ def test_every_picture_reaches_its_own_camera_with_exact_spacing(cameras):
             picture(1, 0.0, 20),
             clock(0.016),
             picture(1, 0.25, 30),
-            clock(WATCH_S + 0.01),
+            clock(ALONE_S + 0.01),
         ]
     )
     cameras.port = table.port
@@ -145,7 +146,7 @@ def test_every_picture_reaches_its_own_camera_with_exact_spacing(cameras):
 def test_serves_come_toward_these_cameras_and_differ(cameras):
     asked = []
     for count in (0, 1, 6):
-        table = PretendTable([clock(WATCH_S + 0.01)])
+        table = PretendTable([clock(ALONE_S + 0.01)])
         cameras.port = table.port
         cameras.play(count)
         table.thread.join(5)
@@ -166,7 +167,7 @@ def test_a_busy_or_lost_table_is_an_error_to_retry(cameras, answer, reason):
 
 
 def test_the_racket_waits_where_the_newest_path_ends(cameras):
-    table = PretendTable([clock(WATCH_S + 0.01)])
+    table = PretendTable([clock(ALONE_S + 0.01)])
     cameras.port = table.port
     cameras.play(0)
     racket = table.heard[0]['racket']
@@ -191,7 +192,7 @@ def test_a_path_during_a_serve_reaches_the_table_with_the_times_of_the_serve(cam
         cameras.on_path(path(point(0.0, (-1.5, 0.0, 0.4)), point(0.5, (-1, 0, 0.3)), stamp=stamp))
 
     record, data = picture(0, 0.0, 10)
-    table = PretendTable([clock(0.0), (dict(record, then=send_path), data), clock(WATCH_S + 1)])
+    table = PretendTable([clock(0.0), (dict(record, then=send_path), data), clock(ALONE_S + 1)])
     cameras.port = table.port
     cameras.play(0)
     table.thread.join(5)
@@ -208,7 +209,8 @@ def turned(quaternion, vector):
     return vector + 2 * np.cross(axis, np.cross(axis, vector) + w * np.array(vector))
 
 
-def test_the_racket_is_turned_and_moved_the_same_way_in_gazebo():
+@pytest.mark.parametrize('side, mirror', [(1, [-1, -1, 1]), (-1, [1, 1, 1])])
+def test_the_racket_is_turned_and_moved_the_same_way_in_gazebo(side, mirror):
     served_at = rclpy.time.Time.from_msg(Time(sec=100))
     half = np.radians(30) / 2
     # Tilted back by 30 degrees, so that it faces forward and up.
@@ -218,9 +220,8 @@ def test_the_racket_is_turned_and_moved_the_same_way_in_gazebo():
         point(0.0, (-1.0, 0.2, 0.3), turn, speed=(2.0, 0.5, 1.0), turning=(0.0, 0.0, 3.0)),
         stamp=Time(sec=101),
     )
-    command = path_command(moving, served_at)
+    command = path_command(moving, served_at, side)
     assert command['times_s'] == [1.0]
-    mirror = np.array([-1, -1, 1])
     centre = np.array([-1.0, 0.2, 0.3]) - 0.008 * facing
     assert command['positions'][0] == pytest.approx(centre * mirror)
     # Gazebo's disc faces along its z axis.
@@ -228,11 +229,12 @@ def test_the_racket_is_turned_and_moved_the_same_way_in_gazebo():
     # The centre lies behind the hitting side, so turning moves it a little to the other side.
     speed = np.array([2.0, 0.5 - 3 * 0.008 * facing[0], 1.0])
     assert command['velocities'][0] == pytest.approx(speed * mirror)
-    assert resting_place(moving)['position'] == command['positions'][0]
+    assert resting_place(moving, side)['position'] == command['positions'][0]
 
 
 def contact(name, x=0.0, y=0.0):
-    return dict(object=name, position=[x, y, 0.02])
+    side = (1 if x > 0 else -1) if name == 'racket' else None
+    return dict(object=name, position=[x, y, 0.02], side=side)
 
 
 @pytest.mark.parametrize(
@@ -246,17 +248,64 @@ def contact(name, x=0.0, y=0.0):
     ],
 )
 def test_the_log_says_what_became_of_the_ball(contacts, words):
-    assert words in outcome(contacts)
+    assert words in outcome(contacts, 1)
+    # The same from the other side of the table.
+    turned = [contact(c['object'], *(-v for v in c['position'][:2])) for c in contacts]
+    assert outcome(turned, -1) == outcome(contacts, 1)
 
 
 def test_the_truth_is_saved_only_when_asked_for(cameras, tmp_path):
     truth = [contact('racket', 1), contact('table', -0.7)]
     for file in ('', str(tmp_path / 'truth.jsonl')):
         cameras.truth_file = file
-        table = PretendTable([picture(0, 0.0, 10), clock(WATCH_S + 0.01)], truth=truth)
+        table = PretendTable([picture(0, 0.0, 10), clock(ALONE_S + 0.01)], truth=truth)
         cameras.port = table.port
         cameras.play(0)
     (line,) = (tmp_path / 'truth.jsonl').read_text().splitlines()
     saved = json.loads(line)
     assert saved['contacts'] == truth
     assert saved['served_at_ns'] == nanoseconds(cameras.sent[-1][1])
+
+
+@pytest.mark.parametrize(
+    'contacts, words',
+    [
+        ([contact('table', 1), contact('table', 1.3)], '0 times, until robot +1 did not hit'),
+        (
+            [contact('table', 1), contact('racket', 1), contact('net'), contact('floor', -2)],
+            '0 times, until robot +1 sent it to the wrong place',
+        ),
+        (
+            [
+                contact('table', 1),
+                contact('racket', 1),
+                contact('racket', 1),
+                contact('net'),
+                contact('table', -1),
+                contact('racket', -1),
+                contact('table', 1),
+                contact('floor', 2),
+            ],
+            '2 times, until robot +1 did not hit',
+        ),
+        ([contact('table', 1), contact('racket', 1)], '0 times, and was still in play'),
+        ([contact('floor', 1)], '0 times, until the serve was bad'),
+    ],
+)
+def test_the_log_says_how_a_rally_went(contacts, words):
+    assert words in rally(contacts, 1)
+    turned = [contact(c['object'], -c['position'][0]) for c in contacts]
+    swapped = words.replace('+1', '-1')
+    assert swapped in rally(turned, -1)
+
+
+def test_one_of_two_robots_chooses_serves_toward_each_in_turn(cameras):
+    cameras.robots = 2
+    asked = [cameras.serve(count) for count in range(13)]
+    assert [a['case'] for a in asked] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0]
+    assert [a['seed'] for a in asked] == [701] * 12 + [702]
+    cameras.side = -1
+    assert cameras.serve(3) == {}
+    # Alone, it gets every serve itself.
+    cameras.robots = 1
+    assert [cameras.serve(count)['case'] for count in (0, 1, 5)] == [1, 3, 11]
