@@ -1,7 +1,7 @@
 # Where to hit the ball and where to send it, in the table frame: metres, seconds and radians per
 # second. The planner also needs physics.yaml.
 
-/swing_planner:
+/hit_planner:
   ros__parameters:
     racket:  # from the earlier calibration of Gazebo's racket
       bounciness: 0.854499

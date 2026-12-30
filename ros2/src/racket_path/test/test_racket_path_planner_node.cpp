@@ -10,7 +10,7 @@
 
 #include "racket_path/racket_path_planner_node.hpp"
 
-using ping_pong_interfaces::msg::Swing;
+using ping_pong_interfaces::msg::Hit;
 using racket_path::RacketPathPlannerNode;
 using trajectory_msgs::msg::MultiDOFJointTrajectory;
 using trajectory_msgs::msg::MultiDOFJointTrajectoryPoint;
@@ -49,18 +49,18 @@ double seconds(const MultiDOFJointTrajectoryPoint & point)
   return rclcpp::Duration(point.time_from_start).seconds();
 }
 
-Swing swing_at(const rclcpp::Time & hit_time)
+Hit hit_at(const rclcpp::Time & hit_time)
 {
-  Swing swing;
-  swing.status = Swing::PLANNED;
-  swing.hit_time = hit_time;
-  swing.position.x = -0.95;
-  swing.position.z = 0.25;
-  swing.facing.x = 0.8;
-  swing.facing.z = 0.6;
-  swing.velocity.x = 1.5;
-  swing.velocity.z = 1;
-  return swing;
+  Hit hit;
+  hit.status = Hit::PLANNED;
+  hit.hit_time = hit_time;
+  hit.position.x = -0.95;
+  hit.position.z = 0.25;
+  hit.facing.x = 0.8;
+  hit.facing.z = 0.6;
+  hit.velocity.x = 1.5;
+  hit.velocity.z = 1;
+  return hit;
 }
 
 class RacketPathPlannerNodeTest : public testing::Test
@@ -74,7 +74,7 @@ protected:
     node_ = std::make_shared<RacketPathPlannerNode>(
       rclcpp::NodeOptions().parameter_overrides(settings()));
     tester_ = std::make_shared<rclcpp::Node>("tester");
-    planner_ = tester_->create_publisher<Swing>("swing", rclcpp::QoS(1));
+    planner_ = tester_->create_publisher<Hit>("hit", rclcpp::QoS(1));
     executor_.add_node(node_);
     executor_.add_node(tester_);
     // It starts listening after the first path was sent.
@@ -84,18 +84,18 @@ protected:
     spin_until([this] {return planner_->get_subscription_count() && newest_;});
   }
 
-  MultiDOFJointTrajectory answer(const Swing & swing)
+  MultiDOFJointTrajectory answer(const Hit & hit)
   {
     newest_.reset();
-    planner_->publish(swing);
+    planner_->publish(hit);
     spin_until([this] {return newest_.has_value();});
     return newest_.value();
   }
 
-  bool stays_silent(const Swing & swing)
+  bool stays_silent(const Hit & hit)
   {
     newest_.reset();
-    planner_->publish(swing);
+    planner_->publish(hit);
     spin_until([this] {return newest_.has_value();}, 200ms);
     return !newest_;
   }
@@ -114,7 +114,7 @@ protected:
   }
 
   std::shared_ptr<rclcpp::Node> node_, tester_;
-  rclcpp::Publisher<Swing>::SharedPtr planner_;
+  rclcpp::Publisher<Hit>::SharedPtr planner_;
   rclcpp::Subscription<MultiDOFJointTrajectory>::SharedPtr subscription_;
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::optional<MultiDOFJointTrajectory> newest_;
@@ -127,24 +127,24 @@ TEST_F(RacketPathPlannerNodeTest, SaysAtTheStartThatTheRacketBelongsHome)
   ASSERT_EQ(newest_->points.size(), 1u);
   EXPECT_LT((place(newest_->points[0]) - kHome).norm(), 1e-9);
   EXPECT_NEAR(orientation(newest_->points[0]).w(), 1, 1e-9);
-  // Without a swing, that does not change.
-  Swing none;
-  none.status = Swing::NO_FLIGHT;
+  // Without a hit, that does not change.
+  Hit none;
+  none.status = Hit::NO_FLIGHT;
   EXPECT_TRUE(stays_silent(none));
 }
 
 TEST_F(RacketPathPlannerNodeTest, SendsTheWayToTheHitAndHome)
 {
   const rclcpp::Time before = tester_->now();
-  const Swing swing = swing_at(in(1));
-  const auto path = answer(swing);
+  const Hit hit = hit_at(in(1));
+  const auto path = answer(hit);
   const rclcpp::Time start(path.header.stamp, RCL_ROS_TIME);
   EXPECT_GE((start - before).seconds(), kStartAheadS);
   EXPECT_LE((start - tester_->now()).seconds(), kStartAheadS);
   EXPECT_EQ(path.joint_names, std::vector<std::string>{"racket"});
 
   EXPECT_LT((place(path.points.front()) - kHome).norm(), 1e-9);
-  const double hit_s = (rclcpp::Time(swing.hit_time, RCL_ROS_TIME) - start).seconds();
+  const double hit_s = (rclcpp::Time(hit.hit_time, RCL_ROS_TIME) - start).seconds();
   EXPECT_NEAR(seconds(path.points.back()), hit_s + 0.5, 1e-5);
   EXPECT_LT((place(path.points.back()) - kHome).norm(), 1e-9);
   EXPECT_LT(vector(path.points.back().velocities.at(0).linear).norm(), 1e-9);
@@ -164,23 +164,23 @@ TEST_F(RacketPathPlannerNodeTest, SendsTheWayToTheHitAndHome)
     EXPECT_LT((turn.angle() * turn.axis() - turning).norm(), 1e-3);
   }
 
-  // Just before the hit, it is about as the swing asks.
+  // Just before the hit, it is about as planned.
   const auto & near = path.points.at(static_cast<std::size_t>(hit_s / 0.01));
   const double left = hit_s - seconds(near);
-  const Vector3d velocity = vector(swing.velocity);
-  EXPECT_LT((place(near) + left * velocity - vector(swing.position)).norm(), 1e-3);
+  const Vector3d velocity = vector(hit.velocity);
+  EXPECT_LT((place(near) + left * velocity - vector(hit.position)).norm(), 1e-3);
   EXPECT_LT((vector(near.velocities.at(0).linear) - velocity).norm(), 0.05);
-  EXPECT_LT((orientation(near) * Vector3d::UnitX() - vector(swing.facing)).norm(), 1e-3);
+  EXPECT_LT((orientation(near) * Vector3d::UnitX() - vector(hit.facing)).norm(), 1e-3);
 }
 
 TEST_F(RacketPathPlannerNodeTest, ANewPathBeginsWhereTheOldOneIsThen)
 {
   const auto hit_time = in(1);
-  const auto old = answer(swing_at(hit_time));
+  const auto old = answer(hit_at(hit_time));
   spin_until([] {return false;}, 300ms);
-  Swing swing = swing_at(hit_time);
-  swing.position.y = 0.3;
-  const auto changed = answer(swing);
+  Hit hit = hit_at(hit_time);
+  hit.position.y = 0.3;
+  const auto changed = answer(hit);
   const double later =
     (rclcpp::Time(changed.header.stamp) - rclcpp::Time(old.header.stamp)).seconds();
   ASSERT_GT(later, 0.25);
@@ -191,8 +191,8 @@ TEST_F(RacketPathPlannerNodeTest, ANewPathBeginsWhereTheOldOneIsThen)
   EXPECT_LT((place(changed.points.front()) - expected).norm(), 1e-3);
 
   // And without a hit, it goes home from there.
-  Swing none;
-  none.status = Swing::NO_SHOT;
+  Hit none;
+  none.status = Hit::NO_SHOT;
   const auto home = answer(none);
   EXPECT_NEAR(seconds(home.points.back()), 0.5, 1e-5);
   EXPECT_LT((place(home.points.back()) - kHome).norm(), 1e-9);

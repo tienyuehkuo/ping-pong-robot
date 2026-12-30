@@ -1,4 +1,4 @@
-#include "swing_planner/swing_planner_node.hpp"
+#include "hit_planner/hit_planner_node.hpp"
 
 #include <stdexcept>
 #include <variant>
@@ -8,7 +8,7 @@
 #include "node_tools/settings.hpp"
 #include "node_tools/vectors.hpp"
 
-namespace swing_planner
+namespace hit_planner
 {
 
 namespace
@@ -48,38 +48,38 @@ Target read_target(rclcpp::Node & node)
 
 std::uint8_t status_of(NoHit reason)
 {
-  using ping_pong_interfaces::msg::Swing;
+  using ping_pong_interfaces::msg::Hit;
   switch (reason) {
-    case NoHit::kNeverThere: return Swing::NEVER_THERE;
-    case NoHit::kNoBounce: return Swing::NO_BOUNCE;
-    case NoHit::kBouncedTwice: return Swing::BOUNCED_TWICE;
-    case NoHit::kTooLow: return Swing::TOO_LOW;
+    case NoHit::kNeverThere: return Hit::NEVER_THERE;
+    case NoHit::kNoBounce: return Hit::NO_BOUNCE;
+    case NoHit::kBouncedTwice: return Hit::BOUNCED_TWICE;
+    case NoHit::kTooLow: return Hit::TOO_LOW;
   }
   throw std::logic_error("unknown reason for no hit");
 }
 }  // namespace
 
-SwingPlannerNode::SwingPlannerNode(const rclcpp::NodeOptions & options)
-: Node("swing_planner", options),
+HitPlannerNode::HitPlannerNode(const rclcpp::NodeOptions & options)
+: Node("hit_planner", options),
   flight_(node_tools::read_flight_model(*this)),
   hit_points_(read_hit_points(*this, flight_)),
   shots_(read_shots(*this, flight_)),
   target_(read_target(*this))
 {
   check(target_);
-  // An older flight or swing is of no use once there is a newer one.
+  // An older flight or hit is of no use once there is a newer one.
   const auto newest = rclcpp::QoS(rclcpp::KeepLast(1)).reliable();
-  publisher_ = create_publisher<SwingMessage>("swing", newest);
+  publisher_ = create_publisher<HitMessage>("hit", newest);
   subscription_ = create_subscription<Flight>(
     "flight", newest, [this](const Flight & flight) {publisher_->publish(answer(flight));});
 }
 
-SwingPlannerNode::SwingMessage SwingPlannerNode::answer(const Flight & flight) const
+HitPlannerNode::HitMessage HitPlannerNode::answer(const Flight & flight) const
 {
-  SwingMessage message;
+  HitMessage message;
   message.header = flight.header;
   if (!flight.known) {
-    message.status = SwingMessage::NO_FLIGHT;
+    message.status = HitMessage::NO_FLIGHT;
     return message;
   }
   const ball_physics::Ball ball{
@@ -89,38 +89,38 @@ SwingPlannerNode::SwingMessage SwingPlannerNode::answer(const Flight & flight) c
     message.status = status_of(*reason);
     return message;
   }
-  const auto & hit = std::get<HitPoint>(choice);
-  const auto shot = shots_.plan(hit.ball, target_);
+  const auto & point = std::get<HitPoint>(choice);
+  const auto shot = shots_.plan(point.ball, target_);
   if (!shot) {
-    message.status = SwingMessage::NO_SHOT;
+    message.status = HitMessage::NO_SHOT;
     return message;
   }
-  message.status = SwingMessage::PLANNED;
-  describe(hit, *shot, message);
+  message.status = HitMessage::PLANNED;
+  describe(point, *shot, message);
   return message;
 }
 
-void SwingPlannerNode::describe(
-  const HitPoint & hit, const Shot & shot, SwingMessage & message) const
+void HitPlannerNode::describe(
+  const HitPoint & point, const Shot & shot, HitMessage & message) const
 {
   const auto hit_time = rclcpp::Time(message.header.stamp) +
-    rclcpp::Duration::from_seconds(hit.seconds_ahead);
+    rclcpp::Duration::from_seconds(point.seconds_ahead);
   message.hit_time = hit_time;
   message.position = to_message<Point>(
-    hit.ball.position - ball_physics::kBallRadius * shot.swing.facing);
-  message.facing = to_message<Vector3>(shot.swing.facing);
-  message.velocity = to_message<Vector3>(shot.swing.velocity);
+    point.ball.position - ball_physics::kBallRadius * shot.hit.facing);
+  message.facing = to_message<Vector3>(shot.hit.facing);
+  message.velocity = to_message<Vector3>(shot.hit.velocity);
 
-  ball_physics::Ball ball = shot.swing.ball_after;
+  ball_physics::Ball ball = shot.hit.ball_after;
   for (int step = 0; step * kPathStepS < shot.flight_time_s; ++step) {
     message.return_path.push_back(to_message<Point>(ball.position));
     ball = flight_.after(ball, kPathStepS);
   }
-  const auto landing = flight_.after(shot.swing.ball_after, shot.flight_time_s);
+  const auto landing = flight_.after(shot.hit.ball_after, shot.flight_time_s);
   message.return_path.push_back(to_message<Point>(landing.position));
   message.landing_time = hit_time + rclcpp::Duration::from_seconds(shot.flight_time_s);
 }
 
-}  // namespace swing_planner
+}  // namespace hit_planner
 
-RCLCPP_COMPONENTS_REGISTER_NODE(swing_planner::SwingPlannerNode)
+RCLCPP_COMPONENTS_REGISTER_NODE(hit_planner::HitPlannerNode)

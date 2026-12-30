@@ -1,4 +1,4 @@
-"""Watch Gazebo serves: from pictures to sight lines to the ball's flight to a swing to the racket's path."""
+"""Watch Gazebo serves: from pictures to sight lines, the ball's flight, a hit and the racket's path."""
 
 from launch import LaunchDescription
 from launch.substitutions import PathJoinSubstitution
@@ -28,12 +28,12 @@ def generate_launch_description():
         ],
     )
     planner = ComposableNode(
-        package='swing_planner',
-        plugin='swing_planner::SwingPlannerNode',
-        name='swing_planner',
+        package='hit_planner',
+        plugin='hit_planner::HitPlannerNode',
+        name='hit_planner',
         parameters=[
             PathJoinSubstitution([settings, 'physics.yaml']),
-            PathJoinSubstitution([settings, 'swing_planner.yaml']),
+            PathJoinSubstitution([settings, 'hit_planner.yaml']),
         ],
     )
     racket = ComposableNode(

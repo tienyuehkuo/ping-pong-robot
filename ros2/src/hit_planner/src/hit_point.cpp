@@ -1,11 +1,11 @@
-#include "swing_planner/hit_point.hpp"
+#include "hit_planner/hit_point.hpp"
 
 #include <cmath>
 #include <stdexcept>
 
 #include "ball_physics/time_of_change.hpp"
 
-namespace swing_planner
+namespace hit_planner
 {
 
 namespace
@@ -60,4 +60,4 @@ std::variant<HitPoint, NoHit> HitPointChooser::choose(
   return NoHit::kNeverThere;
 }
 
-}  // namespace swing_planner
+}  // namespace hit_planner

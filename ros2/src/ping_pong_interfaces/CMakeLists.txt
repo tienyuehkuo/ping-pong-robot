@@ -11,7 +11,7 @@ find_package(std_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Flight.msg"
   "msg/SightLine.msg"
-  "msg/Swing.msg"
+  "msg/Hit.msg"
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )
 

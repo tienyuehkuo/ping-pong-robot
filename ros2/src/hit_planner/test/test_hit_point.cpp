@@ -5,15 +5,15 @@
 
 #include <gtest/gtest.h>
 
-#include "swing_planner/hit_point.hpp"
+#include "hit_planner/hit_point.hpp"
 
 using ball_physics::Ball;
 using ball_physics::ContactModel;
 using ball_physics::FlightModel;
 using ball_physics::PathPrediction;
-using swing_planner::HitPoint;
-using swing_planner::HitPointChooser;
-using swing_planner::NoHit;
+using hit_planner::HitPoint;
+using hit_planner::HitPointChooser;
+using hit_planner::NoHit;
 using Eigen::Vector3d;
 
 namespace
@@ -27,7 +27,7 @@ const PathPrediction kSimple(
 const PathPrediction kReal(
   FlightModel({.drag = 0.134, .curve = 0.00342}),
   ContactModel({.bounciness = 0.85, .friction = 0.3}));
-constexpr swing_planner::HitLine kLine{.x = -0.97, .lowest_z = 0.1};
+constexpr hit_planner::HitLine kLine{.x = -0.97, .lowest_z = 0.1};
 
 /// A ball that starts level, 0.3 metres above the height at which it touches the table.
 Ball level_ball(double x, double speed)
@@ -103,8 +103,8 @@ TEST(HitPointChooser, RejectsALineThatCannotBeRight)
 {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double infinity = std::numeric_limits<double>::infinity();
-  for (const swing_planner::HitLine & bad :
-    {swing_planner::HitLine{0, 0.1}, {0.97, 0.1}, {nan, 0.1}, {-infinity, 0.1}, {-0.97, nan}})
+  for (const hit_planner::HitLine & bad :
+    {hit_planner::HitLine{0, 0.1}, {0.97, 0.1}, {nan, 0.1}, {-infinity, 0.1}, {-0.97, nan}})
   {
     EXPECT_THROW(HitPointChooser(kSimple, bad), std::invalid_argument);
   }

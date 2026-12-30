@@ -3,17 +3,17 @@
 
 #include <gtest/gtest.h>
 
-#include "swing_planner/shot_planner.hpp"
+#include "hit_planner/shot_planner.hpp"
 
 using ball_physics::Ball;
 using ball_physics::FlightModel;
 using ball_physics::kBallRadius;
 using ball_physics::Material;
-using swing_planner::NetRule;
-using swing_planner::Shot;
-using swing_planner::ShotPlanner;
-using swing_planner::SwingSolver;
-using swing_planner::Target;
+using hit_planner::NetRule;
+using hit_planner::Shot;
+using hit_planner::ShotPlanner;
+using hit_planner::HitSolver;
+using hit_planner::Target;
 using Eigen::Vector3d;
 
 namespace
@@ -42,17 +42,17 @@ double clearance(const Ball & after_hit)
 TEST(ShotPlanner, KeepsTheTimeOfABallThatPassesHighEnough)
 {
   const auto shot = ShotPlanner(kAir, kRacket, kRule).plan(kLow, target_in(0.5));
-  const auto swing = SwingSolver(kAir, kRacket).solve(kLow, target_in(0.5));
-  ASSERT_TRUE(shot && swing);
+  const auto hit = HitSolver(kAir, kRacket).solve(kLow, target_in(0.5));
+  ASSERT_TRUE(shot && hit);
   EXPECT_EQ(shot->flight_time_s, 0.5);
-  EXPECT_EQ(shot->swing.velocity, swing->velocity);
-  EXPECT_EQ(shot->swing.facing, swing->facing);
+  EXPECT_EQ(shot->hit.velocity, hit->velocity);
+  EXPECT_EQ(shot->hit.facing, hit->facing);
 }
 
 TEST(ShotPlanner, TakesTheShortestTimeThatGetsTheBallOverTheNet)
 {
   const ShotPlanner planner(kAir, kRacket, kRule);
-  const SwingSolver solver(kAir, kRacket);
+  const HitSolver solver(kAir, kRacket);
   for (const Vector3d & spin : {Vector3d(0, 0, 0), Vector3d(0, 200, 0), Vector3d(0, -200, 0),
       Vector3d(50, 0, 200)})
   {
@@ -63,9 +63,9 @@ TEST(ShotPlanner, TakesTheShortestTimeThatGetsTheBallOverTheNet)
 
     const auto shot = planner.plan(kLow, target_in(0.25, spin));
     ASSERT_TRUE(shot);
-    EXPECT_GT(clearance(shot->swing.ball_after), 0.05 - 1e-3);
+    EXPECT_GT(clearance(shot->hit.ball_after), 0.05 - 1e-3);
     const Vector3d goal(0.685, -0.2, kBallRadius);
-    const Vector3d landing = kAir.after(shot->swing.ball_after, shot->flight_time_s).position;
+    const Vector3d landing = kAir.after(shot->hit.ball_after, shot->flight_time_s).position;
     EXPECT_LT((landing - goal).norm(), 1e-3);
 
     const auto shorter = solver.solve(kLow, target_in(shot->flight_time_s - 0.005, spin));
@@ -80,11 +80,11 @@ TEST(ShotPlanner, DoesNotNeedAShotThatTakesTheLongestTime)
   constexpr Material kSlippery{.bounciness = 0.85, .friction = 0.3};
   const Vector3d spin(0, 300, 0);
   // With so much spin, the solver does not get close enough to the target of such a long flight.
-  ASSERT_FALSE(SwingSolver(kAir, kSlippery).solve(spinning, target_in(1, spin)));
+  ASSERT_FALSE(HitSolver(kAir, kSlippery).solve(spinning, target_in(1, spin)));
   const auto shot = ShotPlanner(kAir, kSlippery, kRule).plan(spinning, target_in(0.25, spin));
   ASSERT_TRUE(shot);
   EXPECT_LT(shot->flight_time_s, 0.31);
-  EXPECT_NEAR(clearance(shot->swing.ball_after), 0.05, 2e-3);
+  EXPECT_NEAR(clearance(shot->hit.ball_after), 0.05, 2e-3);
 }
 
 TEST(ShotPlanner, FindsNoShotIfTheFlightWouldTakeTooLong)

@@ -8,12 +8,12 @@
 #include <gtest/gtest.h>
 
 #include "ball_physics/contact_model.hpp"
-#include "swing_planner/swing_planner_node.hpp"
+#include "hit_planner/hit_planner_node.hpp"
 
 using ball_physics::Ball;
 using ping_pong_interfaces::msg::Flight;
-using ping_pong_interfaces::msg::Swing;
-using swing_planner::SwingPlannerNode;
+using ping_pong_interfaces::msg::Hit;
+using hit_planner::HitPlannerNode;
 using Eigen::Vector3d;
 using namespace std::chrono_literals;
 
@@ -70,7 +70,7 @@ double seconds_after_stamp(const builtin_interfaces::msg::Time & time)
   return (rclcpp::Time(time).nanoseconds() - kStampNs) * 1e-9;
 }
 
-class SwingPlannerNodeTest : public testing::Test
+class HitPlannerNodeTest : public testing::Test
 {
 protected:
   static void SetUpTestSuite() {rclcpp::init(0, nullptr);}
@@ -78,13 +78,13 @@ protected:
 
   void SetUp() override
   {
-    node_ = std::make_shared<SwingPlannerNode>(
+    node_ = std::make_shared<HitPlannerNode>(
       rclcpp::NodeOptions().parameter_overrides(settings()));
     tester_ = std::make_shared<rclcpp::Node>("tester");
     // As the estimator sends them.
     estimator_ = tester_->create_publisher<Flight>("flight", rclcpp::QoS(rclcpp::KeepAll()));
-    subscription_ = tester_->create_subscription<Swing>(
-      "swing", 1, [this](const Swing & swing) {newest_ = swing;});
+    subscription_ = tester_->create_subscription<Hit>(
+      "hit", 1, [this](const Hit & hit) {newest_ = hit;});
     executor_.add_node(node_);
     executor_.add_node(tester_);
     spin_until(
@@ -93,7 +93,7 @@ protected:
       });
   }
 
-  Swing answer(const Flight & flight)
+  Hit answer(const Flight & flight)
   {
     newest_.reset();
     estimator_->publish(flight);
@@ -111,54 +111,54 @@ protected:
 
   std::shared_ptr<rclcpp::Node> node_, tester_;
   rclcpp::Publisher<Flight>::SharedPtr estimator_;
-  rclcpp::Subscription<Swing>::SharedPtr subscription_;
+  rclcpp::Subscription<Hit>::SharedPtr subscription_;
   rclcpp::executors::SingleThreadedExecutor executor_;
-  std::optional<Swing> newest_;
+  std::optional<Hit> newest_;
 };
 
-TEST_F(SwingPlannerNodeTest, ASwingAsDescribedSendsTheBallToTheTarget)
+TEST_F(HitPlannerNodeTest, AHitAsDescribedSendsTheBallToTheTarget)
 {
-  const Swing swing = answer(to_message(kServe));
-  ASSERT_EQ(swing.status, Swing::PLANNED);
-  EXPECT_EQ(rclcpp::Time(swing.header.stamp).nanoseconds(), kStampNs);
-  EXPECT_EQ(swing.header.frame_id, "table");
+  const Hit hit = answer(to_message(kServe));
+  ASSERT_EQ(hit.status, Hit::PLANNED);
+  EXPECT_EQ(rclcpp::Time(hit.header.stamp).nanoseconds(), kStampNs);
+  EXPECT_EQ(hit.header.frame_id, "table");
 
   // The racket touches the ball where the ball is at that moment.
-  const Ball arriving = kPath.after(kServe, seconds_after_stamp(swing.hit_time));
+  const Ball arriving = kPath.after(kServe, seconds_after_stamp(hit.hit_time));
   EXPECT_NEAR(arriving.position.x(), -0.97, 1e-4);
-  EXPECT_NEAR(vector(swing.facing).norm(), 1, 1e-9);
-  EXPECT_LT((vector(swing.position) + 0.02 * vector(swing.facing) - arriving.position).norm(), 1e-4);
+  EXPECT_NEAR(vector(hit.facing).norm(), 1, 1e-9);
+  EXPECT_LT((vector(hit.position) + 0.02 * vector(hit.facing) - arriving.position).norm(), 1e-4);
 
-  const Ball after = kRacket.after(arriving, vector(swing.facing), vector(swing.velocity));
+  const Ball after = kRacket.after(arriving, vector(hit.facing), vector(hit.velocity));
   const double landing_s =
-    seconds_after_stamp(swing.landing_time) - seconds_after_stamp(swing.hit_time);
+    seconds_after_stamp(hit.landing_time) - seconds_after_stamp(hit.hit_time);
   EXPECT_NEAR(landing_s, 0.5, 1e-6);
   EXPECT_LT((kAir.after(after, landing_s).position - Vector3d(0.7, 0.2, 0.02)).norm(), 2e-3);
 
-  ASSERT_EQ(swing.return_path.size(), 51u);
-  EXPECT_LT((vector(swing.return_path.front()) - arriving.position).norm(), 1e-4);
-  EXPECT_LT((vector(swing.return_path[20]) - kAir.after(after, 0.2).position).norm(), 2e-3);
-  EXPECT_LT((vector(swing.return_path.back()) - Vector3d(0.7, 0.2, 0.02)).norm(), 1e-3);
+  ASSERT_EQ(hit.return_path.size(), 51u);
+  EXPECT_LT((vector(hit.return_path.front()) - arriving.position).norm(), 1e-4);
+  EXPECT_LT((vector(hit.return_path[20]) - kAir.after(after, 0.2).position).norm(), 2e-3);
+  EXPECT_LT((vector(hit.return_path.back()) - Vector3d(0.7, 0.2, 0.02)).norm(), 1e-3);
 }
 
-TEST_F(SwingPlannerNodeTest, SaysWhyThereIsNoSwing)
+TEST_F(HitPlannerNodeTest, SaysWhyThereIsNoHit)
 {
   Flight unknown = to_message(kServe);
   unknown.known = false;
-  EXPECT_EQ(answer(unknown).status, Swing::NO_FLIGHT);
+  EXPECT_EQ(answer(unknown).status, Hit::NO_FLIGHT);
   // It already bounced once, so the next bounce is one too many.
-  EXPECT_EQ(answer(to_message(kServe, 1)).status, Swing::BOUNCED_TWICE);
+  EXPECT_EQ(answer(to_message(kServe, 1)).status, Hit::BOUNCED_TWICE);
   const Ball away{{-0.5, 0, 0.3}, {4, 0, 0}, {0, 0, 0}};
-  EXPECT_EQ(answer(to_message(away, 1)).status, Swing::NEVER_THERE);
+  EXPECT_EQ(answer(to_message(away, 1)).status, Hit::NEVER_THERE);
   const Ball smash{{0.5, 0, 0.3}, {-15, 0, 0}, {0, 0, 0}};
-  EXPECT_EQ(answer(to_message(smash)).status, Swing::NO_BOUNCE);
+  EXPECT_EQ(answer(to_message(smash)).status, Hit::NO_BOUNCE);
   const Ball low{{-0.9, 0, 0.05}, {-4, 0, 0}, {0, 0, 0}};
-  EXPECT_EQ(answer(to_message(low, 1)).status, Swing::TOO_LOW);
+  EXPECT_EQ(answer(to_message(low, 1)).status, Hit::TOO_LOW);
   // After all that it still plans.
-  EXPECT_EQ(answer(to_message(kServe)).status, Swing::PLANNED);
+  EXPECT_EQ(answer(to_message(kServe)).status, Hit::PLANNED);
 }
 
-TEST_F(SwingPlannerNodeTest, RefusesToStartWithoutGoodSettings)
+TEST_F(HitPlannerNodeTest, RefusesToStartWithoutGoodSettings)
 {
   const double nan = std::nan("");
   for (std::size_t i = 0; i < settings().size(); ++i) {
@@ -170,7 +170,7 @@ TEST_F(SwingPlannerNodeTest, RefusesToStartWithoutGoodSettings)
       rclcpp::Parameter(name, nan) : rclcpp::Parameter(name, std::vector<double>{nan, nan, nan});
     for (const auto & bad : {incomplete, impossible}) {
       EXPECT_THROW(
-        SwingPlannerNode(rclcpp::NodeOptions().parameter_overrides(bad)), std::invalid_argument);
+        HitPlannerNode(rclcpp::NodeOptions().parameter_overrides(bad)), std::invalid_argument);
     }
   }
 }

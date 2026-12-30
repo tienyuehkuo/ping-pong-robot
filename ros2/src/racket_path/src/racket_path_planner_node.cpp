@@ -66,21 +66,21 @@ RacketPathPlannerNode::RacketPathPlannerNode(const rclcpp::NodeOptions & options
   planner_(read_planner(*this)),
   start_ahead_(read_start_ahead(*this))
 {
-  // An older swing or path is of no use once there is a newer one.
+  // An older hit or path is of no use once there is a newer one.
   const auto newest = rclcpp::QoS(rclcpp::KeepLast(1)).reliable();
   // Whoever starts later still gets the newest path, and so knows where the racket belongs.
   publisher_ = create_publisher<Trajectory>("racket_path", rclcpp::QoS(newest).transient_local());
   publisher_->publish(path_from(now()));
-  subscription_ = create_subscription<Swing>(
-    "swing", newest, [this](const Swing & swing) {hear(swing);});
+  subscription_ = create_subscription<HitMessage>(
+    "hit", newest, [this](const HitMessage & message) {hear(message);});
 }
 
-void RacketPathPlannerNode::hear(const Swing & swing)
+void RacketPathPlannerNode::hear(const HitMessage & message)
 {
   std::optional<Hit> hit;
-  if (swing.status == Swing::PLANNED) {
-    hit = Hit{rclcpp::Time(swing.hit_time).seconds(), to_vector(swing.position),
-      to_vector(swing.facing), to_vector(swing.velocity)};
+  if (message.status == HitMessage::PLANNED) {
+    hit = Hit{rclcpp::Time(message.hit_time).seconds(), to_vector(message.position),
+      to_vector(message.facing), to_vector(message.velocity)};
   }
   const rclcpp::Time start = now() + start_ahead_;
   if (planner_.follow(hit, start.seconds())) {

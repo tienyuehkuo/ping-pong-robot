@@ -5,9 +5,9 @@
 #include "ball_physics/ball.hpp"
 #include "ball_physics/contact_model.hpp"
 #include "ball_physics/flight_model.hpp"
-#include "swing_planner/swing_solver.hpp"
+#include "hit_planner/hit_solver.hpp"
 
-namespace swing_planner
+namespace hit_planner
 {
 
 constexpr double kNetHeight = 0.1525;  // metres above the table, at x = 0
@@ -21,11 +21,11 @@ struct NetRule
 
 struct Shot
 {
-  Swing swing;
+  Hit hit;
   double flight_time_s;  // At least the target's.
 };
 
-/// Finds a swing that sends the ball over the net to a target. Place, time and spin leave only one
+/// Finds a hit that sends the ball over the net to a target. Place, time and spin leave only one
 /// path to the target. If that is too low over the net, the flight gets longer, and so higher.
 class ShotPlanner
 {
@@ -41,11 +41,11 @@ public:
   std::optional<Shot> plan(const ball_physics::Ball & arriving, Target target) const;
 
 private:
-  bool is_over_net(const Swing & swing, double flight_time_s) const;
+  bool is_over_net(const Hit & hit, double flight_time_s) const;
 
   ball_physics::FlightModel flight_;
-  SwingSolver solver_;
+  HitSolver solver_;
   NetRule net_;
 };
 
-}  // namespace swing_planner
+}  // namespace hit_planner
