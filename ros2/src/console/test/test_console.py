@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import Flight, Hit, SightLine
+from ping_pong_interfaces.msg import Flight, Hit, RacketState, SightLine
 import pytest
 import rclpy
 from rclpy.duration import Duration
@@ -44,6 +44,7 @@ def robot():
     console.estimator = cameras.create_publisher(Flight, 'flight', keep_all)
     console.planner = cameras.create_publisher(Hit, 'hit', 1)
     console.racket = cameras.create_publisher(MultiDOFJointTrajectory, 'racket_path', 1)
+    console.arm = cameras.create_publisher(RacketState, 'racket_state', 1)
     executor = SingleThreadedExecutor()
     executor.add_node(console)
     spinning = threading.Thread(target=executor.spin, daemon=True)
@@ -205,8 +206,6 @@ def test_the_newest_racket_path_reaches_the_page(robot):
     home, up = Transform(), Transform()
     home.translation.x, home.translation.z = -1.5, 0.4
     up.translation.x = -1.0
-    # A quarter turn about the y axis takes the facing from forward to straight up.
-    up.rotation.y, up.rotation.w = -(0.5**0.5), 0.5**0.5
     points = [MultiDOFJointTrajectoryPoint(transforms=[pose]) for pose in (home, up)]
     points[1].time_from_start.sec, points[1].time_from_start.nanosec = 1, 500_000_000
     path = MultiDOFJointTrajectory(joint_names=['racket'], points=points)
@@ -215,33 +214,56 @@ def test_the_newest_racket_path_reaches_the_page(robot):
         path.header.stamp = (robot.get_clock().now() + Duration(seconds=10)).to_msg()
         robot.racket.publish(path)
         record = read(stream)[0]
-    assert record['kind'] == 'racket'
+    assert record['kind'] == 'racket path'
     # Counted from when the console heard it.
     assert 5 < record['times'][0] <= 10
     assert record['times'][1] - record['times'][0] == pytest.approx(1.5)
     assert record['places'] == [[-1.5, 0.0, 0.4], [-1.0, 0.0, 0.0]]
-    assert record['facings'][0] == [1.0, 0.0, 0.0]
-    assert record['facings'][1] == pytest.approx([0.0, 0.0, 1.0])
     wait_until(lambda: robot.racket.get_subscription_count() == 0)
 
 
-def test_many_racket_paths_are_thinned_out_but_the_last_one_is_shown(robot):
+def test_the_measured_racket_reaches_the_page(robot):
+    state = RacketState()
+    state.pose.position.x, state.pose.position.z = -1.0, 0.25
+    # A quarter turn about the y axis takes the facing from forward to straight up.
+    state.pose.orientation.y, state.pose.orientation.w = -(0.5**0.5), 0.5**0.5
+    with urlopen(f'{robot.address}/mind', timeout=5) as stream:
+        wait_until(lambda: robot.arm.get_subscription_count() == 1)
+        robot.arm.publish(state)
+        record = read(stream)[0]
+    assert record['kind'] == 'racket'
+    assert record['place'] == [-1.0, 0.0, 0.25]
+    assert record['facing'] == pytest.approx([0.0, 0.0, 1.0])
+    wait_until(lambda: robot.arm.get_subscription_count() == 0)
+
+
+def test_rackets_and_paths_are_thinned_out_but_the_last_ones_are_shown(robot):
     def path_to(x):
         point = MultiDOFJointTrajectoryPoint(transforms=[Transform()])
         point.transforms[0].translation.x = float(x)
         return MultiDOFJointTrajectory(joint_names=['racket'], points=[point])
 
+    def racket_at(x):
+        state = RacketState()
+        state.pose.position.x = float(x)
+        return state
+
     sent = 200
+    shown = {'racket': [], 'racket path': []}
     with urlopen(f'{robot.address}/mind', timeout=5) as stream:
-        wait_until(lambda: robot.racket.get_subscription_count() == 1)
+        for sender in robot.racket, robot.arm:
+            wait_until(lambda: sender.get_subscription_count() == 1)
         for number in range(1, sent + 1):
             robot.racket.publish(path_to(number))
+            robot.arm.publish(racket_at(number))
             time.sleep(0.002)
-        shown = [read(stream)[0]['places'][0][0]]
-        while shown[-1] != sent:
-            shown.append(read(stream)[0]['places'][0][0])
-    assert len(shown) < sent / 4
-    assert shown == sorted(shown)
+        while not all(numbers and numbers[-1] == sent for numbers in shown.values()):
+            record = read(stream)[0]
+            place = record['place'] if record['kind'] == 'racket' else record['places'][0]
+            shown[record['kind']].append(place[0])
+    for numbers in shown.values():
+        assert len(numbers) < sent / 4
+        assert numbers == sorted(numbers)
 
 
 def test_a_slow_page_skips_pictures_but_not_answers():

@@ -34,7 +34,7 @@ canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; 
 <label class="spin"><input id="spin" type="checkbox" checked> Spin</label>
 <label class="hit"><input id="hit" type="checkbox" checked> Planned hit</label>
 <label class="return"><input id="return" type="checkbox" checked> Planned return</label>
-<label class="racket"><input id="racket" type="checkbox" checked> Racket path</label>
+<label class="racket"><input id="racket" type="checkbox" checked> Racket and its path</label>
 </div>
 <main>
 <canvas id="table" title="Drag to turn, scroll to zoom, double-click to reset"></canvas>
@@ -202,7 +202,7 @@ function ring([x, y, z], radius) {
   });
 }
 
-// The table, both cameras' sight lines, the estimated flight, the planned hit and the racket's path, seen from a point that can be moved around it.
+// The table, both cameras' sight lines, the estimated flight, the planned hit, the racket and its path, seen from a point that can be moved around it.
 class TableView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -210,8 +210,9 @@ class TableView {
     this.changed = true;
     this.flight = null;  // The estimator's newest answer.
     this.hit = null;  // The hit planner's.
-    this.racket = null;  // The racket path planner's, and when it arrived.
-    this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0, hits: 0, planned: 0, racketPaths: 0};
+    this.racket = null;  // Where the arm's racket was measured last.
+    this.racketPath = null;  // The racket path planner's newest answer, and when it arrived.
+    this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0, hits: 0, planned: 0, rackets: 0, racketPaths: 0};
     this.reset();
     canvas.addEventListener('pointerdown', event => canvas.setPointerCapture(event.pointerId));
     canvas.addEventListener('pointermove', event => {
@@ -322,14 +323,17 @@ class TableView {
       this.hit = record;
       this.stats.hits += 1;
       this.stats.planned += record.planned;
+    } else if (record.kind === 'racket') {
+      this.racket = record;
+      this.stats.rackets += 1;
     } else {
-      this.racket = {...record, arrived: performance.now()};
+      this.racketPath = {...record, arrived: performance.now()};
       this.stats.racketPaths += 1;
     }
   }
 
   forget() {
-    this.flight = this.hit = this.racket = null;
+    this.flight = this.hit = this.racket = this.racketPath = null;
     this.changed = true;
   }
 
@@ -368,22 +372,28 @@ class TableView {
     }
   }
 
-  // Where the racket should be now, and the way it still has to go. It moves even if nothing new
-  // arrives, so it is drawn again until it is home.
+  // Where the racket really is, as the arm measured it. Free rackets are not measured.
   drawRacket(above) {
     if (!this.racket || !parts.racket.input.checked) return;
-    const {times, places, facings, arrived} = this.racket, {color} = parts.racket;
+    const {place, facing} = this.racket, {color} = parts.racket;
+    if ((place[2] >= 0) !== above) return;
+    this.paint.lineWidth = 2.5 * devicePixelRatio;
+    this.drawFlat(rectangle(place, facing, RACKET_WIDTH, RACKET_HEIGHT), color + '66', color);
+  }
+
+  // The way the racket still has to go, from where it should be now. It gets shorter even if nothing
+  // new arrives, so it is drawn again until it ends.
+  drawRacketPath(above) {
+    if (!this.racketPath || !parts.racket.input.checked) return;
+    const {times, places, arrived} = this.racketPath;
     const now = (performance.now() - arrived) / 1000, last = times.length - 1;
     const ahead = times.findIndex(time => time > now);
     const next = ahead < 0 ? last : ahead, before = Math.max(0, next - 1);
     const part = next > before ? Math.min(1, Math.max(0, (now - times[before]) / (times[next] - times[before]))) : 1;
-    const between = values => values[before].map((value, axis) => value + part * (values[next][axis] - value));
-    const place = between(places), facing = between(facings), length = Math.hypot(...facing);
+    const place = places[before].map((value, axis) => value + part * (places[next][axis] - value));
     if (now < times[last]) this.changed = true;
     this.paint.lineWidth = 2.5 * devicePixelRatio;
-    this.drawPath([place, ...places.slice(next)], color, above);
-    if ((place[2] >= 0) !== above) return;
-    this.drawFlat(rectangle(place, facing.map(value => value / length), RACKET_WIDTH, RACKET_HEIGHT), color + '66', color);
+    this.drawPath([place, ...places.slice(next)], parts.racket.color, above);
   }
 
   drawPath(path, color, above) {
@@ -433,12 +443,14 @@ class TableView {
     this.paint.lineWidth = devicePixelRatio;
     this.drawSightLines(false);
     this.drawFlight(false);
+    this.drawRacketPath(false);
     this.drawRacket(false);
     this.paint.lineWidth = devicePixelRatio;
     this.drawTable();
     this.stats.lines = this.drawSightLines(true);
     this.drawCameras();
     this.drawHit();
+    this.drawRacketPath(true);
     this.drawRacket(true);
     this.drawFlight(true);
     this.stats.drawn += 1;
