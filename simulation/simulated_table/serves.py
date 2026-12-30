@@ -1,35 +1,39 @@
-"""The serves. Each is one of a few kinds, varied at random, but the same in every run."""
+"""The serves of a pretend human, along the path that the rules ask for.
+
+The ball starts behind the end of the table, bounces on the server's half, crosses the net and
+bounces on the robot's half. Each serve is one of a few kinds, varied at random, but the same in
+every run. Nobody is seen throwing or hitting the ball.
+"""
 
 import numpy as np
 
 SEED = 701
-# Height, speed toward the robot, speed upward, place and speed across the table, and spin, in
-# metres, seconds and radians.
+# From the corner beside the other robot, whose arm and racket are in the way elsewhere.
+START_M = np.array([1.52, 0.5, 0.27])
+# Speed toward the robot, downward and to its right, and spin, in metres, seconds and radians.
 KINDS = {
-    'standard drive': (0.45, 3.3, 1.6, 0.0, 0.0, (0, 25, 0)),
-    'fast low drive': (0.30, 5.0, 1.35, 0.0, 0.0, (0, 40, 0)),
-    'high arc': (0.65, 3.2, 1.8, 0.0, 0.0, (0, -20, 0)),
-    'wide to one corner': (0.45, 3.6, 1.6, -0.50, 1.5, (0, 20, 0)),
-    'wide to the other corner': (0.45, 3.6, 1.6, 0.50, -1.5, (0, 20, 0)),
-    'high descending': (1.15, 3.8, -0.45, -0.25, 0.2, (0, -15, 0)),
+    'down the line': (6.0, 3.1, 0.0, (0, 0, 0)),
+    'to the middle': (6.0, 3.1, 0.7, (0, 0, 0)),
+    'crosscourt': (6.0, 3.1, 1.6, (0, 0, 0)),
+    'fast with topspin': (6.2, 2.6, 0.7, (0, -60, 0)),
+    'with backspin': (6.0, 3.1, 0.6, (0, 60, 0)),
+    'with sidespin': (6.1, 3.1, 0.2, (0, 0, 60)),
 }
 
 
 def serve(number):
     """Where serve `number` starts, and its velocity and spin. It flies toward negative x."""
     kind = number % len(KINDS)
-    height, speed, upward, across, sideways, spin = list(KINDS.values())[kind]
+    forward, downward, sideways, spin = list(KINDS.values())[kind]
     # The variations are drawn once and never chosen to suit the robot.
     draw = np.random.default_rng([SEED + number // len(KINDS), kind, 920]).uniform
-    position = np.array(
-        [draw(1.0, 1.16), -(across + draw(-0.08, 0.08)), height + draw(-0.035, 0.035)]
-    )
+    position = START_M + [draw(-0.07, 0.07), draw(-0.1, 0.1), draw(-0.03, 0.03)]
     velocity = np.array(
         [
-            -speed * draw(0.93, 1.07),
-            -(sideways + draw(-0.16, 0.16)),
-            upward + draw(-0.12, 0.12),
+            -forward * draw(0.96, 1.04),
+            -(sideways + draw(-0.1, 0.1)),
+            -(downward + draw(-0.15, 0.15)),
         ]
     )
     varied_spin = np.array(spin, dtype=float) * draw(0.7, 1.3) + draw(-10.0, 10.0, 3)
-    return position, velocity, np.array([-1, -1, 1]) * varied_spin
+    return position, velocity, varied_spin

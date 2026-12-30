@@ -31,12 +31,25 @@ docker compose run --rm hardware python3 -m simulated_table.score_serves /result
 ```
 
 It says for every serve whether the racket hit the ball, where the ball then landed, and whether the racket or the
-arm touched the table, and it counts the results at the end. A serve is *returned* if the racket hits it between its
-first and second bounce and it next lands on the other half. Going over by way of the net counts too. With two robots,
+arm touched the table, and it counts the results at the end. A serve that does not bounce once on each half is a
+*fault*. A serve is *returned* if the racket hits it between its
+first and second bounce on its half, and it next lands on the other half. Going over by way of the net counts too. With two robots,
 it also says how many hits each rally had.
 
 The touches come from Gazebo's own contact reports on the ball and the table. The sensors slow the simulator by
 about 10%. [What was measured](design/ur15-arm.md#returning-single-serves-2026-12-30).
+
+## The serves
+
+A robot with one arm cannot serve by the rules, which ask for one hand to throw the ball up and one to hit it. So the
+simulator serves in place of a human, in `simulation/simulated_table/serves.py`. Each ball starts behind the far end,
+bounces on the server's half, crosses the net and bounces on the robot's half. There are six kinds: down the line, to
+the middle, crosscourt, with topspin, with backspin and with sidespin. They vary at random, but are the same in every
+run. The controller is not told what comes, or when.
+
+- They start from one corner, because the other robot's arm and racket are behind the rest of the end.
+- Nobody is seen throwing or hitting the ball. It waits in the air for a second and then leaves.
+- They are friendly: long enough to reach the robot after one bounce, and with little spin compared with a good player.
 
 ## Two robots
 

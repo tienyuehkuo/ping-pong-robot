@@ -14,6 +14,7 @@ OTHER_HALF_MIDDLE = (TABLE_LENGTH_M / 4, 0.0)  # The robot plays from the side w
 @dataclass(frozen=True)
 class ServeScore:
     serve: int
+    fair: bool  # It bounced once on the server's half, and then on the robot's.
     hit: bool  # The racket touched the ball while it was in play.
     landing: tuple[float, float] | None  # Where the ball came down on the table next.
     table_touched: bool  # A racket or an arm touched the table.
@@ -21,7 +22,7 @@ class ServeScore:
 
     @property
     def returned(self):
-        return self.hit and self._over_the_net()
+        return self.fair and self.hit and self._over_the_net()
 
     @property
     def off_middle_m(self):
@@ -30,6 +31,8 @@ class ServeScore:
 
     @property
     def result(self):
+        if not self.fair:
+            return 'serve was a fault'
         if self.returned:
             return 'returned'
         if not self.hit:
@@ -48,7 +51,8 @@ def score_serve(record):
     """
     touches = sorted(record['touches'], key=lambda touch: touch['start'])
     ball = [touch for touch in touches if 'ball' in touch['things']]
-    bounces = [touch for touch in ball if 'table' in touch['things']][:2]
+    all_bounces = [touch for touch in ball if 'table' in touch['things']]
+    bounces = all_bounces[1:3]  # The first one is on the server's half.
     in_play_until = bounces[1]['start'] if len(bounces) == 2 else math.inf
     hit = bool(bounces) and any(
         'racket' in touch['things'] and bounces[0]['start'] < touch['start'] < in_play_until
@@ -56,6 +60,7 @@ def score_serve(record):
     )
     return ServeScore(
         serve=record['serve'],
+        fair=[touch['place'][0] < 0 for touch in all_bounces[:2]] == [False, True],
         hit=hit,
         landing=tuple(bounces[1]['place'][:2]) if len(bounces) == 2 else None,
         table_touched=any(
