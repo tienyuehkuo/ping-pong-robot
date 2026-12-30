@@ -35,6 +35,7 @@ from ping_pong_sim.simulation.table_scene import launch
 PORT = 5555
 CLOCK_EVERY_STEPS = 8
 SERVE_AFTER_S = 0.2
+SERVE_KEYS = ('seed', 'case', 'throw')
 STARTUP_LIMIT_S = 60
 # Gravity and air change the ball's speed by about 0.01 m/s per step; contacts by far more.
 CONTACT_SPEED_CHANGE_M_S = 0.2
@@ -239,8 +240,20 @@ class Player:
         self.sender = threading.Thread(target=self._send_all, daemon=True)
 
     def plays_with(self, other):
-        """Whether both controllers asked for the same game. They may differ only in side."""
-        return dict(self.request, side=None) == dict(other.request, side=None)
+        """Whether both controllers asked for the same game.
+
+        Each has its own side and racket. One may leave the choice of the serve to the other.
+        """
+        mine, theirs = ({**p.request, 'side': None, 'racket': None} for p in (self, other))
+        if not (self.chooses_serve and other.chooses_serve):
+            for request in (mine, theirs):
+                for key in SERVE_KEYS:
+                    request.pop(key, None)
+        return mine == theirs
+
+    @property
+    def chooses_serve(self):
+        return any(key in self.request for key in SERVE_KEYS)
 
     def turn_away(self):
         with suppress(OSError):
@@ -288,6 +301,14 @@ def join_players(first, server):
     return players
 
 
+def serve_choice(players):
+    """The request of the controller that chose the serve."""
+    for player in players:
+        if player.chooses_serve:
+            return player.request
+    raise ValueError('no robot chose a serve')
+
+
 def wait_for_all(players, news, kind):
     waiting = {player.side for player in players}
     while waiting:
@@ -311,10 +332,10 @@ def play(connection, server, feed_server):
             practice.next_target(0.0)
     CommandedRacket(1).command(PRACTICE_PATH, 0.0)
     players = join_players(Player(connection), server)
-    request = players[0].request
-    start = starting_state(request)
-    if 'racket' in request:
-        players[0].racket.hold(request['racket']['position'], request['racket']['normal'])
+    start = starting_state(serve_choice(players))
+    for player in players:
+        if 'racket' in player.request:
+            player.racket.hold(**player.request['racket'])
 
     def send_clock(now):
         for player in players:
