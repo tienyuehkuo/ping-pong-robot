@@ -42,4 +42,19 @@ Eigen::Vector3d angular_velocity(const Motion & turn)
   return turn.velocity + first * once + second * turn.value.cross(once);
 }
 
+Motion turn_from(const Eigen::Quaterniond & rotation, const Eigen::Vector3d & angular_velocity)
+{
+  const Eigen::AngleAxisd angle_axis(rotation);
+  Motion turn{angle_axis.angle() * angle_axis.axis(), {0, 0, 0}, {0, 0, 0}};
+  // The angular velocity depends linearly on the turn's velocity. Its effect for each of the three
+  // directions gives a matrix, and solving with that goes back.
+  Eigen::Matrix3d effect;
+  for (int i = 0; i < 3; ++i) {
+    turn.velocity = Eigen::Vector3d::Unit(i);
+    effect.col(i) = racket_path::angular_velocity(turn);
+  }
+  turn.velocity = effect.inverse() * angular_velocity;
+  return turn;
+}
+
 }  // namespace racket_path

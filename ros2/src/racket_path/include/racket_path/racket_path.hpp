@@ -17,6 +17,7 @@ struct RacketState
   Motion turn;
 };
 
+
 /// One smooth way of the whole racket from one state to another.
 class RacketPath
 {
@@ -47,5 +48,9 @@ Eigen::Quaterniond rotation(const Eigen::Vector3d & turn);
 /// While the axis stays the same, this is just the velocity of the turn. If the axis changes too,
 /// the rotations mix, because the order of rotations matters.
 Eigen::Vector3d angular_velocity(const Motion & turn);
+
+/// The other way round: the turn and its velocity, for a racket that is seen with this rotation and
+/// angular velocity. Its acceleration is not known and set to zero.
+Motion turn_from(const Eigen::Quaterniond & rotation, const Eigen::Vector3d & angular_velocity);
 
 }  // namespace racket_path
