@@ -1,0 +1,13 @@
+.git
+.venv
+results
+__pycache__
+.pytest_cache
+
+reports
+*.egg-info
+build
+dist
+node_modules
+.openclaw
+ros2

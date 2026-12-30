@@ -1,4 +1,33 @@
-# Ping-Pong Robot
+# Archive: the earlier experiments
+
+Everything here came before the ROS 2 controller in the [main README](../README.md). It is kept as a record and for
+ideas. Nothing outside this folder uses it, and it is no longer developed.
+
+| Folder | What it holds |
+|---|---|
+| `src/ping_pong_sim` | The first controller in Python, its MuJoCo and Gazebo worlds, and all demos |
+| `tests`, `tools`, `examples` | Their tests and tools |
+| `docs` | Their guides, studies and reports |
+| `ros2/gazebo_cameras` | Stood in for two cameras and a floating racket, before there was an arm |
+
+**Run the last demo.** From this folder, then open http://localhost:8776:
+
+```sh
+docker compose up --build
+```
+
+**Run its tests.** From this folder, in a Python environment with `pip install -e ".[test]"`: `python -m pytest -q`.
+
+**The rally of two floating rackets** needs the old table and the ROS 2 controller together, so it does not run from
+here. It runs from commit `f1fe683`, the last one before this folder was made; its guide there is
+`docs/demos/ros2-ball-observer.md`.
+
+Two things to know when reading on: paths such as `src/` or `docs/` mean the ones in this folder, and "current" means
+current at that time. The README of that time follows, unchanged.
+
+---
+
+# Ping-Pong Robot (old README)
 
 ## Vision
 

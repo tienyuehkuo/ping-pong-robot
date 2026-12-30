@@ -1,13 +1,2 @@
-.git
-.venv
-results
-__pycache__
-.pytest_cache
-
-reports
-*.egg-info
-build
-dist
-node_modules
-.openclaw
-ros2
+# The images need nothing from here. The code is mounted when a container starts.
+*
