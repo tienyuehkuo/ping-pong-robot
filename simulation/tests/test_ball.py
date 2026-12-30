@@ -37,6 +37,7 @@ class FallingBall:
 
     def __init__(self):
         self.place, self.velocity = np.array([0.0, 0.0, 5.0]), np.zeros(3)
+        self.falls = True
 
     def set_world_pose_cmd(self, _, pose):
         self.place = np.array(pose[:3])
@@ -48,6 +49,8 @@ class FallingBall:
         pass
 
     def step(self):
+        if not self.falls:
+            return
         self.velocity[2] -= GRAVITY_M_S2 * STEP_S
         self.place += self.velocity * STEP_S
 
@@ -81,6 +84,7 @@ def play(monkeypatch, tmp_path):
 
     until.truth_file = truth_file
     until.touches = add_on.touches
+    until.ball = ball
     return until
 
 
@@ -179,3 +183,57 @@ def test_a_touch_that_goes_on_into_the_serve_is_kept():
     assert note['things'] == ('racket', 'table')
     assert note['start'] == pytest.approx(14.9)
     assert score_serve(dict(serve=0, touches=notes)).table_touched
+
+
+def rally(*touches):
+    """Notes of a ball served at 0 s, from the times, things and places along the table."""
+    noted = Touches()
+    noted.start_rally(served_at=0)
+    for now, thing, x in touches:
+        noted._receive(report(now, 'ball::link::c', f'{thing}::link::c', place=(x, 0, 0)))
+    return noted
+
+
+SERVED_AND_HIT = (0.5, 'table', -0.4), (0.8, 'racket', -1.0)
+HIT_BACK = (1.3, 'table', 0.7), (1.6, 'racket', 1.0)
+
+
+@pytest.mark.parametrize(
+    'touches, over',
+    [
+        ([], False),
+        (SERVED_AND_HIT, False),
+        ([*SERVED_AND_HIT, *HIT_BACK], False),
+        ([*SERVED_AND_HIT, *HIT_BACK, (2.1, 'table', -0.6)], False),
+        ([*SERVED_AND_HIT, (1.0, 'net', -0.01), (1.2, 'table', 0.2)], False),
+        ([(0.5, 'table', -0.4), (0.9, 'table', -1.2)], True),  # Nobody hit it.
+        ([*SERVED_AND_HIT, (1.0, 'table', -0.3)], True),  # Hit onto the robot's own half.
+        ([*SERVED_AND_HIT, (1.0, 'net', -0.01), (1.2, 'table', -0.2)], True),
+        ([*SERVED_AND_HIT, *HIT_BACK, (1.9, 'table', 0.5)], True),
+    ],
+)
+def test_when_a_rally_is_over(touches, over):
+    assert rally(*touches).rally_is_over(now=2.2) == over
+
+
+def test_a_ball_that_is_stuck_ends_the_rally():
+    assert rally(*SERVED_AND_HIT).rally_is_over(now=3.9)
+    assert rally().rally_is_over(now=3.1)
+
+
+def test_the_next_serve_waits_until_the_rally_is_over(play, monkeypatch):
+    monkeypatch.setattr(ball_add_on, 'FIRST_SERVE_S', 2.0)
+    play.ball.falls = False  # Somebody keeps it in the air.
+    monkeypatch.setattr(play.touches, 'rally_is_over', lambda now: now > 9.0)
+    play(9.9)
+    assert not play.truth_file.exists()
+    play(10.1)  # A second after the end, the next ball is there.
+    assert len(play.truth_file.read_text().splitlines()) == 1
+
+
+def test_the_ball_before_does_not_end_the_rally():
+    noted = rally()
+    noted.start_rally(served_at=1.0)
+    for now, x in ((0.9, -0.4), (1.4, -0.5)):
+        noted._receive(report(now, 'ball::link::c', 'table::link::c', place=(x, 0, 0)))
+    assert not noted.rally_is_over(now=1.5)

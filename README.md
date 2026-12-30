@@ -17,7 +17,7 @@ You need Docker. The first start downloads 517 MB and builds everything.
 docker compose up --build
 ```
 
-Then open http://localhost:8778. A UR15 arm returns served balls, one every 4 seconds.
+Then open http://localhost:8778. A UR15 arm returns served balls, about one every 4 seconds.
 
 Two arms, each with its own controller and page (the second is at http://localhost:8779):
 
@@ -66,11 +66,12 @@ Each step is a ROS 2 node. The reasoning and tests behind them, in order: [ball 
 - 3 were so low that the table's end stopped the racket.
 - 1 was too low to plan a swing.
 
+**Two arms kept one rally going for at least 150 hits**, on 2026-12-30. It was still going when we stopped counting,
+after 100 seconds of simulated time. That was one rally from one serve, at 0.6 times real time.
+
 What does not work yet:
 
-- **No lasting rally.** Two arms do hit the ball back and forth, up to 4 racket hits for a serve, but nobody counts
-  returns yet.
-- **Two arms are too slow to simulate.** They run at about 0.7 times real time on our computer, so this does not prove
+- **Two arms are too slow to simulate.** They run at 0.6 to 0.7 times real time on our computer, so this does not prove
   that they could play in real time.
 - **The racket sometimes touches the table** when the ball is low. A real arm must not do that.
 - **Nothing was tried on real hardware.** The simulated cameras are perfect and their calibration is exact.

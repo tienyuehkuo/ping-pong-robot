@@ -21,6 +21,8 @@ def line(score):
     if score.returned:
         where += f', {100 * score.off_middle_m:.0f} cm from the middle of the other half'
     touched = '  table touched' if score.table_touched else ''
+    if score.rally > 1:
+        touched += f'  rally of {score.rally} hits'
     return f'{score.serve:5}  {score.result:28}{where:58}{touched}'.rstrip()
 
 
@@ -30,6 +32,9 @@ def summary(scores):
     off = [100 * score.off_middle_m for score in scores if score.returned]
     if off:
         lines.append(f'Returned balls landed {median(off):.1f} cm (median) from the middle.')
+    longest = max((score.rally for score in scores), default=0)
+    if longest > 1:
+        lines.append(f'The longest rally had {longest} hits.')
     return '\n'.join([f'Of {len(scores)} serves:', *lines])
 
 

@@ -16,7 +16,8 @@ class ServeScore:
     serve: int
     hit: bool  # The racket touched the ball while it was in play.
     landing: tuple[float, float] | None  # Where the ball came down on the table next.
-    table_touched: bool  # The racket or the arm touched the table.
+    table_touched: bool  # A racket or an arm touched the table.
+    rally: int = 0  # How often a racket hit the ball until the rally was over.
 
     @property
     def returned(self):
@@ -59,6 +60,10 @@ def score_serve(record):
         landing=tuple(bounces[1]['place'][:2]) if len(bounces) == 2 else None,
         table_touched=any(
             'table' in touch['things'] and 'ball' not in touch['things'] for touch in touches
+        ),
+        rally=sum(
+            'racket' in touch['things'] and touch['start'] <= record.get('over_at', math.inf)
+            for touch in ball
         ),
     )
 

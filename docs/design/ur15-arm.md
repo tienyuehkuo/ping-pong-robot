@@ -148,7 +148,7 @@ paper, and the best ones in Gazebo:
 
 So the arm stayed where it was. On the right side, its elbow hit its own stand. With the elbow held high instead, it was too slow
 on paper. The price of the new angle is torque: on paper, a typical rally swing needs 80% of the limit instead of 63%.
-Rallies were not played with the new angle.
+A rally with the new angle is [below](#a-rally-of-two-arms-2026-12-30).
 
 **Why it got stuck before.** A ball on the right stretched the elbow completely. In that pose, Servo refuses every
 motion, even the way back. Now a joint limit in `servo.yaml` keeps the elbow bent by about 10 degrees. The arm still
@@ -158,3 +158,18 @@ misses such balls, but it always came home.
 force. This is not solved.
 
 In this test, the racket's bounce and friction are those of the free rackets, and its radius is 8 cm instead of 12.
+
+## A rally of two arms (2026-12-30)
+
+At first, the simulator served every 4 seconds and took the ball away, also in the middle of a rally. Now it waits until
+the rally is over.
+
+In the first try after that, the second serve started a rally of at least 150 racket hits in 100 s of simulated time. It
+had not ended when this was counted. The rackets hit in turn, and every ball landed on the other half, mostly near the
+target in its middle.
+
+- **It is one rally, always from the same serve.** The serve before it, wide to the right, was missed as before. How
+  often a serve leads to a long rally was not measured.
+- **It settles into an easy pattern.** Both robots aim at the middle of the other half, so each gets nearly the same ball
+  every time. Nobody tries to win.
+- **It ran at 0.61 times real time**, so the controllers had more time to think than they would have in reality.
