@@ -11,7 +11,9 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.time import Time
 from sensor_msgs.msg import Image
+from trajectory_msgs.msg import MultiDOFJointTrajectory
 
 from console.live_feed import LONGEST_HISTORY, LiveFeed
 from console.web_server import web_server
@@ -88,6 +90,30 @@ def swing_record(swing):
     return record
 
 
+def racket_facing(rotation):
+    """Where the racket's own x axis points, straight out of the side that hits the ball."""
+    x, y, z, w = rotation.x, rotation.y, rotation.z, rotation.w
+    return [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)]
+
+
+def racket_record(trajectory, now):
+    """What the page needs to know about the way the racket will go.
+
+    The times count from now, because the page's clock may differ from the robot's.
+    """
+    start_s = (Time.from_msg(trajectory.header.stamp) - now).nanoseconds * 1e-9
+    poses = [point.transforms[0] for point in trajectory.points]
+    return dict(
+        kind='racket',
+        times=[
+            start_s + point.time_from_start.sec + point.time_from_start.nanosec * 1e-9
+            for point in trajectory.points
+        ],
+        places=[numbers(pose.translation) for pose in poses],
+        facings=[racket_facing(pose.rotation) for pose in poses],
+    )
+
+
 class Console(Node):
     def __init__(self, **options):
         super().__init__('console', **options)
@@ -106,6 +132,7 @@ class Console(Node):
         self.topics.append((self.listen_to_sight_lines, list(self.cameras.values())))
         self.topics.append((self.listen_to_flights, [self.mind]))
         self.topics.append((self.listen_to_swings, [self.mind]))
+        self.topics.append((self.listen_to_racket_paths, [self.mind]))
         self.listening = {}
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
         self.server = web_server(host, port, self.feeds)
@@ -150,6 +177,15 @@ class Console(Node):
             Swing,
             'swing',
             lambda swing: self.mind.tell(swing_record(swing)),
+            without_holding_up(depth=1),
+        )
+
+    def listen_to_racket_paths(self):
+        # A newer path replaces the older ones.
+        return self.create_subscription(
+            MultiDOFJointTrajectory,
+            'racket_path',
+            lambda path: self.mind.tell(racket_record(path, self.get_clock().now())),
             without_holding_up(depth=1),
         )
 

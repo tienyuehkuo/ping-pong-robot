@@ -1,10 +1,11 @@
 # Watch the ROS 2 controller follow the ball and plan its swing
 
-The first three parts of the new controller. Each camera has a **ball observer** that turns every
+The first four parts of the new controller. Each camera has a **ball observer** that turns every
 picture into a sight line, a line in space from the camera toward the ball. The **flight
 estimator** turns the sight lines of both cameras into the ball's position, velocity, spin and
-path ahead. The **swing planner** decides how the racket should meet it. Gazebo stands in for the two
-cameras, and a web page, the **console**, shows it all. No racket moves yet, so every ball flies on.
+path ahead. The **swing planner** decides how the racket should meet it, and the **racket path
+planner** finds a smooth way there and back home. Gazebo stands in for the two cameras, and a web page,
+the **console**, shows it all. No racket moves in Gazebo yet, so every ball flies on.
 
 Build, and start the Gazebo table:
 
@@ -13,7 +14,7 @@ docker compose --profile ros run --rm ros colcon build
 docker compose --profile gazebo up --build -d gazebo-table
 ```
 
-Start the cameras, observers, estimator, planner and console, then open <http://localhost:8778>.
+Start the cameras, observers, estimator, both planners and the console, then open <http://localhost:8778>.
 Serves come one after another until Ctrl-C:
 
 ```sh
@@ -40,10 +41,17 @@ docker compose stop gazebo-table
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
 | `/swing` | `ping_pong_interfaces/Swing` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no swing |
+| `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent whenever that changes |
 
 A flight describes the ball at the time of its newest sight line, which is its stamp, and not at the
 time of sending. Its path has a point every 0.01 s from then on, so a receiver can look up any later
 moment.
+
+A racket path has a point at least every 0.01 s, with place, orientation and both velocities. At home,
+the racket's axes are those of the table: x points out of the side that hits the ball, and the handle
+lies along y. The stamp is the time of the first point. It lies 0.01 s ahead, and until then the older
+path still holds. At that moment both agree, so whoever moves the racket can change over without a
+jump. Whoever starts listening later still gets the newest path.
 
 Every readable picture gets an answer, also when there is no ball, so silence means that
 something has stopped. Between serves there are no pictures and so no answers.
@@ -65,8 +73,10 @@ and they refuse to start without them:
   Both nodes read this one file, so they cannot disagree.
 - `flight_estimator.yaml`: the usual camera error and the floor's height.
 - `swing_planner.yaml`: the racket's rubber, the hit line, the target and the clearance over the net.
+- `racket_path_planner.yaml`: the racket's home, and how far ahead a new path starts.
 
-How they work: [planning a swing](../research/swing-planner.md), [flight fit](../research/flight-fit.md) and
+How they work: [planning a swing](../research/swing-planner.md),
+[moving the racket](../research/racket-path.md), [flight fit](../research/flight-fit.md) and
 [flight tracker](../research/flight-tracker.md).
 
 ## The console
@@ -87,9 +97,13 @@ line in the 3D view, and as a circle where the ball was in the picture.
   level. Its arrow is its velocity, as long as the ball's would be. The violet curve is where the ball should go from there, and the ring is
   where it should land. Each has a switch. They change with every new plan, and disappear when there
   is no swing, also once the ball has passed the hit line.
+- The blue rectangle is where the racket should be now, and the blue curve is its way to the hit and
+  back home. It has a switch. It shows the controller's own plan, not a real racket. The tabletop hides
+  the parts below it: there, the racket would go through the table. It appears with the first change
+  after the page is opened.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
-- **Clear** forgets all of them, the flight and the plan.
+- **Clear** forgets all of them, the flight, the plan and the racket's path.
 - In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
   its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
   like railway tracks, so they can seem to stop. The tabletop hides what is below it.
@@ -146,6 +160,12 @@ The swing planner, live for 45 seconds with a second demo running on the same co
 got a swing, the first one 0.36 to 0.78 s before the hit. Counted from the moment the picture shows,
 the swing arrived after 10.9 ms (median) and 17.3 ms at most. How plans settle is in
 [planning a swing](../research/swing-planner.md).
+
+The racket path planner, live for 40 seconds of serves on 2026-12-30: all 324 paths arrived before they
+started, by 6 ms or more. Each began where the one before was at that moment, to within 0.5 mm, which
+is about what reading between two points in a straight line costs. All 10 paths went exactly through the
+last plan they could still follow. Later plans, which came less than 0.1 s before the hit, moved the
+place of the hit by 0.1 to 1.3 cm.
 
 These are clean, simulated pictures with a perfect lens and exact calibration. Real cameras
 have not been tried.

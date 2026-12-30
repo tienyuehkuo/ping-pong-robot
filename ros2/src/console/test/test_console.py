@@ -13,10 +13,12 @@ from PIL import Image as Pillow
 from ping_pong_interfaces.msg import Flight, SightLine, Swing
 import pytest
 import rclpy
+from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import HistoryPolicy, QoSProfile
-from geometry_msgs.msg import Point
+from geometry_msgs.msg import Point, Transform
 from sensor_msgs.msg import Image
+from trajectory_msgs.msg import MultiDOFJointTrajectory, MultiDOFJointTrajectoryPoint
 
 from console.live_feed import LONGEST_HISTORY, LiveFeed
 from console.node import Console
@@ -41,6 +43,7 @@ def robot():
     console.observers = cameras.create_publisher(SightLine, 'sight_lines', keep_all)
     console.estimator = cameras.create_publisher(Flight, 'flight', keep_all)
     console.planner = cameras.create_publisher(Swing, 'swing', 1)
+    console.racket = cameras.create_publisher(MultiDOFJointTrajectory, 'racket_path', 1)
     executor = SingleThreadedExecutor()
     executor.add_node(console)
     spinning = threading.Thread(target=executor.spin, daemon=True)
@@ -196,6 +199,30 @@ def test_the_newest_swing_reaches_the_page(robot):
         robot.planner.publish(Swing(status=Swing.TOO_LOW))
         assert read(stream)[0] == dict(kind='swing', planned=False)
     wait_until(lambda: robot.planner.get_subscription_count() == 0)
+
+
+def test_the_newest_racket_path_reaches_the_page(robot):
+    home, up = Transform(), Transform()
+    home.translation.x, home.translation.z = -1.5, 0.4
+    up.translation.x = -1.0
+    # A quarter turn about the y axis takes the facing from forward to straight up.
+    up.rotation.y, up.rotation.w = -(0.5**0.5), 0.5**0.5
+    points = [MultiDOFJointTrajectoryPoint(transforms=[pose]) for pose in (home, up)]
+    points[1].time_from_start.sec, points[1].time_from_start.nanosec = 1, 500_000_000
+    path = MultiDOFJointTrajectory(joint_names=['racket'], points=points)
+    with urlopen(f'{robot.address}/mind', timeout=5) as stream:
+        wait_until(lambda: robot.racket.get_subscription_count() == 1)
+        path.header.stamp = (robot.get_clock().now() + Duration(seconds=10)).to_msg()
+        robot.racket.publish(path)
+        record = read(stream)[0]
+    assert record['kind'] == 'racket'
+    # Counted from when the console heard it.
+    assert 5 < record['times'][0] <= 10
+    assert record['times'][1] - record['times'][0] == pytest.approx(1.5)
+    assert record['places'] == [[-1.5, 0.0, 0.4], [-1.0, 0.0, 0.0]]
+    assert record['facings'][0] == [1.0, 0.0, 0.0]
+    assert record['facings'][1] == pytest.approx([0.0, 0.0, 1.0])
+    wait_until(lambda: robot.racket.get_subscription_count() == 0)
 
 
 def test_a_slow_page_skips_pictures_but_not_answers():
