@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 from ping_pong_sim.control.racket_motion import PersistentRacket
 from ping_pong_sim.control.real_time_return import RealTimeLoop
@@ -62,6 +63,64 @@ def test_a_swing_after_its_hit_time_is_refused():
     racket.command(dict(kind='swing', plan=PLAN), 0.6)
     assert racket.received[0]['accepted'] is False
     assert not racket.motion.segments
+
+
+def racket_path(start_s, end_s, place):
+    """A path along x that begins and ends where `place` says, as a controller would send it."""
+    times = np.linspace(start_s, end_s, 21)
+    x, speed = place(times), (place(times + 1e-6) - place(times - 1e-6)) / 2e-6
+    turns = Rotation.from_rotvec(np.outer(0.5 * times, [0, 1, 0]))
+    return dict(
+        kind='path',
+        times_s=times.tolist(),
+        positions=[[value, 0.1, 0.4] for value in x],
+        velocities=[[value, 0.0, 0.0] for value in speed],
+        rotations=turns.as_quat().tolist(),
+    )
+
+
+def poses_after_each_step(racket, start_s, end_s):
+    steps = round((end_s - start_s) / gazebo_table.STEP_S)
+    return [racket.next_target(start_s + n * gazebo_table.STEP_S) for n in range(steps)]
+
+
+def test_a_racket_follows_a_path_and_changes_over_when_the_next_one_starts():
+    racket = gazebo_table.CommandedRacket(1)
+    racket.hold([1.5, 0.1, 0.4], [-1.0, 0.0, 0.0])
+
+    def before(t):
+        return 1.5 - 8 * (t - 0.1) ** 2
+
+    def after(t):
+        return before(t) + 40 * (t - 0.2) ** 3
+
+    racket.command(racket_path(0.1, 0.3, before), 0.05)
+    poses = poses_after_each_step(racket, 0.05, 0.19)
+    # It arrives 10 ms before it starts. Until then the first path holds.
+    racket.command(racket_path(0.2, 0.4, after), 0.19)
+    poses += poses_after_each_step(racket, 0.19, 0.45)
+
+    times = 0.05 + gazebo_table.STEP_S * np.arange(1, len(poses) + 1)
+    expected = np.where(
+        times < 0.1, 1.5, np.where(times < 0.2, before(times), after(np.minimum(times, 0.4)))
+    )
+    positions = np.array([position for position, _ in poses])
+    assert positions[:, 0] == pytest.approx(expected, abs=1e-6)
+    turns = Rotation.from_quat([turn for _, turn in poses[200:]]).magnitude()
+    assert turns == pytest.approx(0.5 * np.minimum(times[200:], 0.4), abs=1e-6)
+    assert [entry['starts_s'] for entry in racket.received] == pytest.approx([0.1, 0.2])
+
+
+def test_a_path_that_arrives_late_or_has_one_point_is_still_followed():
+    racket = gazebo_table.CommandedRacket(1)
+    racket.command(racket_path(0.1, 0.3, lambda t: 1.5 - t), 0.15)
+    poses = poses_after_each_step(racket, 0.15, 0.18)
+    assert poses[0][0][0] == pytest.approx(1.35 - gazebo_table.STEP_S)
+    still = dict(positions=[[1.0, 0, 0.4]], velocities=[[0, 0, 0]], rotations=[[0, 0, 0, 1]])
+    racket.command(dict(kind='path', times_s=[0.2], **still), 0.18)
+    poses = poses_after_each_step(racket, 0.18, 0.25)
+    assert poses[0][0][0] == pytest.approx(1.32 - gazebo_table.STEP_S)
+    assert poses[-1][0] == pytest.approx([1.0, 0.0, 0.4])
 
 
 def test_listed_poses_match_the_step_by_step_motion():

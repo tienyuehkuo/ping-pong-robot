@@ -1,10 +1,12 @@
 """Move the rackets in Gazebo as a controller commands. Runs inside the simulator."""
 
 from collections import deque
+from itertools import islice
 import math
 
 import numpy as np
-from scipy.spatial.transform import Rotation
+from scipy.interpolate import CubicHermiteSpline
+from scipy.spatial.transform import Rotation, Slerp
 
 from ping_pong_sim.control.racket_motion import PersistentRacket, rest
 from ping_pong_sim.physics.ball_physics import RADIUS
@@ -89,10 +91,33 @@ class CommandedRacket:
         self.aimed = pose[0]
         return pose
 
+    def _follow_path(self, path, now):
+        """Keep to the old poses until the new path starts, and then follow that to its end."""
+        times = np.asarray(path['times_s'], float)
+        # Step number n ends at now + n * STEP_S.
+        start, end = ((when - now) / STEP_S for when in (times[0], times[-1]))
+        first = max(1, math.ceil(start - 1e-6))
+        steps = np.arange(first, max(first, math.ceil(end - 1e-6)) + 1)
+        when = np.clip(now + STEP_S * steps, times[0], times[-1])
+        if len(times) > 1:
+            positions = CubicHermiteSpline(times, path['positions'], path['velocities'])(when)
+            rotations = Slerp(times, Rotation.from_quat(path['rotations']))(when).as_quat()
+        else:
+            positions, rotations = (np.array(path[key]) for key in ('positions', 'rotations'))
+        if not self.poses:
+            self._prepare_poses(now)
+        kept = list(islice(self.poses, first - 1))
+        kept += [self.poses[-1]] * (first - 1 - len(kept))
+        self.poses = deque([*kept, *zip(positions.tolist(), rotations.tolist())])
+
     def command(self, record, now):
         kind = record['kind']
         entry = dict(kind=kind, arrived_s=now, accepted=True)
         self.received.append(entry)
+        if kind == 'path':
+            entry['starts_s'] = record['times_s'][0]
+            self._follow_path(record, now)
+            return
         if kind == 'cancel_preparation':
             self.motion.cancel_preparation(now)
             self._prepare_poses(now)
