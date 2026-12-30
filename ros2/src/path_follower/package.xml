@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>path_follower</name>
+  <version>0.1.0</version>
+  <description>Says how fast the racket must move to follow the racket path.</description>
+  <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
+  <license>TODO: not chosen yet</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>eigen</depend>
+  <depend>geometry_msgs</depend>
+  <depend>node_tools</depend>
+  <depend>ping_pong_interfaces</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>trajectory_msgs</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
