@@ -1,6 +1,0 @@
-# Which parts of the arm's description are the table and the racket.
-
-/racket_sensor:
-  ros__parameters:
-    base_frame: table
-    racket_frame: racket

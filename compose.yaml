@@ -26,7 +26,7 @@ services:
     working_dir: /ros2
     command: ["bash"]
 
-  # A simulated UR15 whose racket follows /racket_path: docker compose --profile arm run --rm arm
+  # A simulated UR15 arm on its standard ROS 2 interface: docker compose --profile arm run --rm arm
   arm:
     profiles: ["arm"]
     build:
@@ -35,13 +35,7 @@ services:
       target: arm
     init: true
     shm_size: "512mb"
-    volumes:
-      - ./ros2:/ros2
-    working_dir: /ros2
-    command:
-      - bash
-      - -c
-      - colcon build --packages-up-to ur15_arm && source install/setup.bash && exec ros2 launch ur15_arm arm.launch.py
+    command: ["ros2", "launch", "ur_simulation_gz", "ur_sim_control.launch.py", "ur_type:=ur15", "launch_rviz:=false", "gazebo_gui:=false"]
 
   # Off by default: docker compose --profile gazebo run --build --rm gazebo
   gazebo:
