@@ -79,11 +79,12 @@ an effect, the loop does this:
 | Always moves at 98% of the asked speed | 1.2 cm | 0.4 cm |
 | At 90% | 5.9 cm | 2.7 cm |
 
-At 500 updates a second, the planner needed about a tenth of a core of a Mac. The web console needed almost a whole core
-while its page was open, so the paths must not come to it that fast.
+At 500 updates a second, the planner needed about a tenth of a core of a Mac. The web console shows only 30 paths a
+second, because showing all of them took almost a whole core.
 
-A slow racket still misses, because each new path starts from its low speed. The loop has not been tried with an arm
-yet, and nothing notices when an arm cannot reach a hit in time, or when it stops telling where the racket is.
+A slow racket still misses, because each new path starts from its low speed. Nothing notices when
+an arm cannot reach a hit in time, or when it stops telling where the racket is.
+[How it works with a simulated UR15](ur15-arm.md#one-loop-with-the-planner-2026-12-30).
 
 ## It swings back first
 
