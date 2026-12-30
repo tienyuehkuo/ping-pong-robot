@@ -36,6 +36,7 @@ These studies are reproducibility records, not a list of equally recommended pro
 - [Fitting a flight to sight lines](research/flight-fit.md): how the ROS 2 controller finds position, velocity and spin, compared with Gazebo.
 - [Noticing hits and starting new flights](research/flight-tracker.md): how the ROS 2 controller decides which sight lines belong together, tested on Gazebo hits.
 - [Planning a hit](research/hit-planner.md): how the ROS 2 controller chooses where to hit the ball, and how the racket must meet it.
+- [Can a UR15 play these swings?](research/ur15-arm.md): what the arm can follow, and how far it lags in Gazebo.
 - [Moving the racket to the ball](research/racket-path.md): the smooth curve on which the ROS 2 controller moves the racket.
 
 ## Robot mechanisms
