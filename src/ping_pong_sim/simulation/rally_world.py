@@ -13,7 +13,7 @@ from ping_pong_sim.perception.camera_bearing import CameraCalibration
 from ping_pong_sim.estimation.multiview_bearing import Observer
 from ping_pong_sim.simulation.live_arms import LiveArms
 from ping_pong_sim.simulation.rally_arm import with_arm_meshes
-from ping_pong_sim.simulation.table_scene import launch
+from ping_pong_sim.scenarios.serves import launch
 
 
 def rally_xml():

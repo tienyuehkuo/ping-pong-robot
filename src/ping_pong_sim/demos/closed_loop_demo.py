@@ -9,7 +9,7 @@ from time import perf_counter
 import numpy as np
 from ping_pong_sim.demos.timing_demo import Demo as TimingDemo, make_batch
 from ping_pong_sim.demos.rgb_demo import handler
-from ping_pong_sim.simulation.table_scene import flight_info, receive_gallery
+from ping_pong_sim.scenarios.serves import flight_info, receive_gallery
 from ping_pong_sim.simulation.return_execution import execute_return
 from ping_pong_sim.control.return_policy import eligible_return_updates
 from ping_pong_sim.planning.return_planning import ReturnTarget

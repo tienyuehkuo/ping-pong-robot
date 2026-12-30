@@ -26,13 +26,44 @@ services:
     working_dir: /ros2
     command: ["bash"]
 
-  # A simulated UR15 whose racket follows /racket_path: docker compose --profile arm run --rm arm
-  arm:
-    profiles: ["arm"]
+  # A UR15 at the table, in two containers: docker compose --profile robot up --build
+  # `hardware` simulates the table, the ball, two cameras and the arm. Only pictures, joints and
+  # the time leave it. What the ball really did goes to results/ball_at_table.jsonl.
+  hardware:
+    profiles: ["robot"]
     build:
       context: .
       dockerfile: Dockerfile
       target: arm
+    init: true
+    shm_size: "512mb"
+    environment:
+      GZ_IP: 127.0.0.1  # Gazebo's own messages stay inside; only ROS goes out.
+      PING_PONG_TRUTH_FILE: /results/ball_at_table.jsonl
+    volumes:
+      - ./ros2:/ros2:ro
+      - ./src:/src:ro
+      - ./results:/results
+    # It builds in its own folders, so that it does not disturb the build of `robot`.
+    command:
+      - bash
+      - -c
+      - >-
+        colcon --log-base /tmp/log build --base-paths /ros2/src --build-base /tmp/build
+        --install-base /tmp/install --packages-select ur15_with_racket simulated_robot
+        && source /tmp/install/setup.bash && export PYTHONPATH=/src:$$PYTHONPATH
+        && exec ros2 launch simulated_robot hardware.launch.py
+
+  # `robot` is what would run on the robot's own computer: the controller and the arm's side.
+  robot:
+    profiles: ["robot"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: arm
+    # The console's web page.
+    ports:
+      - "127.0.0.1:8778:8778"
     init: true
     shm_size: "512mb"
     volumes:
@@ -41,7 +72,7 @@ services:
     command:
       - bash
       - -c
-      - colcon build --packages-up-to ur15_arm && source install/setup.bash && exec ros2 launch ur15_arm arm.launch.py
+      - colcon build --packages-up-to ur15_arm && source install/setup.bash && exec ros2 launch ur15_arm robot.launch.py
 
   # Off by default: docker compose --profile gazebo run --build --rm gazebo
   gazebo:

@@ -15,7 +15,8 @@ from ping_pong_sim.perception.camera_bearing import frame_to_bearing, solver_str
 from ping_pong_sim.estimation.multiview_bearing import estimate
 from ping_pong_sim.perception.image_effects import MODES, degrade
 from ping_pong_sim.evaluation.statistics import summary
-from ping_pong_sim.simulation.table_scene import render_case, overview_frames, flight_info
+from ping_pong_sim.scenarios.serves import flight_info
+from ping_pong_sim.simulation.table_scene import render_case, overview_frames
 
 
 def png(image):

@@ -10,17 +10,12 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from ping_pong_sim.control.racket_motion import PersistentRacket, rest
 from ping_pong_sim.physics.ball_physics import RADIUS
+from ping_pong_sim.simulation.gazebo_ball import find_link
 from ping_pong_sim.simulation.gazebo_world import RACKETS
 from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
 
 STEP_S = 0.0005
 RACKET_HALF_THICKNESS_M = 0.008
-
-
-def find_link(world, ecm, model, link):
-    from gz.sim import Link, Model
-
-    return Link(Model(world.model_by_name(ecm, model)).link_by_name(ecm, link))
 
 
 def racket_pose(plan):

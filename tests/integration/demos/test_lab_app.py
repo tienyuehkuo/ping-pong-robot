@@ -78,7 +78,7 @@ def test_physical_api_defaults_to_receive_but_explicit_fixed_mode_remains():
 
 
 def test_receive_gallery_menu_lists_all_families_and_keeps_next_direction():
-    from ping_pong_sim.simulation.table_scene import RECEIVE_FAMILIES
+    from ping_pong_sim.scenarios.serves import RECEIVE_FAMILIES
 
     html = page('return').decode()
     for i, family in enumerate(RECEIVE_FAMILIES):

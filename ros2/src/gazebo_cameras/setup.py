@@ -12,7 +12,7 @@ setup(
         ('share/ament_index/resource_index/packages', [f'resource/{NAME}']),
         (f'share/{NAME}', ['package.xml']),
         (f'share/{NAME}/config', glob('config/*.yaml')),
-        (f'share/{NAME}/launch', ['launch/watch_ball.launch.py']),
+        (f'share/{NAME}/launch', glob('launch/*.launch.py')),
     ],
     install_requires=['setuptools'],
     extras_require={'test': ['pytest']},  # Makes `colcon test` use pytest.

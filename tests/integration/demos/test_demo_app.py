@@ -228,7 +228,7 @@ def test_every_click_selects_a_new_random_configuration_and_replaces_retained_ru
 
 
 def test_random_choices_cover_the_full_receive_gallery(monkeypatch):
-    from ping_pong_sim.simulation.table_scene import RECEIVE_FAMILIES
+    from ping_pong_sim.scenarios.serves import RECEIVE_FAMILIES
 
     bounds = []
 

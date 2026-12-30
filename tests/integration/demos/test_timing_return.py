@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 import numpy as np
-from ping_pong_sim.simulation.table_scene import launch
+from ping_pong_sim.scenarios.serves import launch
 from ping_pong_sim.planning.return_planning import plan_return
 from ping_pong_sim.simulation.return_execution import execute_return
 from ping_pong_sim.control.timing_config import TimingConfig

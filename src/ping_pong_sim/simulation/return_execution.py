@@ -5,7 +5,8 @@ from ping_pong_sim.control.return_policy import eligible_return_updates, stroke_
 import numpy as np
 import mujoco as m
 import math
-from ping_pong_sim.simulation.table_scene import scene_xml, launch, receive_gallery
+from ping_pong_sim.scenarios.serves import launch, receive_gallery
+from ping_pong_sim.simulation.table_scene import scene_xml
 from ping_pong_sim.physics.ball_physics import RADIUS, TIMESTEP, Aerodynamics, CONTACT_SOLIMP
 from ping_pong_sim.simulation.inverse_contact_dynamics import _quat_from_z
 from ping_pong_sim.simulation.contact_material import STIFFNESS, DAMPING

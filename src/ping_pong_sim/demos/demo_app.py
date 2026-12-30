@@ -13,7 +13,7 @@ from ping_pong_sim.demos.rally_overlays import rally_overlays
 
 
 def random_rally_configuration():
-    from ping_pong_sim.simulation.table_scene import RECEIVE_FAMILIES
+    from ping_pong_sim.scenarios.serves import RECEIVE_FAMILIES
 
     config = configuration(
         dict(seed=[str(randbelow(2147480001))], case=[str(randbelow(2 * len(RECEIVE_FAMILIES)))]),
