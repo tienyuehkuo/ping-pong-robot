@@ -30,7 +30,7 @@ from ping_pong_sim.simulation.gazebo_rackets import STEP_S, CommandedRacket, fin
 from ping_pong_sim.simulation.gazebo_world import SIDE_CAMERAS, camera_topic, world_sdf
 from ping_pong_sim.simulation.message_link import MessageLink
 from ping_pong_sim.simulation.picture_feed import PORT as FEED_PORT, PictureFeed
-from ping_pong_sim.simulation.table_scene import launch
+from ping_pong_sim.scenarios.serves import launch
 
 PORT = 5555
 CLOCK_EVERY_STEPS = 8

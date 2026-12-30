@@ -8,7 +8,8 @@ from time import perf_counter
 import numpy as np
 from ping_pong_sim.perception.image_effects import degrade
 from ping_pong_sim.demos.rgb_demo import png, handler, validate
-from ping_pong_sim.simulation.table_scene import render_case, flight_info, receive_gallery
+from ping_pong_sim.scenarios.serves import flight_info, receive_gallery
+from ping_pong_sim.simulation.table_scene import render_case
 from ping_pong_sim.control.timing_config import TimingConfig, timing_query_values
 from ping_pong_sim.control.virtual_time import run_pipeline
 from ping_pong_sim.demos.timing_render import render

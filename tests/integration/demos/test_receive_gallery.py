@@ -2,13 +2,8 @@
 
 import numpy as np
 import pytest
-from ping_pong_sim.simulation.table_scene import (
-    launch,
-    flight_info,
-    simulate,
-    RECEIVE_FAMILIES,
-    receive_gallery,
-)
+from ping_pong_sim.scenarios.serves import launch, flight_info, RECEIVE_FAMILIES, receive_gallery
+from ping_pong_sim.simulation.table_scene import simulate
 from ping_pong_sim.simulation.return_execution import execute_return
 from ping_pong_sim.control.timing_config import TimingConfig, timing_query_values
 from ping_pong_sim.control.bounce_receive import rebound_prediction, ReboundFlight

@@ -111,7 +111,7 @@ def test_native_per_arrival_pipeline_and_no_ball(monkeypatch):
 
 
 def test_flight_family_diversity_and_repeatability():
-    from ping_pong_sim.simulation.table_scene import launch, flight_info, FLIGHT_FAMILIES
+    from ping_pong_sim.scenarios.serves import launch, flight_info, FLIGHT_FAMILIES
 
     states = [launch(20261207, 2 * i) for i in range(8)]
     assert len(FLIGHT_FAMILIES) == 8
