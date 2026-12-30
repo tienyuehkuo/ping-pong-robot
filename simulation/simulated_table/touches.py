@@ -13,8 +13,10 @@ LONGEST_FLIGHT_S = 3.0  # Longer without a new touch, and the ball is stuck some
 
 
 def thing(collision):
-    """What a Gazebo collision belongs to: `racket`, or else the name of its model."""
+    """What a Gazebo collision belongs to: `racket`, `net`, or else the name of its model."""
     model, *parts = collision.split('::')
+    if model == 'net_top':
+        return 'net'
     return 'racket' if any('racket' in part for part in parts) else model
 
 

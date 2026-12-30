@@ -206,6 +206,9 @@ HIT_BACK = (1.3, 'table', 0.7), (1.6, 'racket', 1.0)
         ([*SERVED_AND_HIT, *HIT_BACK], False),
         ([*SERVED_AND_HIT, *HIT_BACK, (2.1, 'table', -0.6)], False),
         ([*SERVED_AND_HIT, (1.0, 'net', -0.01), (1.2, 'table', 0.2)], False),
+        # Over the top of the net, which may be touched on either side of its middle.
+        ([*SERVED_AND_HIT, (1.0, 'net_top', 0.002), (1.2, 'table', 0.2)], False),
+        ([*SERVED_AND_HIT, (1.0, 'net_top', 0.002), (1.2, 'table', -0.2)], True),
         ([(0.5, 'table', -0.4), (0.9, 'table', -1.2)], True),  # Nobody hit it.
         ([*SERVED_AND_HIT, (1.0, 'table', -0.3)], True),  # Hit onto the robot's own half.
         ([*SERVED_AND_HIT, (1.0, 'net', -0.01), (1.2, 'table', -0.2)], True),
