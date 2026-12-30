@@ -2,8 +2,8 @@
 
 The [hit planner](hit-planner.md) says where the racket must be at the hit, how it must face and
 how fast it must move. The racket path is the way there. It is plain C++ in `ros2/src/racket_path`,
-with a node around it that sends the path as points with times. No racket in Gazebo follows it yet. To
-watch it on the console, see [the ROS 2 demo](../demos/ros2-ball-observer.md).
+with a node around it that sends the path as points with times. A racket in Gazebo follows it. To
+watch it, see [the ROS 2 demo](../demos/ros2-ball-observer.md).
 
 ## One smooth curve
 
@@ -75,11 +75,41 @@ So waiting gives more room, but costs twice the acceleration and does not save a
 2 mrad of error, it is the same: 5 of 24 go through the table, with or without waiting.
 
 The ball was at most 1.4 cm from the middle of the racket. This compares the path with the recorded
-flight of the ball. No racket has hit it.
+flight of the ball.
+
+## The first hits in Gazebo (2026-12-30)
+
+The whole chain ran live, from Gazebo's pictures to a racket that follows the path, for 47 serves.
+Only pictures went in, and only the path came out. Gazebo's own record was used afterwards, to score.
+
+| | Serves | Landed on the other half | From the target, median | Largest |
+|---|---|---|---|---|
+| Racket stayed clear of the table | 35 | 35 | 1.1 cm | 3.1 cm |
+| Racket went through the table before the hit | 10 | 10 | 2.2 cm | 4.9 cm |
+| Not hit, because the ball was too low | 2 | - | - | - |
+
+**The 10 in the middle row do not count as real returns.** Gazebo's racket touches only the ball, so it
+passes through the table, up to 11 cm deep. A real one would crash. The height of the ball at the hit
+decides it: at 22 cm or less above the table the racket always went through, and at 25 cm or more never.
+
+In the two serves without a hit, the ball was really 9 and 10 cm above the table at the hit line, where
+the planner wants at least 10 cm. In one, a hit was planned first and then withdrawn, and the racket went
+home. So such a path ends far from its last plan, here 53 cm, and that is right.
+
+Also measured:
+
+- The ball met the racket 0.5 cm from its middle (median), 1.8 cm at most.
+- The flight to the table took 0.499 to 0.510 s, and the target asks for 0.5 s.
+- Every path reached the table at least 4 ms before it started.
+- After a hit, no second hit was planned by mistake.
+
+These hits are this accurate because the racket does exactly what it is told, with any acceleration,
+and because the racket's bounciness and friction were measured earlier with practice balls on this same
+Gazebo table. A real arm lags and bends, and a real rubber has to be measured first.
 
 ## Not solved: low balls
 
-In four serves the ball is only 13 to 20 cm above the table at the hit, and the racket has to come
+In four of the recorded serves the ball is only 13 to 20 cm above the table at the hit, and the racket has to come
 from below, where the table is. No home and no waiting changes that. In three of them, the swing goes
 up at 2 to 2.6 m/s.
 

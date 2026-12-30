@@ -105,7 +105,8 @@ net at least 16 cm above it. One solution takes 0.035 ms on a laptop.
 Planned from the estimated flight 0.1 s before the hit, without spin asked for, the balls would land
 0.9 cm (median) and 5 cm (largest) from the target. With 2 mrad of added camera error it is 4 and 14
 cm. This assumes a racket that does exactly what was planned and a contact like our model, so it
-shows only what the estimate costs. No racket has moved yet.
+shows only what the estimate costs. For real contacts, see
+[the first hits in Gazebo](racket-path.md#the-first-hits-in-gazebo-2026-12-30).
 
 ## Getting over the net
 

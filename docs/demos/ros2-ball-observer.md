@@ -1,11 +1,11 @@
-# Watch the ROS 2 controller follow the ball and plan its hit
+# Watch the ROS 2 controller return the ball
 
 The first four parts of the new controller. Each camera has a **ball observer** that turns every
 picture into a sight line, a line in space from the camera toward the ball. The **flight
 estimator** turns the sight lines of both cameras into the ball's position, velocity, spin and
 path ahead. The **hit planner** decides how the racket should meet it, and the **racket path
-planner** finds a smooth way there and back home. Gazebo stands in for the two cameras, and a web page,
-the **console**, shows it all. No racket moves in Gazebo yet, so every ball flies on.
+planner** finds a smooth way there and back home. Gazebo stands in for the two cameras and for the
+racket, which follows that way exactly. A web page, the **console**, shows it all.
 
 Build, and start the Gazebo table:
 
@@ -14,12 +14,17 @@ docker compose --profile ros run --rm ros colcon build
 docker compose --profile gazebo up --build -d gazebo-table
 ```
 
-Start the cameras, observers, estimator, both planners and the console, then open <http://localhost:8778>.
+Start the cameras and racket, the observers, estimator, both planners and the console, then open <http://localhost:8778>.
 Serves come one after another until Ctrl-C:
 
 ```sh
 docker compose --profile ros run --rm --service-ports ros bash -c "source install/setup.bash && ros2 launch gazebo_cameras watch_ball.launch.py"
 ```
+
+After each serve, the log says what became of the ball, such as `landed at (0.70, -0.01)` in the table
+frame; the target is (0.685, 0). This comes from Gazebo's own record, which the controller never
+sees. To keep the whole record for scoring, add `truth_file:=/ros2/log/truth.jsonl` to the command:
+each serve adds one line of JSON, in Gazebo's own axes.
 
 In a second terminal, read the lines of camera 1 that found the ball:
 
@@ -98,7 +103,7 @@ line in the 3D view, and as a circle where the ball was in the picture.
   where it should land. Each has a switch. They change with every new plan, and disappear when there
   is no hit planned, also once the ball has passed the hit line.
 - The blue rectangle is where the racket should be now, and the blue curve is its way to the hit and
-  back home. It has a switch. It shows the controller's own plan, not a real racket. The tabletop hides
+  back home. It has a switch. It shows the controller's own plan, not where Gazebo's racket is. The tabletop hides
   the parts below it: there, the racket would go through the table. It appears with the first change
   after the page is opened.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
@@ -166,6 +171,10 @@ started, by 6 ms or more. Each began where the one before was at that moment, to
 is about what reading between two points in a straight line costs. All 10 paths went exactly through the
 last plan they could still follow. Later plans, which came less than 0.1 s before the hit, moved the
 place of the hit by 0.1 to 1.3 cm.
+
+Gazebo's racket followed these paths for 47 serves: 45 balls were hit, and all 45 landed on the other
+half. In 10 of them the racket had to pass through the table, which no real racket can. See
+[the first hits](../research/racket-path.md#the-first-hits-in-gazebo-2026-12-30).
 
 These are clean, simulated pictures with a perfect lens and exact calibration. Real cameras
 have not been tried.
