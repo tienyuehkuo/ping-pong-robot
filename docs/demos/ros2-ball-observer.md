@@ -61,17 +61,28 @@ Afterwards, stop the table:
 docker compose stop gazebo-table
 ```
 
-## The arm
+## The arm at the table
 
-A simulated UR15 can follow `/racket_path` in its own Gazebo, still without table or ball:
+A simulated UR15 stands at the table while balls are served. It holds the racket at home and does not hit yet:
 
 ```sh
-docker compose --profile arm run --build --rm arm
+docker compose --profile robot up --build
 ```
 
-`path_follower` sends the velocity that the newest path asks for, MoveIt Servo turns it into joint speeds, and
-`racket_sensor` reports the racket on `/racket_state`. If the velocities stop for 0.1 s, Servo stops the arm. The
-settings are in `ros2/src/ur15_arm/config`. [What was measured](../research/ur15-arm.md#one-loop-with-the-planner-2026-12-30).
+The page is at http://localhost:8778. There are two containers, split as they would be with real hardware:
+
+| Container | What it runs | What it sends |
+|---|---|---|
+| `hardware` | One Gazebo with table, ball, two cameras and the arm | Pictures, joints and the time |
+| `robot` | The controller, the arm's side and the console | Joint speeds |
+
+- `path_follower` sends the velocity that the newest path asks for, MoveIt Servo turns it into joint speeds, and
+  `racket_sensor` reports the racket on `/racket_state`. If the velocities stop for 0.1 s, Servo stops the arm. The settings are in
+  `ros2/src/ur15_arm/config`.
+- What the ball really did is never sent. `hardware` writes it to `results/ball_at_table.jsonl`, which `robot`
+  cannot open.
+
+[What was measured](../research/ur15-arm.md#at-the-table-2026-12-30).
 
 ## Topics
 

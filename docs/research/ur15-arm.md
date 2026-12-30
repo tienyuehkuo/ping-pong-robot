@@ -5,14 +5,14 @@ path as closely as it can. We use the **UR15** from Universal Robots, because it
 versions of ROS 2 and Gazebo: the description with masses and limits, the simulation, and a driver for the
 real arm with the same kind of interface.
 
-Start the arm alone, without table or ball:
+Start the arm at the table, with a ball and two cameras. It still only watches the ball:
 
 ```sh
-docker compose --profile arm run --build --rm arm
+docker compose --profile robot up --build
 ```
 
-The first build downloads 517 MB and needs about 2.6 GB. The arm holds a racket,
-moves it along `/racket_path` and reports it on `/racket_state`. There is no window.
+The first build downloads 517 MB and needs about 2.6 GB. The [demo guide](../demos/ros2-ball-observer.md#the-arm-at-the-table)
+says what runs where.
 
 ## On paper (2026-12-30)
 
@@ -91,3 +91,33 @@ At the recorded pace, the racket faced the right way within 0.1 degrees, and its
 
 All swings come from one recording. Gazebo's joints reach any speed up to their limit at once, so this does not show
 that the motors are strong enough. The arm met no table and no ball.
+
+## At the table (2026-12-30)
+
+Table, ball, two cameras and the arm are now in one Gazebo. It runs in one container and the controller in another, joined
+only by ROS. The arm waited at home while 19 balls were served in two runs of 40 s. The ball's true path was only
+used afterwards, to check the pictures.
+
+| Measured in the controller's container | |
+|---|---|
+| Simulated time for each second of real time | 0.98 and 0.99 |
+| Lost pictures | 0 of 4,499 |
+| Age of a picture on arrival, median | 12 to 26 ms |
+| Longest silence of the clock | 55 ms |
+
+This was on a Mac with ten cores, while another rally used about a quarter of them. With Gazebo's own pacing, the simulation ran at
+only 0.64 of real time, because that never makes up for a late step. So the add-on that serves the ball also keeps time.
+
+**The arm hides the ball.** Of 159 moments with a picture between the bounce and the hit line:
+
+| Who found the ball | Share |
+|---|---|
+| Both cameras | 49% |
+| One camera | 41% |
+| Neither | 10% |
+
+Beyond the net, the cameras found 178 of 182 balls. The worst balls are those on the left, where the arm stands.
+The cameras have not been moved yet.
+
+**First try to hit.** With `hit_balls:=true`, the arm moved toward a ball and then stopped for good, with the racket 14 cm above the
+table. Servo reported an awkward posture. The cause has not been looked into, and no hit has been made.
