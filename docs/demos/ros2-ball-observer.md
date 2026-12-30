@@ -162,13 +162,14 @@ line in the 3D view, and as a circle where the ball was in the picture.
   level. Its arrow is its velocity, as long as the ball's would be. The violet curve is where the ball should go from there, and the ring is
   where it should land. Each has a switch. They change with every new plan, and disappear when there
   is no hit planned, also once the ball has passed the hit line.
-- The blue rectangle is where the racket should be now, and the blue curve is its way to the hit and
-  back home. It has a switch. It shows the controller's own plan, not where Gazebo's racket is. The tabletop hides
-  the parts below it: there, the racket would go through the table. It appears with the first change
-  after the page is opened.
+- The blue rectangle is where the arm measured its racket last, from `/racket_state`. The blue curve
+  is the plan: the way the racket still has to go to the hit and back home, from `/racket_path`. When
+  the arm keeps up, the rectangle stays on the curve. One switch hides both. Free rackets are not
+  measured, so they have only the curve. The tabletop hides the parts below it: there, the racket
+  would go through the table. Both appear with the first news after the page is opened.
 - The slider sets how many sight lines are shown per camera at most, from 0 to 100. Answers
   without a sight line do not count. Old ones stay until newer ones replace them.
-- **Clear** forgets all of them, the flight, the plan and the racket's path.
+- **Clear** forgets all of them, the flight, the plan, the racket and its path.
 - In the 3D view, drag to turn, scroll to zoom and double-click to reset. Each line starts at
   its camera's dot and never ends. Seen from behind, endless lines shrink to a vanishing point,
   like railway tracks, so they can seem to stop. The tabletop hides what is below it.

@@ -6,7 +6,7 @@ from io import BytesIO
 import threading
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import Flight, Hit, SightLine
+from ping_pong_interfaces.msg import Flight, Hit, RacketState, SightLine
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -21,7 +21,7 @@ from console.web_server import web_server
 
 CAMERAS = ('camera_1', 'camera_2')
 CHECK_WATCHERS_S = 0.1
-SHOW_PATH_EVERY_S = 1 / 30
+SHOW_RACKET_EVERY_S = 1 / 30
 REMIND_EVERY_S = 5.0
 JPEG_QUALITY = 80
 STATUS_NAMES = {
@@ -98,21 +98,28 @@ def racket_facing(rotation):
     return [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)]
 
 
-def racket_record(trajectory, now):
+def racket_record(state):
+    """What the page needs to know about where the arm's racket really is."""
+    return dict(
+        kind='racket',
+        place=numbers(state.pose.position),
+        facing=racket_facing(state.pose.orientation),
+    )
+
+
+def racket_path_record(trajectory, now):
     """What the page needs to know about the way the racket will go.
 
     The times count from now, because the page's clock may differ from the robot's.
     """
     start_s = (Time.from_msg(trajectory.header.stamp) - now).nanoseconds * 1e-9
-    poses = [point.transforms[0] for point in trajectory.points]
     return dict(
-        kind='racket',
+        kind='racket path',
         times=[
             start_s + point.time_from_start.sec + point.time_from_start.nanosec * 1e-9
             for point in trajectory.points
         ],
-        places=[numbers(pose.translation) for pose in poses],
-        facings=[racket_facing(pose.rotation) for pose in poses],
+        places=[numbers(point.transforms[0].translation) for point in trajectory.points],
     )
 
 
@@ -134,10 +141,11 @@ class Console(Node):
         self.topics.append((self.listen_to_sight_lines, list(self.cameras.values())))
         self.topics.append((self.listen_to_flights, [self.mind]))
         self.topics.append((self.listen_to_hits, [self.mind]))
-        self.topics.append((self.listen_to_racket_paths, [self.mind]))
+        for kind, topic in (MultiDOFJointTrajectory, 'racket_path'), (RacketState, 'racket_state'):
+            self.topics.append((partial(self.listen_to_newest, kind, topic), [self.mind]))
         self.listening = {}
-        self.unread_path = None
-        self.create_timer(SHOW_PATH_EVERY_S, self.show_newest_path)
+        self.unread = {}  # The newest message of each kind, still packed.
+        self.create_timer(SHOW_RACKET_EVERY_S, self.show_racket)
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
         self.server = web_server(host, port, self.feeds)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -184,25 +192,26 @@ class Console(Node):
             without_holding_up(depth=1),
         )
 
-    def listen_to_racket_paths(self):
-        # An arm gets a new path for each of its measurements, far more than anybody can see. So they
-        # stay packed until it is time to show the newest one.
+    def listen_to_newest(self, kind, topic):
+        # An arm is measured and gets a new path far more often than anybody can see. So these
+        # messages stay packed until it is time to show the newest one.
         return self.create_subscription(
-            MultiDOFJointTrajectory,
-            'racket_path',
-            self.keep_path,
+            kind,
+            topic,
+            lambda packed: self.unread.update({kind: packed}),
             without_holding_up(depth=1),
             raw=True,
         )
 
-    def keep_path(self, packed):
-        self.unread_path = packed
-
-    def show_newest_path(self):
-        if self.unread_path is not None:
-            path = deserialize_message(self.unread_path, MultiDOFJointTrajectory)
-            self.unread_path = None
-            self.mind.tell(racket_record(path, self.get_clock().now()))
+    def show_racket(self):
+        """Tell the page where the racket is and where it will go, if either is new."""
+        newest = {kind: deserialize_message(packed, kind) for kind, packed in self.unread.items()}
+        self.unread.clear()
+        if RacketState in newest:
+            self.mind.tell(racket_record(newest[RacketState]))
+        if MultiDOFJointTrajectory in newest:
+            path = newest[MultiDOFJointTrajectory]
+            self.mind.tell(racket_path_record(path, self.get_clock().now()))
 
     def on_sight_line(self, line):
         if line.camera not in self.cameras:
