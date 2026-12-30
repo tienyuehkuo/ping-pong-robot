@@ -57,7 +57,7 @@ def _touching(bits):
     return f'<contact><collide_bitmask>{bits}</collide_bitmask></contact>'
 
 
-def _fixed_box(name, position, size, color, *, solid=True, surface=None):
+def fixed_box(name, position, size, color, *, solid=True, surface=None):
     # Without a mask, a shape would touch everything, including the free racket.
     surface = surface or f'<surface>{_touching(SCENERY)}</surface>'
     collision = f'<collision name="c">{_box(size)}{surface}</collision>' if solid else ''
@@ -82,30 +82,30 @@ def _table():
     length, width = TABLE_LENGTH_M, TABLE_WIDTH_M
     white, dark = (1, 1, 1, 1), (0.15, 0.17, 0.2, 1)
     parts = [
-        _fixed_box('floor', (0, 0, FLOOR_Z_M - 0.01), (16, 16, 0.02), (0.18, 0.2, 0.23, 1)),
-        _fixed_box(
+        fixed_box('floor', (0, 0, FLOOR_Z_M - 0.01), (16, 16, 0.02), (0.18, 0.2, 0.23, 1)),
+        fixed_box(
             'table',
             (0, 0, -0.025),
             (length, width, 0.05),
             (0.025, 0.22, 0.45, 1),
             surface=_surface(0.85),
         ),
-        _fixed_box(
+        fixed_box(
             'net', (0, 0, NET_HEIGHT_M / 2), (0.01, 1.6, NET_HEIGHT_M), (0.22, 0.25, 0.28, 0.65)
         ),
-        _fixed_box('net_top', (0, 0, NET_HEIGHT_M), (0.006, 1.6, 0.006), white),
-        _fixed_box('centre_line', (0, 0, 0.001), (length, 0.003, 0.002), white, solid=False),
+        fixed_box('net_top', (0, 0, NET_HEIGHT_M), (0.006, 1.6, 0.006), white),
+        fixed_box('centre_line', (0, 0, 0.001), (length, 0.003, 0.002), white, solid=False),
     ]
     for sign in (-1, 1):
         side = (0, sign * (width / 2 - 0.01), 0.001)
         end = (sign * (length / 2 - 0.01), 0, 0.001)
         parts += [
-            _fixed_box(f'side_line_{sign}', side, (length, 0.02, 0.002), white, solid=False),
-            _fixed_box(f'end_line_{sign}', end, (0.02, width, 0.002), white, solid=False),
+            fixed_box(f'side_line_{sign}', side, (length, 0.02, 0.002), white, solid=False),
+            fixed_box(f'end_line_{sign}', end, (0.02, width, 0.002), white, solid=False),
         ]
         for x in (-1.1, 1.1):
             leg = (x, 0.6 * sign, -0.405)
-            parts.append(_fixed_box(f'leg_{x}_{sign}', leg, (0.07, 0.07, 0.71), dark))
+            parts.append(fixed_box(f'leg_{x}_{sign}', leg, (0.07, 0.07, 0.71), dark))
     return ''.join(parts)
 
 
@@ -172,12 +172,15 @@ def world_sdf(
     ball=(-0.7, 0.1, 0.5),
     moving_rackets=(),
     arms=None,
+    rackets=tuple(RACKETS),
     speed=1,
+    additions='',
 ):
     """The scene at rest, with a ball that drops onto the table and bounces.
 
     An add-on may move the rackets of the sides in `moving_rackets`. `arms` gives, for
-    a side, the model of an arm that holds its racket. A `speed` of 0
+    a side, the model of an arm that holds its racket. `rackets` are the sides that have
+    a racket at all, and `additions` are more parts for the world. A `speed` of 0
     runs as fast as possible, for an add-on that keeps time itself.
 
     Shadows and edge smoothing are off because the processor draws every picture.
@@ -200,7 +203,7 @@ def world_sdf(
         '<scene><ambient>0.5 0.5 0.5 1</ambient><background>0 0 0 1</background>'
         f'<shadows>{str(shadows).lower()}</shadows></scene>{light}{_table()}'
         f'{_ball(ball)}'
-        f'{"".join(arms.get(side) or _racket(side, moving=side in moving_rackets) for side in RACKETS)}'
-        f'{"".join(_camera(index, width, height, smoothing) for index in cameras)}'
+        f'{"".join(arms.get(side) or _racket(side, moving=side in moving_rackets) for side in rackets)}'
+        f'{"".join(_camera(index, width, height, smoothing) for index in cameras)}{additions}'
         '</world></sdf>'
     )

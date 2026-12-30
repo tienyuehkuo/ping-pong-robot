@@ -26,7 +26,8 @@ import numpy as np
 
 from ping_pong_sim.physics.ball_physics import RADIUS, Aerodynamics
 from ping_pong_sim.simulation.gazebo_arm import ArmRacket, arm_sdf
-from ping_pong_sim.simulation.gazebo_rackets import STEP_S, CommandedRacket, find_link
+from ping_pong_sim.simulation.gazebo_ball import RealTimePace, find_link, push_ball
+from ping_pong_sim.simulation.gazebo_rackets import STEP_S, CommandedRacket
 from ping_pong_sim.simulation.gazebo_world import SIDE_CAMERAS, camera_topic, world_sdf
 from ping_pong_sim.simulation.message_link import MessageLink
 from ping_pong_sim.simulation.picture_feed import PORT as FEED_PORT, PictureFeed
@@ -56,31 +57,6 @@ PRACTICE_PATH = dict(
     velocities=[[0.0, 0.0, 0.0], [-1.0, 0.0, 0.0]],
     rotations=[[0.0, 0.0, 0.0, 1.0], [0.0, 0.1, 0.0, 1.0]],
 )
-
-
-class RealTimePace:
-    """Hold each step until its real time has come, and make up for late steps.
-
-    Gazebo's own pacing skips a beat after every late step, so on a busy computer its
-    clock falls further and further behind.
-    """
-
-    def __init__(self):
-        self.started = None
-        self.largest_lag_s = 0.0
-
-    def restart(self, table_s):
-        self.started = time.perf_counter() - table_s
-        self.largest_lag_s = 0.0
-
-    def wait_until(self, table_s):
-        if self.started is None:
-            self.restart(table_s)
-        ahead = self.started + table_s - time.perf_counter()
-        if ahead > 0:
-            time.sleep(ahead)
-        else:
-            self.largest_lag_s = max(self.largest_lag_s, -ahead)
 
 
 class LiveBall:
@@ -135,25 +111,13 @@ class LiveBall:
                 ball.set_angular_velocity(ecm, Vector3d(*map(float, self.spin)))
                 self.path.append([now, *self.position, *self.velocity, *self.spin])
             else:
-                self.path.append([now, *self._push_ball(ecm, ball)])
+                self.path.append([now, *push_ball(ecm, ball, self.air)])
             self.real_s.append(time.perf_counter())
             for side, place in places.items():
                 self.racket_paths[side].append(place)
         self.steps += 1
         if self.steps % CLOCK_EVERY_STEPS == 0 and self.serve_at_s is not None:
             self.send_clock(now)
-
-    def _push_ball(self, ecm, ball):
-        """Apply the air force to the ball and return its true state."""
-        from gz.math import Vector3d
-
-        place = ball.world_pose(ecm).pos()
-        moving, turning = ball.world_linear_velocity(ecm), ball.world_angular_velocity(ecm)
-        velocity = (moving.x(), moving.y(), moving.z())
-        spin = (turning.x(), turning.y(), turning.z())
-        force, torque = self.air.wrench(velocity, spin)
-        ball.add_world_wrench(ecm, Vector3d(*force), Vector3d(*torque))
-        return place.x(), place.y(), place.z(), *velocity, *spin
 
 
 def contacts(path, racket_paths):
