@@ -3,7 +3,7 @@
 The [hit planner](hit-planner.md) says where the racket must be at the hit, how it must face and
 how fast it must move. The racket path is the way there. It is plain C++ in `ros2/src/racket_path`,
 with a node around it that sends the path as points with times. A racket in Gazebo follows it. To
-watch it, see [the ROS 2 demo](../demos/ros2-ball-observer.md).
+watch it, see [how to run it](../running.md).
 
 ## One smooth curve
 

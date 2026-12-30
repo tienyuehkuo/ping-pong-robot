@@ -1,39 +1,12 @@
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
-
-[project]
-name = "ping-pong-sim"
-version = "0.1.0"
-requires-python = ">=3.11"
-dependencies = ["mujoco==3.3.7", "numpy>=2,<3", "pillow>=11,<14", "scipy>=1.16,<2", "threadpoolctl>=3.6,<4"]
-
-[project.optional-dependencies]
-test = ["pytest>=8,<9"]
-dev = ["ruff==0.14.10"]
-
-[project.scripts]
-ping-pong-app = "ping_pong_sim.demos.demo_app:main"
-ping-pong-lab = "ping_pong_sim.demos.lab_app:main"
-ping-pong-demo = "ping_pong_sim.demos.demo_server:main"
-ping-pong-playground = "ping_pong_sim.demos.playground:main"
-
-[tool.setuptools]
-package-dir = {"" = "src"}
-
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-"ping_pong_sim.data" = ["models/*.json", "models/staubli_tx60/*", "web/*.html", "replay/*.jsonl.gz", "reference/*.json"]
-
+# Only settings for the Python tools. The ROS 2 packages are in ros2/src, the simulated table in simulation.
 [tool.pytest.ini_options]
-pythonpath = ["src"]
-testpaths = ["tests"]
+pythonpath = ["simulation"]
+testpaths = ["simulation/tests"]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+extend-exclude = ["archive", "ros2"]
 
 [tool.ruff.format]
 quote-style = "single"

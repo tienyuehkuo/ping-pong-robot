@@ -11,7 +11,7 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
-    settings = PathJoinSubstitution([FindPackageShare('gazebo_cameras'), 'config'])
+    settings = PathJoinSubstitution([FindPackageShare('controller'), 'config'])
     observers = [
         ComposableNode(
             package='ball_observer',

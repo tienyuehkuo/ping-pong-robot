@@ -10,7 +10,7 @@ from launch.substitutions import LaunchConfiguration
 
 
 def generate_launch_description():
-    controller = get_package_share_path('gazebo_cameras') / 'launch' / 'controller.launch.py'
+    controller = get_package_share_path('controller') / 'launch' / 'controller.launch.py'
     arm = get_package_share_path('ur15_arm') / 'launch' / 'arm.launch.py'
     return LaunchDescription([
         DeclareLaunchArgument(

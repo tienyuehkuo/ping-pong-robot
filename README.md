@@ -1,85 +1,86 @@
 # Ping-Pong Robot
 
-## Vision
+A robot arm that plays table tennis from what its own two cameras see. The controller is meant for a **real robot**. For
+now, we test it on a simulated one, **without cheating**: it gets the camera pictures and the arm's joint angles, and
+nothing else from the simulation. It never learns where the ball really is. [What counts as cheating](docs/goal.md).
 
-This project designs a table-tennis controller intended for a **real robot**. We aim to prove it by having it control a robot in a simulated environment **without cheating**: the controller never uses information taken directly from the simulator. It may use only what a real robot would have, such as camera images, its own joint sensors and prior calibration. The simulator stands in for the physical world and scores the result.
+![The robot's control page. Left: what the controller thinks, with the ball's path, the planned hit and return, and the racket. Right: the pictures of its two cameras, with the other arm across the table.](docs/pictures/console.jpg)
 
-The controller should also use **as few resources as possible**. Each robot uses two ordinary cameras because one was not accurate enough; see the [camera decision](docs/architecture/requirements.md#6-seeing-the-ball-with-two-ordinary-cameras).
+Left is what the robot thinks: the ball's path ahead (orange), the planned hit (red) and return (violet), and its racket
+(blue). Right is what its two cameras see.
 
-The target demonstration is two robots keeping a rally going, each playing from its own cameras. **Not there yet:** rackets are currently moved directly along commanded paths, not by a motor-driven arm with joint feedback and limits. Success in simulation would not by itself establish readiness for physical hardware. See [what counts as cheating](docs/architecture/requirements.md#what-counts-as-cheating) and the [engineering plan](docs/architecture/engineering-plan.md).
+## Try it
 
-## Status
-
-The current project demo is actively being developed and launched with `docker compose up --build`. The old Ping-Pong Lab is deprecated and preserved.
-
-Camera-based table-tennis estimation and return planning, evaluated in an independent MuJoCo world. The retained deprecated demo executes a single camera-driven return. A [camera-only two-sided rally demo](docs/demos/rally.md) is available at /lab/rally/. Both sides recognize approaching flights independently from continuous camera history, without commanded handoffs. The rally keeps both rackets persistent, smoothly prepositioning from early eligible solver updates and waiting behind the strike before final commitment, then striking, braking and recovering; [two mirrored six-axis arms](docs/demos/rally-arms.md) follow the recorded racket poses with full-pose IK and visible reach/singularity/joint-limit warnings. Arms are offline kinematic playback geometry; actuator dynamics and collision checks are not modeled. Sustained multi-round reliability and 50 mm return accuracy remain unresolved; earlier external-handoff results are historical.
-
-## Current demo
+You need Docker. The first start downloads 517 MB and builds everything.
 
 ```sh
 docker compose up --build
 ```
 
-Open http://localhost:8776. The page contains **Generate random demo**, a generation progress bar, a viewport, a **Play/Pause** button and a time slider. Below playback, two controller timelines show recorded detection, estimation and planning intervals with a shared playhead. Click once to generate a random camera-driven rally and automatically play its native MuJoCo frames. Nothing runs on page load. While generating, the progress bar streams live stage and frame counts from the server. Use the slider to scrub and pause, then Play to continue from that time. The controller timelines follow playback, pause and scrubbing. There are no settings or lab navigation. Generation can take several minutes. [Minimal demo guide](docs/demos/minimal-rally.md). The existing rally physics and accuracy limitations remain unchanged.
+Then open http://localhost:8778. A UR15 arm returns served balls, one every 4 seconds.
 
-**Show ball path** and **Show target position** independently toggle the yellow flight trail and pink aim marker. Each marker stays until its ball lands, plus up to 0.25 seconds, so two can show at once: where the ball in flight was aimed, and the other robot's next aim.
-
-More options start off: **Show ball velocity and spin** adds arrows for the ball's motion, **Show estimated ball path, velocity and spin** draws what the receiving robot currently believes about the ball, and **Show planned racket path, velocity and normal** draws the motion each racket has been told to follow and how it should meet the ball. These update as new estimates and plans arrive. **Show camera views and detected ball** shows what each robot's two cameras saw, with a circle where it found the ball. **Show directions measured by controller +X** and **−X** draw the directions each robot's cameras measured, which is all its estimator is given; green ones are used by its current estimate. See the [display guide](docs/demos/minimal-rally.md#velocity-spin-estimates-and-plans). Changes apply immediately while playing or paused, without regenerating the rally or changing its physics. The choices stay selected when generating another rally.
-
-## Deprecated demo: unified experiment lab
-
-**Deprecated as of 2026-12-22.** The former default Ping-Pong Lab demo is retained for historical reference and regression/research use. It is no longer the recommended project demo. The default Compose launch opens the current project demo, which is actively being developed. The lab remains available through its explicit launcher; its URLs and experiment implementations are unchanged; no demo code or saved results are removed.
-
-To run the retained lab instead, stop the default demo first so port 8776 is free, then run:
+Two arms, each with its own controller and page (the second is at http://localhost:8779):
 
 ```sh
-docker compose build
-docker compose run --rm --service-ports --entrypoint ping-pong-lab ping-pong-app --host 0.0.0.0 --port 8080
+ROBOTS=2 docker compose --profile two-robots up --build
 ```
 
-Open http://localhost:8776. One application runs table-contact measurements, RGB camera estimation, timing diagnostics, physical return, and historical simultaneous solver comparison. Switch experiments without losing seed/case/stress/timing/target settings. Each recorded run exports configuration, world-profile hashes and diagnostics. The default pipeline is **RGB observations → delay-aware flight estimate → specified-target return solver → moving racket contact → outgoing RGB observations**.
+[More about running, scoring and testing it](docs/running.md).
 
-[Lab instructions and limitations](docs/demos/lab.md) · [All demos](docs/demos/README.md) · [Architecture and layout](docs/architecture/repository-layout.md) · [Documentation index](docs/README.md)
+## How it works
 
-### Current boundaries
-
-- Production modes share an explicit versioned table-contact profile and contact-resolution timestep. Drop, oblique/spinning impact and half-step regressions validate numerical behavior—not real-table material calibration. The Table experiment displays measured rebound and analytical-model disagreement.
-- Camera poses and clock offsets are calibrated; real-camera tracking is not established. The monocular baseline remains separate from asynchronous two-camera estimation.
-- Actual algorithm wall time and configured delays are charged to virtual time; rendering/simulation overhead is excluded. This is not a hard-real-time guarantee.
-- Racket reach, joint, speed and acceleration limits are excluded. A physical simulated hit does not establish actuator feasibility.
-- Prediction-led table-hit detection protects pre-impact fits and needs separate post-impact evidence. It does not yet enforce the full legal-return/rally state machine.
-- World truth is evaluation instrumentation, never controller input. Production physics are not changed to match controller predictions.
-- Docker recipes are provided; actual container execution was not verified on the development host.
-
-## Concurrent scheduling
-
-The default physical-return demo uses independent persistent **processes** for image detection, flight estimation and return planning, each with numerical-library threading limited to one. Linux uses disjoint lane CPU affinities when at least four CPUs are allowed; macOS and smaller hosts remain OS-scheduled. This reduces cross-lane GIL/CPU contention without changing the solvers. See the [measured contention comparison](docs/reports/process-isolation-20261218.md). Every delivered camera frame is retained; estimation continues while planning runs. Each plan owns a private estimate snapshot and takes the newest completed estimate when ready; only redundant requests coalesce. Same-segment estimation refits use warm starts. The opt-in [anytime pipeline prototype](docs/reports/anytime-pipeline-20261212.md) also publishes validated intermediate estimates and feasible return-hit candidates. An experimental, default-off iteration-boundary refresh policy is available in the physical demo; see the [measured comparison](docs/reports/estimator-refresh-20261212.md). [Scheduling and measurement boundaries](docs/reference/concurrent-scheduling.md). Adaptive interception timing is not included.
-
-## Develop and test
-
-```sh
-python -m pip install -e ".[test]"
-python -m pytest -q
+```mermaid
+flowchart LR
+    cameras([Two cameras]) -->|pictures| observers
+    subgraph controller [Controller, C++]
+        observers["Ball observers<br>Where is the ball in the picture?"]
+        estimator["Flight estimator<br>How does it fly and spin?"]
+        planner["Hit planner<br>Where and how to hit it?"]
+        path["Racket path planner<br>How to get there smoothly?"]
+        observers -->|sight lines| estimator -->|flight| planner -->|hit| path
+    end
+    subgraph side [Arm's side]
+        follower["Path follower and MoveIt Servo"]
+        sensor["Racket sensor"]
+    end
+    path -->|racket path| follower -->|joint speeds| arm([UR15 arm])
+    arm -->|joint angles| sensor -->|where the racket really is| path
 ```
 
-Native render tests are opt-in (`TEST_NATIVE_RENDER=1`); headless Linux also needs OSMesa and `MUJOCO_GL=osmesa`. See [verification workflow](docs/architecture/repository-layout.md#verification). Installed wheels include runtime assets; generated reports are not runtime dependencies.
+- Every new picture can change the plan. The racket's path is planned again from where the racket really is.
+- The controller does not know which arm it moves. Only the arm's side does.
+- The controller and the simulation run in separate containers, joined only by the messages that real cameras and a
+  real arm would send.
 
-## Where things live
+Each step is a ROS 2 node. The reasoning and tests behind them, in order: [ball physics](docs/design/ball-physics.md),
+[fitting a flight](docs/design/flight-fit.md), [noticing hits](docs/design/flight-tracker.md),
+[planning a hit](docs/design/hit-planner.md), [moving the racket](docs/design/racket-path.md) and
+[the arm](docs/design/ur15-arm.md).
 
-- `src/ping_pong_sim/`: core physics, observation, estimation, planning and timing modules.
-- `src/ping_pong_sim/demos/`: canonical browser demos, rendering and scene integration. Use these canonical module paths; former flat demo module paths have been removed.
-- `src/ping_pong_sim/experiments/`: offline research commands, invoked with `python -m`.
-- `Dockerfile` and `compose.yaml`: the sole container configuration, directly in the repository root; launch with `docker compose up --build`.
-- `docs/`: guides, design notes and indexed research evidence.
-- `tests/` and `tools/validation/`: numerical, native-render and optional browser checks.
-- `reports/`, `results/`: ignored generated artifacts; no historical results were deleted by this cleanup.
+## How well it plays
 
-## Robot arm design
+**One arm returned 48 of 62 different serves**, in real time, on 2026-12-30. Half of the returns landed within about
+1 cm of the target, and 42 of the 48 within 6 cm. The other 14 serves:
 
-Open **[/lab/arms/](http://localhost:8776/lab/arms/)** for [ten distinct ping-pong mechanisms with synchronized native movement animations](docs/demos/arms.md). These are kinematic concept designs, not actuator/contact validation.
+- 10 went wide to the right, out of the arm's reach.
+- 3 were so low that the table's end stopped the racket.
+- 1 was too low to plan a swing.
 
-[Initial arm-design exploration](docs/research/arm-design-exploration.md) compares a five-axis Cartesian baseline with serial and parallel alternatives, using reproducible saved-plan demand measurements. These are candidate designs, not validated hardware.
+What does not work yet:
 
-## Research and older demos
+- **No lasting rally.** Two arms do hit the ball back and forth, up to 4 racket hits for a serve, but nobody counts
+  returns yet.
+- **Two arms are too slow to simulate.** They run at about 0.7 times real time on our computer, so this does not prove
+  that they could play in real time.
+- **The racket sometimes touches the table** when the ball is low. A real arm must not do that.
+- **Nothing was tried on real hardware.** The simulated cameras are perfect and their calibration is exact.
+  [Where the simulation is kinder than reality](docs/goal.md#where-the-simulation-is-kinder-than-reality).
 
-Earlier solvers, comparison viewers and studies remain available, but are not alternative instructions for a recommended project demo. Use the [demo catalog](docs/demos/README.md), [research index](docs/research-index.md), or [historical project overview](docs/research/project-overview.md).
+## Where things are
+
+| Place | What it holds |
+|---|---|
+| [`ros2/src`](ros2/src) | The controller, its web page, the arm's side, and the launch of the simulated hardware |
+| [`simulation`](simulation) | The simulated table, ball and serves, and the scoring |
+| [`docs`](docs) | [How to run it](docs/running.md), [the goal](docs/goal.md), [code rules](docs/code.md) and the design notes |
+| [`archive`](archive) | The earlier experiments, which this system does not use |

@@ -21,7 +21,7 @@ Open http://localhost:8776 and select physical camera return, RGB estimation, ti
 - [Simple two-sided rally prototype](rally.md)
 - [Stäubli TX60 arms holding the rally rackets](rally-arms.md)
 - [Live view of a Gazebo rally](gazebo-live-view.md)
-- [ROS 2 controller on its web console, returning Gazebo serves](ros2-ball-observer.md)
+- [ROS 2 controller on its web console, returning Gazebo serves](../../../docs/running.md)
 - [Ten ping-pong arm designs and movement animations](arms.md)
 - [RGB observations](rgb.md)
 - [Timing scope](timing.md)

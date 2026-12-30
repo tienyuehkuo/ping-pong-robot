@@ -1,51 +1,25 @@
+# One robot returns serves:  docker compose up --build
+# Two robots play:           ROBOTS=2 docker compose --profile two-robots up --build
+# How it all works:          docs/running.md
 services:
-  ping-pong-app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    ports:
-      - "127.0.0.1:8776:8080"
-    init: true
-    shm_size: "256mb"
-
-  # A shell for building the ROS 2 controller: docker compose --profile ros run --rm ros
-  ros:
-    profiles: ["ros"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: ros
-    # The console's web page. Only `run --service-ports` opens it.
-    ports:
-      - "127.0.0.1:8778:8778"
-    init: true
-    # Pictures travel between nodes through shared memory; Docker's usual 64 MB is too little.
-    shm_size: "512mb"
-    volumes:
-      - ./ros2:/ros2
-    working_dir: /ros2
-    command: ["bash"]
-
-  # A UR15 at the table, in two containers: docker compose --profile robot up --build hardware robot
-  # Two of them: ROBOTS=2 docker compose --profile robot up --build hardware robot robot_2
-  # `hardware` simulates the table, the ball, and each robot's two cameras and arm. Only pictures,
-  # joints and the time leave it. What the ball really did, and what touched it, goes to
+  # Stands in for the hardware: the table, the ball, and each robot's two cameras and arm. Only
+  # pictures, joints and the time leave it. What the ball really did, and what touched it, goes to
   # results/ball_at_table.jsonl.
   hardware:
-    profiles: ["robot"]
-    build:
+    build: &image
       context: .
       dockerfile: Dockerfile
       target: arm
     init: true
+    # Pictures travel between nodes through shared memory; Docker's usual 64 MB is too little.
     shm_size: "512mb"
     environment:
       GZ_IP: 127.0.0.1  # Gazebo's own messages stay inside; only ROS goes out.
       PING_PONG_TRUTH_FILE: /results/ball_at_table.jsonl
-      PYTHONPATH: /src
+      PYTHONPATH: /simulation
     volumes:
       - ./ros2:/ros2:ro
-      - ./src:/src:ro
+      - ./simulation:/simulation:ro
       - ./results:/results
     # It builds in its own folders, so that it does not disturb the build of `robot`.
     command:
@@ -57,14 +31,10 @@ services:
         && source /tmp/install/setup.bash
         && exec ros2 launch simulated_robot hardware.launch.py robots:=${ROBOTS:-1}
 
-  # `robot` is what would run on the robot's own computer: the controller and the arm's side. Every
-  # robot has its own ROS network, so it finds only its own arm and cameras there.
+  # What would run on the robot's own computer: the controller and the arm's side. Every robot has
+  # its own ROS network, so it finds only its own arm and cameras there.
   robot:
-    profiles: ["robot"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: arm
+    build: *image
     # The console's web page.
     ports:
       - "127.0.0.1:8778:8778"
@@ -74,7 +44,6 @@ services:
       ROS_DOMAIN_ID: 1
     volumes:
       - ./ros2:/ros2
-    working_dir: /ros2
     command:
       - bash
       - -c
@@ -87,11 +56,8 @@ services:
 
   # The opponent, at the other end of the table. It runs what `robot` has built, so it starts after it.
   robot_2:
-    profiles: ["robot_2"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: arm
+    profiles: ["two-robots"]
+    build: *image
     ports:
       - "127.0.0.1:8779:8778"
     init: true
@@ -100,66 +66,20 @@ services:
       ROS_DOMAIN_ID: 2
     volumes:
       - ./ros2:/ros2:ro
-    working_dir: /ros2
     depends_on:
       robot:
         condition: service_healthy
     command: ["bash", "-c", "source install/setup.bash && exec ros2 launch ur15_arm robot.launch.py"]
 
-  # Off by default: docker compose --profile gazebo run --build --rm gazebo
-  gazebo:
-    profiles: ["gazebo"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: gazebo
+  # A shell for building and testing: docker compose run --rm shell
+  shell:
+    profiles: ["shell"]
+    build: *image
     init: true
-    command: ["python3", "-m", "ping_pong_sim.experiments.gazebo.speed_test"]
-
-  # One robot returns served balls: docker compose --profile gazebo run --build --rm one-return
-  # Two robots rally: docker compose --profile gazebo run --build --rm rally
-  gazebo-table:
-    profiles: ["gazebo"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: gazebo
-    init: true
-    command: ["python3", "-m", "ping_pong_sim.simulation.gazebo_table"]
-
-  # Watch a rally live at http://localhost:8777
-  gazebo-view:
-    profiles: ["gazebo"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: demo
-    ports:
-      - "127.0.0.1:8777:8777"
-    init: true
-    entrypoint: ["python", "-m", "ping_pong_sim.demos.gazebo_view", "--host", "0.0.0.0"]
-    command: []
-    healthcheck:
-      disable: true
-
-  one-return:
-    profiles: ["gazebo"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: demo
-    init: true
-    depends_on: ["gazebo-table"]
-    entrypoint: ["python", "-m", "ping_pong_sim.experiments.gazebo.one_return"]
-    command: []
-
-  rally:
-    profiles: ["gazebo"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: demo
-    init: true
-    depends_on: ["gazebo-table", "gazebo-view"]
-    entrypoint: ["python", "-m", "ping_pong_sim.experiments.gazebo.rally"]
-    command: []
+    shm_size: "512mb"
+    environment:
+      PYTHONPATH: /simulation
+    volumes:
+      - ./ros2:/ros2
+      - ./simulation:/simulation
+    command: ["bash"]
