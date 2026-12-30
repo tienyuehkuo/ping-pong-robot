@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -11,6 +13,7 @@
 #include "racket_path/racket_path_planner_node.hpp"
 
 using ping_pong_interfaces::msg::Hit;
+using ping_pong_interfaces::msg::RacketState;
 using racket_path::RacketPathPlannerNode;
 using trajectory_msgs::msg::MultiDOFJointTrajectory;
 using trajectory_msgs::msg::MultiDOFJointTrajectoryPoint;
@@ -63,41 +66,71 @@ Hit hit_at(const rclcpp::Time & hit_time)
   return hit;
 }
 
+/// Tests of other packages run at the same time and use the same topics.
+constexpr char kOwnTopics[] = "__ns:=/racket_path_planner_test";
+
 class RacketPathPlannerNodeTest : public testing::Test
 {
 protected:
   static void SetUpTestSuite() {rclcpp::init(0, nullptr);}
   static void TearDownTestSuite() {rclcpp::shutdown();}
 
+  using Path = MultiDOFJointTrajectory;
+
   void SetUp() override
   {
+    const rclcpp::NodeOptions own = rclcpp::NodeOptions().arguments({"--ros-args", "-r", kOwnTopics});
     node_ = std::make_shared<RacketPathPlannerNode>(
-      rclcpp::NodeOptions().parameter_overrides(settings()));
-    tester_ = std::make_shared<rclcpp::Node>("tester");
+      rclcpp::NodeOptions(own).parameter_overrides(settings()));
+    tester_ = std::make_shared<rclcpp::Node>("tester", own);
     planner_ = tester_->create_publisher<Hit>("hit", rclcpp::QoS(1));
+    arm_ = tester_->create_publisher<RacketState>("racket_state", rclcpp::QoS(1));
     executor_.add_node(node_);
     executor_.add_node(tester_);
-    // It starts listening after the first path was sent.
-    subscription_ = tester_->create_subscription<MultiDOFJointTrajectory>(
-      "racket_path", rclcpp::QoS(10).transient_local(),
-      [this](const MultiDOFJointTrajectory & path) {newest_ = path;});
-    spin_until([this] {return planner_->get_subscription_count() && newest_;});
+    subscription_ = tester_->create_subscription<Path>(
+      "racket_path", rclcpp::QoS(100).transient_local(),
+      [this](const Path & path) {paths_.push_back(path);});
+    spin_until([this] {
+        return planner_->get_subscription_count() && arm_->get_subscription_count() &&
+               !paths_.empty();
+      });
   }
 
-  MultiDOFJointTrajectory answer(const Hit & hit)
+  /// All paths of the next moments.
+  std::vector<Path> listen(std::chrono::milliseconds time)
   {
-    newest_.reset();
-    planner_->publish(hit);
-    spin_until([this] {return newest_.has_value();});
-    return newest_.value();
+    paths_.clear();
+    spin_until([] {return false;}, time);
+    return paths_;
   }
 
-  bool stays_silent(const Hit & hit)
+  /// The first path from now on for which this is true.
+  std::optional<Path> first(const std::function<bool(const Path &)> & wanted)
   {
-    newest_.reset();
-    planner_->publish(hit);
-    spin_until([this] {return newest_.has_value();}, 200ms);
-    return !newest_;
+    paths_.clear();
+    std::optional<Path> found;
+    std::size_t seen = 0;
+    spin_until([&] {
+        for (; seen < paths_.size() && !found; ++seen) {
+          if (wanted(paths_[seen])) {
+            found = paths_[seen];
+          }
+        }
+        return found.has_value();
+      }, 2s);
+    return found;
+  }
+
+  /// Says that the racket stands this far above home.
+  void measure_above_home(double metres, const rclcpp::Time & measured_at)
+  {
+    RacketState racket;
+    racket.header.stamp = measured_at;
+    racket.header.frame_id = "table";
+    racket.pose.position.x = kHome.x();
+    racket.pose.position.y = kHome.y();
+    racket.pose.position.z = kHome.z() + metres;
+    arm_->publish(racket);
   }
 
   void spin_until(const auto & done, std::chrono::milliseconds limit = 10s)
@@ -115,29 +148,39 @@ protected:
 
   std::shared_ptr<rclcpp::Node> node_, tester_;
   rclcpp::Publisher<Hit>::SharedPtr planner_;
+  rclcpp::Publisher<RacketState>::SharedPtr arm_;
   rclcpp::Subscription<MultiDOFJointTrajectory>::SharedPtr subscription_;
   rclcpp::executors::SingleThreadedExecutor executor_;
-  std::optional<MultiDOFJointTrajectory> newest_;
+  std::vector<Path> paths_;
 };
 
-TEST_F(RacketPathPlannerNodeTest, SaysAtTheStartThatTheRacketBelongsHome)
+double length(const MultiDOFJointTrajectory & path)
 {
-  ASSERT_TRUE(newest_);
-  EXPECT_EQ(newest_->header.frame_id, "table");
-  ASSERT_EQ(newest_->points.size(), 1u);
-  EXPECT_LT((place(newest_->points[0]) - kHome).norm(), 1e-9);
-  EXPECT_NEAR(orientation(newest_->points[0]).w(), 1, 1e-9);
-  // Without a hit, that does not change.
+  return seconds(path.points.back());
+}
+
+TEST_F(RacketPathPlannerNodeTest, SaysOnceThatTheRacketBelongsHome)
+{
+  ASSERT_EQ(paths_.size(), 1u);
+  EXPECT_EQ(paths_[0].header.frame_id, "table");
+  ASSERT_EQ(paths_[0].points.size(), 1u);
+  EXPECT_LT((place(paths_[0].points[0]) - kHome).norm(), 1e-9);
+  EXPECT_NEAR(orientation(paths_[0].points[0]).w(), 1, 1e-9);
+  // Without a hit and without a measured racket, that does not change.
   Hit none;
   none.status = Hit::NO_FLIGHT;
-  EXPECT_TRUE(stays_silent(none));
+  planner_->publish(none);
+  EXPECT_TRUE(listen(200ms).empty());
 }
 
 TEST_F(RacketPathPlannerNodeTest, SendsTheWayToTheHitAndHome)
 {
   const rclcpp::Time before = tester_->now();
   const Hit hit = hit_at(in(1));
-  const auto path = answer(hit);
+  planner_->publish(hit);
+  const auto found = first([](const auto & path) {return length(path) > 0.6;});
+  ASSERT_TRUE(found);
+  const auto & path = *found;
   const rclcpp::Time start(path.header.stamp, RCL_ROS_TIME);
   EXPECT_GE((start - before).seconds(), kStartAheadS);
   EXPECT_LE((start - tester_->now()).seconds(), kStartAheadS);
@@ -175,27 +218,77 @@ TEST_F(RacketPathPlannerNodeTest, SendsTheWayToTheHitAndHome)
 
 TEST_F(RacketPathPlannerNodeTest, ANewPathBeginsWhereTheOldOneIsThen)
 {
-  const auto hit_time = in(1);
-  const auto old = answer(hit_at(hit_time));
+  Hit hit = hit_at(in(1));
+  planner_->publish(hit);
+  const auto old = first([](const auto & path) {return length(path) > 0.6;});
+  ASSERT_TRUE(old);
   spin_until([] {return false;}, 300ms);
-  Hit hit = hit_at(hit_time);
   hit.position.y = 0.3;
-  const auto changed = answer(hit);
+  planner_->publish(hit);
+  const auto changed = first([](const auto & path) {
+        return std::any_of(path.points.begin(), path.points.end(), [](const auto & point) {
+                   return place(point).y() > 0.25;
+                 });
+      });
+  ASSERT_TRUE(changed);
   const double later =
-    (rclcpp::Time(changed.header.stamp) - rclcpp::Time(old.header.stamp)).seconds();
+    (rclcpp::Time(changed->header.stamp) - rclcpp::Time(old->header.stamp)).seconds();
   ASSERT_GT(later, 0.25);
-  const auto & last = old.points.at(static_cast<std::size_t>(later / 0.01));
+  const auto & last = old->points.at(static_cast<std::size_t>(later / 0.01));
   const Vector3d expected =
     place(last) + (later - seconds(last)) * vector(last.velocities.at(0).linear);
   EXPECT_GT((expected - kHome).norm(), 0.01);
-  EXPECT_LT((place(changed.points.front()) - expected).norm(), 1e-3);
+  EXPECT_LT((place(changed->points.front()) - expected).norm(), 1e-3);
 
   // And without a hit, it goes home from there.
   Hit none;
   none.status = Hit::NO_SHOT;
-  const auto home = answer(none);
-  EXPECT_NEAR(seconds(home.points.back()), 0.5, 1e-5);
-  EXPECT_LT((place(home.points.back()) - kHome).norm(), 1e-9);
+  planner_->publish(none);
+  const auto home = first([](const auto & path) {return length(path) < 0.55;});
+  ASSERT_TRUE(home);
+  EXPECT_NEAR(length(*home), 0.5, 1e-5);
+  EXPECT_LT((place(home->points.back()) - kHome).norm(), 1e-9);
+}
+
+TEST_F(RacketPathPlannerNodeTest, ReplansAMeasuredRacketUntilShortlyBeforeTheHit)
+{
+  const rclcpp::Time hit_time = in(0.4);
+  planner_->publish(hit_at(hit_time));
+  const auto arm = tester_->create_wall_timer(4ms, [this] {measure_above_home(0, tester_->now());});
+  std::size_t before = 0, after = 0;
+  for (const auto & path : listen(700ms)) {
+    const double left = (hit_time - rclcpp::Time(path.header.stamp, RCL_ROS_TIME)).seconds();
+    EXPECT_TRUE(left >= 0.1 || left <= 0) << left;
+    before += left > 0;
+    after += left <= 0;
+  }
+  EXPECT_GT(before, 10u);
+  EXPECT_GT(after, 10u);
+}
+
+TEST_F(RacketPathPlannerNodeTest, APathBeginsWithTheMeasurementAndItsTime)
+{
+  const rclcpp::Time measured_at = tester_->now();
+  measure_above_home(0.02, measured_at);
+  const auto paths = listen(200ms);
+  // One measurement gives one path.
+  ASSERT_EQ(paths.size(), 1u);
+  EXPECT_EQ(rclcpp::Time(paths[0].header.stamp, RCL_ROS_TIME), measured_at);
+  EXPECT_LT((place(paths[0].points.front()) - kHome - Vector3d(0, 0, 0.02)).norm(), 1e-9);
+  EXPECT_LT((place(paths[0].points.back()) - kHome).norm(), 1e-9);
+}
+
+TEST_F(RacketPathPlannerNodeTest, ANewHitIsPlannedFromTheLastMeasurement)
+{
+  const rclcpp::Time measured_at = tester_->now();
+  measure_above_home(0.02, measured_at);
+  listen(50ms);
+  planner_->publish(hit_at(in(1)));
+  const auto paths = listen(100ms);
+  ASSERT_EQ(paths.size(), 1u);
+  EXPECT_GT(length(paths[0]), 1.4);
+  EXPECT_EQ(rclcpp::Time(paths[0].header.stamp, RCL_ROS_TIME), measured_at);
+  EXPECT_LT((place(paths[0].points.front()) - kHome - Vector3d(0, 0, 0.02)).norm(), 1e-9);
 }
 
 TEST_F(RacketPathPlannerNodeTest, RefusesToStartWithoutGoodSettings)

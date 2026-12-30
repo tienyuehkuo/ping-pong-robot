@@ -40,6 +40,25 @@ rclcpp::Duration read_start_ahead(rclcpp::Node & node)
   return rclcpp::Duration::from_seconds(seconds);
 }
 
+std::optional<Hit> to_hit(const ping_pong_interfaces::msg::Hit & message)
+{
+  if (message.status != ping_pong_interfaces::msg::Hit::PLANNED) {
+    return std::nullopt;
+  }
+  return Hit{rclcpp::Time(message.hit_time).seconds(), to_vector(message.position),
+    to_vector(message.facing), to_vector(message.velocity)};
+}
+
+RacketState to_state(const ping_pong_interfaces::msg::RacketState & message)
+{
+  const auto & turn = message.pose.orientation;
+  const Eigen::Quaterniond orientation(turn.w, turn.x, turn.y, turn.z);
+  return {
+    {to_vector(message.pose.position), to_vector(message.velocity.linear),
+      Eigen::Vector3d::Zero()},
+    turn_from(orientation, to_vector(message.velocity.angular))};
+}
+
 MultiDOFJointTrajectoryPoint to_point(const RacketState & state, double seconds_from_start)
 {
   geometry_msgs::msg::Transform pose;
@@ -70,20 +89,29 @@ RacketPathPlannerNode::RacketPathPlannerNode(const rclcpp::NodeOptions & options
   const auto newest = rclcpp::QoS(rclcpp::KeepLast(1)).reliable();
   // Whoever starts later still gets the newest path, and so knows where the racket belongs.
   publisher_ = create_publisher<Trajectory>("racket_path", rclcpp::QoS(newest).transient_local());
-  publisher_->publish(path_from(now()));
-  subscription_ = create_subscription<HitMessage>(
-    "hit", newest, [this](const HitMessage & message) {hear(message);});
+  const rclcpp::Time start = now();
+  publisher_->publish(path_from(start));
+  hit_subscription_ = create_subscription<HitMessage>(
+    "hit", newest, [this](const HitMessage & message) {
+      hit_ = to_hit(message);
+      replan();
+    });
+  racket_subscription_ = create_subscription<RacketMessage>(
+    "racket_state", newest, [this](const RacketMessage & message) {
+      racket_ = message;
+      replan();
+    });
 }
 
-void RacketPathPlannerNode::hear(const HitMessage & message)
+void RacketPathPlannerNode::replan()
 {
-  std::optional<Hit> hit;
-  if (message.status == HitMessage::PLANNED) {
-    hit = Hit{rclcpp::Time(message.hit_time).seconds(), to_vector(message.position),
-      to_vector(message.facing), to_vector(message.velocity)};
+  rclcpp::Time start = now() + start_ahead_;
+  std::optional<RacketState> racket;
+  if (racket_) {
+    start = racket_->header.stamp;
+    racket = to_state(*racket_);
   }
-  const rclcpp::Time start = now() + start_ahead_;
-  if (planner_.follow(hit, start.seconds())) {
+  if (planner_.replan(hit_, start.seconds(), racket)) {
     publisher_->publish(path_from(start));
   }
 }

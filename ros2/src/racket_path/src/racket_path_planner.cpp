@@ -1,5 +1,6 @@
 #include "racket_path/racket_path_planner.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 
@@ -8,8 +9,7 @@ namespace racket_path
 
 namespace
 {
-// Later than this before a hit, even a small correction would need a large acceleration.
-constexpr double kTooLateS = 0.1;
+constexpr double kShortestMoveS = 0.1;
 // The ball has to fly to the opponent and back before it can be hit again.
 constexpr double kSameBallS = 0.3;
 constexpr double kWayHomeS = 0.5;
@@ -18,42 +18,71 @@ const Eigen::Vector3d kZero = Eigen::Vector3d::Zero();
 
 RacketPathPlanner::RacketPathPlanner(
   const Eigen::Vector3d & home, const Eigen::Vector3d & home_facing)
-: home_facing_(home_facing), home_{{home, kZero, kZero}, {kZero, kZero, kZero}}
+: home_facing_(home_facing), home_{{home, kZero, kZero}, {kZero, kZero, kZero}},
+  home_by_s_(-std::numeric_limits<double>::infinity())
 {
   if (!home.allFinite() || !home_facing.allFinite() || home_facing.isZero()) {
     throw std::invalid_argument("home needs a finite place and a facing");
   }
 }
 
-bool RacketPathPlanner::follow(const std::optional<Hit> & hit, double now_s)
+bool RacketPathPlanner::replan(
+  const std::optional<Hit> & newest, double start_s, const std::optional<RacketState> & racket)
 {
-  if (to_hit_ && to_hit_->end_s <= now_s) {
-    last_hit_s_ = to_hit_->end_s;
-    to_hit_.reset();
+  if (goal_ && goal_->time_s <= start_s) {
+    last_hit_s_ = goal_->time_s;
+    home_by_s_ = goal_->time_s + kWayHomeS;
+    goal_.reset();
   }
-  if (to_hit_ && to_hit_->end_s - now_s < kTooLateS) {
+  if (goal_ && goal_->time_s - start_s < kShortestMoveS) {
     return false;
   }
-  if (!hit) {
-    if (!to_hit_) {
+  const bool goal_changed = choose_goal(newest, start_s);
+  if (!racket && !goal_changed) {
+    return false;
+  }
+  RacketState start = at(start_s);
+  if (racket) {
+    start.place.value = racket->place.value;
+    start.place.velocity = racket->place.velocity;
+    start.turn.value = racket->turn.value;
+    start.turn.velocity = racket->turn.velocity;
+  }
+  if (goal_) {
+    const RacketState hit = state_at(*goal_);
+    to_hit_ = way(start, start_s, hit, goal_->time_s);
+    to_home_ = way(hit, goal_->time_s, home_, goal_->time_s + kWayHomeS);
+  } else {
+    to_hit_.reset();
+    to_home_ = way(start, start_s, home_, std::max(home_by_s_, start_s + kShortestMoveS));
+  }
+  return true;
+}
+
+bool RacketPathPlanner::choose_goal(const std::optional<Hit> & newest, double now_s)
+{
+  if (!newest) {
+    if (!goal_) {
       return false;
     }
-    const RacketState now = at(now_s);
-    to_hit_.reset();
-    go_home(now, now_s);
+    goal_.reset();
+    home_by_s_ = now_s + kWayHomeS;
     return true;
   }
-  const bool same_ball = last_hit_s_ && hit->time_s - *last_hit_s_ < kSameBallS;
-  if (hit->time_s - now_s < kTooLateS || same_ball) {
+  const bool same_ball = last_hit_s_ && newest->time_s - *last_hit_s_ < kSameBallS;
+  if (newest->time_s - now_s < kShortestMoveS || same_ball || newest == goal_) {
     return false;
   }
-  // At the hit, the racket neither turns nor changes its speed.
-  const RacketState goal{
-    {hit->place, hit->velocity, kZero},
-    {smallest_turn(home_facing_, hit->facing), kZero, kZero}};
-  to_hit_ = way(at(now_s), now_s, goal, hit->time_s);
-  go_home(goal, hit->time_s);
+  goal_ = newest;
   return true;
+}
+
+RacketState RacketPathPlanner::state_at(const Hit & hit) const
+{
+  // At the hit, the racket neither turns nor changes its speed.
+  return {
+    {hit.place, hit.velocity, kZero},
+    {smallest_turn(home_facing_, hit.facing), kZero, kZero}};
 }
 
 RacketState RacketPathPlanner::at(double time_s) const
@@ -70,14 +99,9 @@ double RacketPathPlanner::home_from_s() const
 }
 
 RacketPathPlanner::Way RacketPathPlanner::way(
-  const RacketState & start, double start_s, const RacketState & goal, double end_s) const
+  const RacketState & start, double start_s, const RacketState & goal, double end_s)
 {
   return {start_s, end_s, RacketPath(start, goal, end_s - start_s)};
-}
-
-void RacketPathPlanner::go_home(const RacketState & start, double start_s)
-{
-  to_home_ = way(start, start_s, home_, start_s + kWayHomeS);
 }
 
 }  // namespace racket_path

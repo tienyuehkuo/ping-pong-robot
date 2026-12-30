@@ -45,7 +45,7 @@ install(TARGETS racket_path_planner_node
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  foreach(test test_racket_path test_racket_path_planner test_smooth_curve)
+  foreach(test test_racket_path test_racket_loop test_racket_path_planner test_smooth_curve)
     ament_add_gtest(${test} test/${test}.cpp)
     target_link_libraries(${test} racket_path)
   endforeach()
