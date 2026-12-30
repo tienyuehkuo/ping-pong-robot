@@ -39,7 +39,7 @@
   </xacro:ur_robot>
 
   <!-- The middle of the side that hits the ball. As in the racket path, x points out of that side.
-       The handle is tilted by 30 degrees from y, which the arm reaches more easily. -->
+       The handle points straight out of the wrist, 30 degrees from upright, so that the elbow stays bent. -->
   <link name="racket">
     <visual>
       <origin xyz="-0.004 0 0" rpy="0 ${pi / 2} 0"/>
@@ -47,7 +47,7 @@
       <material name="rubber"><color rgba="0.75 0.1 0.1 1"/></material>
     </visual>
     <visual>
-      <origin xyz="-0.004 -0.1126 0.065" rpy="${-2 * pi / 3} 0 0"/>
+      <origin xyz="-0.004 -0.065 0.1126" rpy="${pi / 6} 0 0"/>
       <geometry><cylinder radius="0.013" length="0.11"/></geometry>
       <material name="wood"><color rgba="0.7 0.5 0.3 1"/></material>
     </visual>
@@ -57,7 +57,7 @@
     </collision>
     <!-- The racket and its holder are assumed to weigh 300 g. -->
     <inertial>
-      <origin xyz="-0.004 -0.05 0.03"/>
+      <origin xyz="-0.004 -0.029 0.05"/>
       <mass value="0.3"/>
       <inertia ixx="0.0016" iyy="0.0008" izz="0.0008" ixy="0" ixz="0" iyz="0"/>
     </inertial>
@@ -74,12 +74,12 @@
   <joint name="racket_grip" type="fixed">
     <parent link="$(arg tf_prefix)tool0"/>
     <child link="racket"/>
-    <origin xyz="-0.11076 0 0.17208" rpy="${2 * pi / 3} ${-pi / 4} 0"/>
+    <origin xyz="0.008 0 0.2" rpy="${5 * pi / 6} 0 0"/>
   </joint>
 
   <!-- It starts with the racket at home, (-1.5, 0, 0.4), facing the opponent. -->
   <xacro:ur_ros2_control name="$(arg name)" tf_prefix="$(arg tf_prefix)"
-    initial_positions="${dict(shoulder_pan_joint=1.3560, shoulder_lift_joint=0.6209, elbow_joint=-1.0865, wrist_1_joint=0.0246, wrist_2_joint=-0.9760, wrist_3_joint=3.0126)}"/>
+    initial_positions="${dict(shoulder_pan_joint=1.4772, shoulder_lift_joint=-0.5958, elbow_joint=1.5350, wrist_1_joint=-1.9882, wrist_2_joint=-1.6175, wrist_3_joint=3.0605)}"/>
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>$(arg simulation_controllers)</parameters>
