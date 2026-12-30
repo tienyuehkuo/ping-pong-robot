@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>swing_planner</name>
+  <name>hit_planner</name>
   <version>0.1.0</version>
-  <description>Decides how the racket should meet the ball.</description>
+  <description>Decides when, where and how the racket should meet the ball.</description>
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
   <license>TODO: not chosen yet</license>
 

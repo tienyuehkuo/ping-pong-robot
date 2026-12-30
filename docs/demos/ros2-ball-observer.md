@@ -1,9 +1,9 @@
-# Watch the ROS 2 controller follow the ball and plan its swing
+# Watch the ROS 2 controller follow the ball and plan its hit
 
 The first four parts of the new controller. Each camera has a **ball observer** that turns every
 picture into a sight line, a line in space from the camera toward the ball. The **flight
 estimator** turns the sight lines of both cameras into the ball's position, velocity, spin and
-path ahead. The **swing planner** decides how the racket should meet it, and the **racket path
+path ahead. The **hit planner** decides how the racket should meet it, and the **racket path
 planner** finds a smooth way there and back home. Gazebo stands in for the two cameras, and a web page,
 the **console**, shows it all. No racket moves in Gazebo yet, so every ball flies on.
 
@@ -40,7 +40,7 @@ docker compose stop gazebo-table
 | `/camera_N/image_raw` | `sensor_msgs/Image` | One `rgb8` picture, stamped when it was taken |
 | `/sight_lines` | `ping_pong_interfaces/SightLine` | The answer to each picture of any camera, in the `table` frame, with the camera's name |
 | `/flight` | `ping_pong_interfaces/Flight` | What the ball is doing and where it will go, or that this is not known |
-| `/swing` | `ping_pong_interfaces/Swing` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no swing |
+| `/hit` | `ping_pong_interfaces/Hit` | When, where, at what angle and how fast the racket should hit the ball, and where it then goes, or why there is no hit |
 | `/racket_path` | `trajectory_msgs/MultiDOFJointTrajectory` | Where the racket should be from now until it is home, sent whenever that changes |
 
 A flight describes the ball at the time of its newest sight line, which is its stamp, and not at the
@@ -72,10 +72,10 @@ and they refuse to start without them:
 - `physics.yaml`: two numbers for the air and two for the table, from the earlier Gazebo calibration.
   Both nodes read this one file, so they cannot disagree.
 - `flight_estimator.yaml`: the usual camera error and the floor's height.
-- `swing_planner.yaml`: the racket's rubber, the hit line, the target and the clearance over the net.
+- `hit_planner.yaml`: the racket's rubber, the hit line, the target and the clearance over the net.
 - `racket_path_planner.yaml`: the racket's home, and how far ahead a new path starts.
 
-How they work: [planning a swing](../research/swing-planner.md),
+How they work: [planning a hit](../research/hit-planner.md),
 [moving the racket](../research/racket-path.md), [flight fit](../research/flight-fit.md) and
 [flight tracker](../research/flight-tracker.md).
 
@@ -96,7 +96,7 @@ line in the 3D view, and as a circle where the ball was in the picture.
 - The red rectangle is the racket at the planned moment of the hit, tilted as planned, with two edges
   level. Its arrow is its velocity, as long as the ball's would be. The violet curve is where the ball should go from there, and the ring is
   where it should land. Each has a switch. They change with every new plan, and disappear when there
-  is no swing, also once the ball has passed the hit line.
+  is no hit planned, also once the ball has passed the hit line.
 - The blue rectangle is where the racket should be now, and the blue curve is its way to the hit and
   back home. It has a switch. It shows the controller's own plan, not a real racket. The tabletop hides
   the parts below it: there, the racket would go through the table. It appears with the first change
@@ -156,10 +156,10 @@ answered, 407 with a known flight. The others are mostly the first seven lines o
 from the moment the picture shows, the flight arrived after 10.6 ms (median) and 14.1 ms at most.
 The sight line alone took 10.3 ms.
 
-The swing planner, live for 45 seconds with a second demo running on the same computer: all 11 serves
-got a swing, the first one 0.36 to 0.78 s before the hit. Counted from the moment the picture shows,
-the swing arrived after 10.9 ms (median) and 17.3 ms at most. How plans settle is in
-[planning a swing](../research/swing-planner.md).
+The hit planner, live for 45 seconds with a second demo running on the same computer: all 11 serves
+got a planned hit, the first one 0.36 to 0.78 s before the hit. Counted from the moment the picture shows,
+the plan arrived after 10.9 ms (median) and 17.3 ms at most. How plans settle is in
+[planning a hit](../research/hit-planner.md).
 
 The racket path planner, live for 40 seconds of serves on 2026-12-30: all 324 paths arrived before they
 started, by 6 ms or more. Each began where the one before was at that moment, to within 0.5 mm, which

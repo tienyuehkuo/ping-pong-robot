@@ -10,9 +10,9 @@ body { margin: 0; padding: 16px; box-sizing: border-box; background: #fff; font:
 .options label { display: flex; gap: 8px; align-items: center; }
 /* The same colors as in the 3D view. */
 .path { --color: #ff7a1a; } .velocity { --color: #3ddc68; } .spin { --color: #ff5ad1; }
-.swing { --color: #ff4d4d; } .return { --color: #b69cff; } .racket { --color: #5b9dff; }
+.hit { --color: #ff4d4d; } .return { --color: #b69cff; } .racket { --color: #5b9dff; }
 .options input[type=checkbox] { accent-color: var(--color); }
-.path, .velocity, .spin, .swing, .return, .racket { border-bottom: 3px solid var(--color); }
+.path, .velocity, .spin, .hit, .return, .racket { border-bottom: 3px solid var(--color); }
 output { min-width: 3ch; font-variant-numeric: tabular-nums; }
 /* The table beside the two pictures; on a narrow screen, below them. */
 main { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
@@ -32,7 +32,7 @@ canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15181c; 
 <label class="path"><input id="path" type="checkbox" checked> Path ahead</label>
 <label class="velocity"><input id="velocity" type="checkbox" checked> Velocity</label>
 <label class="spin"><input id="spin" type="checkbox" checked> Spin</label>
-<label class="swing"><input id="swing" type="checkbox" checked> Planned swing</label>
+<label class="hit"><input id="hit" type="checkbox" checked> Planned hit</label>
 <label class="return"><input id="return" type="checkbox" checked> Planned return</label>
 <label class="racket"><input id="racket" type="checkbox" checked> Racket path</label>
 </div>
@@ -106,7 +106,7 @@ async function follow(address, receive) {
 }
 
 // What can be shown of the flight and the plan, each with its switch and the color of its label.
-const parts = Object.fromEntries(['path', 'velocity', 'spin', 'swing', 'return', 'racket'].map(name => {
+const parts = Object.fromEntries(['path', 'velocity', 'spin', 'hit', 'return', 'racket'].map(name => {
   const input = document.getElementById(name);
   return [name, {input, color: getComputedStyle(input.parentElement).getPropertyValue('--color').trim()}];
 }));
@@ -202,16 +202,16 @@ function ring([x, y, z], radius) {
   });
 }
 
-// The table, both cameras' sight lines, the estimated flight, the planned swing and the racket's path, seen from a point that can be moved around it.
+// The table, both cameras' sight lines, the estimated flight, the planned hit and the racket's path, seen from a point that can be moved around it.
 class TableView {
   constructor(canvas) {
     this.canvas = canvas;
     this.paint = canvas.getContext('2d');
     this.changed = true;
     this.flight = null;  // The estimator's newest answer.
-    this.swing = null;  // The swing planner's.
+    this.hit = null;  // The hit planner's.
     this.racket = null;  // The racket path planner's, and when it arrived.
-    this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0, swings: 0, planned: 0, racketPaths: 0};
+    this.stats = stats.table = {drawn: 0, lines: 0, flights: 0, known: 0, hits: 0, planned: 0, racketPaths: 0};
     this.reset();
     canvas.addEventListener('pointerdown', event => canvas.setPointerCapture(event.pointerId));
     canvas.addEventListener('pointermove', event => {
@@ -318,9 +318,9 @@ class TableView {
       this.flight = record;
       this.stats.flights += 1;
       this.stats.known += record.known;
-    } else if (record.kind === 'swing') {
-      this.swing = record;
-      this.stats.swings += 1;
+    } else if (record.kind === 'hit') {
+      this.hit = record;
+      this.stats.hits += 1;
       this.stats.planned += record.planned;
     } else {
       this.racket = {...record, arrived: performance.now()};
@@ -329,7 +329,7 @@ class TableView {
   }
 
   forget() {
-    this.flight = this.swing = this.racket = null;
+    this.flight = this.hit = this.racket = null;
     this.changed = true;
   }
 
@@ -352,17 +352,17 @@ class TableView {
 
   // The racket at the moment of the hit with its velocity, and the ball's way from there to the
   // target. All of it is above the tabletop. Nothing while there is no plan.
-  drawSwing() {
-    if (!this.swing?.planned) return;
-    const {racket, facing, velocity, path} = this.swing;
+  drawHit() {
+    if (!this.hit?.planned) return;
+    const {racket, facing, velocity, path} = this.hit;
     this.paint.lineWidth = 2.5 * devicePixelRatio;
     if (parts.return.input.checked) {
       const {color} = parts.return, landing = path.at(-1);
       this.drawPath(path, color, true);
       this.drawFlat(ring([landing[0], landing[1], 0], 2 * BALL_RADIUS), color + '66', color);
     }
-    if (parts.swing.input.checked) {
-      const {color} = parts.swing;
+    if (parts.hit.input.checked) {
+      const {color} = parts.hit;
       this.drawFlat(rectangle(racket, facing, RACKET_WIDTH, RACKET_HEIGHT), color + '66', color);
       this.drawArrow(racket, along(racket, velocity, VELOCITY_LENGTH), color);
     }
@@ -438,7 +438,7 @@ class TableView {
     this.drawTable();
     this.stats.lines = this.drawSightLines(true);
     this.drawCameras();
-    this.drawSwing();
+    this.drawHit();
     this.drawRacket(true);
     this.drawFlight(true);
     this.stats.drawn += 1;

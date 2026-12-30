@@ -9,8 +9,8 @@ several nodes need it. It has three parts:
 | `ContactModel` | How does the ball leave a surface that it hits? | `bounciness`, `friction` |
 | `PathPrediction` | Where will the ball be, through bounces on the table? | None, it uses the other two |
 
-The flight estimator will use the path prediction to explain what the cameras saw. The swing planner
-will use it to look ahead, and the contact model with the racket's numbers to choose a swing.
+The flight estimator will use the path prediction to explain what the cameras saw. The hit planner
+will use it to look ahead, and the contact model with the racket's numbers to choose a hit.
 
 ## In the air
 

@@ -1,4 +1,4 @@
-#include "swing_planner/swing_solver.hpp"
+#include "hit_planner/hit_solver.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 
 #include <Eigen/Geometry>
 
-namespace swing_planner
+namespace hit_planner
 {
 
 namespace
@@ -41,13 +41,13 @@ void check(const Target & target)
   }
 }
 
-SwingSolver::SwingSolver(
+HitSolver::HitSolver(
   const ball_physics::FlightModel & flight, const ball_physics::Material & racket)
 : flight_(flight), racket_(racket), contact_(racket)
 {
 }
 
-std::optional<Swing> SwingSolver::solve(const Ball & arriving, const Target & target) const
+std::optional<Hit> HitSolver::solve(const Ball & arriving, const Target & target) const
 {
   check(target);
   const double time = target.flight_time_s;
@@ -71,12 +71,12 @@ std::optional<Swing> SwingSolver::solve(const Ball & arriving, const Target & ta
   if (!pushes_forward || !(miss_with(velocity).norm() <= kLargestMiss)) {
     return std::nullopt;
   }
-  return swing_for(arriving, velocity, nearest_spin(arriving, velocity, target.spin));
+  return hit_for(arriving, velocity, nearest_spin(arriving, velocity, target.spin));
 }
 
 /// Of all spins that the racket can give a ball that leaves with this velocity, the one nearest to
 /// the wanted spin.
-Vector3d SwingSolver::nearest_spin(
+Vector3d HitSolver::nearest_spin(
   const Ball & arriving, const Vector3d & velocity, const Vector3d & wanted) const
 {
   const Vector3d change = velocity - arriving.velocity;
@@ -92,8 +92,8 @@ Vector3d SwingSolver::nearest_spin(
   return arriving.spin + part * spin_change;
 }
 
-/// The only swing after which the ball no longer slides on the racket and leaves like this.
-Swing SwingSolver::swing_for(
+/// The only hit after which the ball no longer slides on the racket and leaves like this.
+Hit HitSolver::hit_for(
   const Ball & arriving, const Vector3d & velocity, const Vector3d & spin) const
 {
   const Vector3d change = velocity - arriving.velocity;
@@ -118,4 +118,4 @@ Swing SwingSolver::swing_for(
   return {facing, racket_velocity, contact_.after(arriving, facing, racket_velocity)};
 }
 
-}  // namespace swing_planner
+}  // namespace hit_planner

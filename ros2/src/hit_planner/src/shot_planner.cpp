@@ -1,11 +1,11 @@
-#include "swing_planner/shot_planner.hpp"
+#include "hit_planner/shot_planner.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 
 #include "ball_physics/time_of_change.hpp"
 
-namespace swing_planner
+namespace hit_planner
 {
 
 namespace
@@ -37,11 +37,11 @@ std::optional<Shot> ShotPlanner::plan(const ball_physics::Ball & arriving, Targe
 {
   const auto shot_in = [&](double flight_time_s) -> std::optional<Shot> {
       target.flight_time_s = flight_time_s;
-      const auto swing = solver_.solve(arriving, target);
-      if (!swing || !is_over_net(*swing, flight_time_s)) {
+      const auto hit = solver_.solve(arriving, target);
+      if (!hit || !is_over_net(*hit, flight_time_s)) {
         return std::nullopt;
       }
-      return Shot{*swing, flight_time_s};
+      return Shot{*hit, flight_time_s};
     };
 
   double too_short = target.flight_time_s;
@@ -69,10 +69,10 @@ std::optional<Shot> ShotPlanner::plan(const ball_physics::Ball & arriving, Targe
   return best;
 }
 
-bool ShotPlanner::is_over_net(const Swing & swing, double flight_time_s) const
+bool ShotPlanner::is_over_net(const Hit & hit, double flight_time_s) const
 {
   // Walk until the next step passes the net, then find the moment within that step.
-  ball_physics::Ball ball = swing.ball_after;
+  ball_physics::Ball ball = hit.ball_after;
   for (double time = 0; time < flight_time_s; time += kStepS) {
     const auto next = flight_.after(ball, kStepS);
     if (is_before_net(next)) {
@@ -87,4 +87,4 @@ bool ShotPlanner::is_over_net(const Swing & swing, double flight_time_s) const
   return false;
 }
 
-}  // namespace swing_planner
+}  // namespace hit_planner

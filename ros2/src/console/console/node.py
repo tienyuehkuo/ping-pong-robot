@@ -6,7 +6,7 @@ from io import BytesIO
 import threading
 
 from PIL import Image as Pillow
-from ping_pong_interfaces.msg import Flight, SightLine, Swing
+from ping_pong_interfaces.msg import Flight, Hit, SightLine
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -79,14 +79,14 @@ def flight_record(flight):
     return record
 
 
-def swing_record(swing):
+def hit_record(hit):
     """What the page needs to know about the planner's answer."""
-    record = dict(kind='swing', planned=swing.status == Swing.PLANNED)
+    record = dict(kind='hit', planned=hit.status == Hit.PLANNED)
     if record['planned']:
-        record['racket'] = numbers(swing.position)
-        record['facing'] = numbers(swing.facing)
-        record['velocity'] = numbers(swing.velocity)
-        record['path'] = [numbers(point) for point in swing.return_path]
+        record['racket'] = numbers(hit.position)
+        record['facing'] = numbers(hit.facing)
+        record['velocity'] = numbers(hit.velocity)
+        record['path'] = [numbers(point) for point in hit.return_path]
     return record
 
 
@@ -131,7 +131,7 @@ class Console(Node):
         ]
         self.topics.append((self.listen_to_sight_lines, list(self.cameras.values())))
         self.topics.append((self.listen_to_flights, [self.mind]))
-        self.topics.append((self.listen_to_swings, [self.mind]))
+        self.topics.append((self.listen_to_hits, [self.mind]))
         self.topics.append((self.listen_to_racket_paths, [self.mind]))
         self.listening = {}
         self.create_timer(CHECK_WATCHERS_S, self.follow_watchers)
@@ -171,12 +171,12 @@ class Console(Node):
             without_holding_up(depth=LONGEST_HISTORY),
         )
 
-    def listen_to_swings(self):
-        # A newer swing replaces the older ones.
+    def listen_to_hits(self):
+        # A newer hit replaces the older ones.
         return self.create_subscription(
-            Swing,
-            'swing',
-            lambda swing: self.mind.tell(swing_record(swing)),
+            Hit,
+            'hit',
+            lambda hit: self.mind.tell(hit_record(hit)),
             without_holding_up(depth=1),
         )
 

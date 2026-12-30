@@ -1,8 +1,9 @@
-# How the racket should meet the ball, as far as the newest flight tells.
-# Sent after every flight. If flights come faster than plans, only the newest gets one. A newer
-# swing replaces all older ones.
+# How the racket should meet the ball, as far as the newest flight tells. This is only the moment of
+# the hit, and not how the racket gets there.
+# Sent after every flight. If flights come faster than plans, only the newest gets one. A newer hit
+# replaces all older ones.
 
-# stamp: the stamp of the flight that this swing answers. frame_id: "table".
+# stamp: the stamp of the flight that this hit answers. frame_id: "table".
 std_msgs/Header header
 
 uint8 PLANNED=0
@@ -11,7 +12,7 @@ uint8 NEVER_THERE=2    # The ball does not come to the place where it could be h
 uint8 NO_BOUNCE=3      # It would get there without a bounce on our side,
 uint8 BOUNCED_TWICE=4  # after a second one,
 uint8 TOO_LOW=5        # or too low.
-uint8 NO_SHOT=6        # No swing sends the ball over the net to the target.
+uint8 NO_SHOT=6        # No hit would send the ball over the net to the target.
 uint8 status
 
 # The fields below mean something only when the status is PLANNED.

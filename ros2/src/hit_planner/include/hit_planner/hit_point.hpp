@@ -5,7 +5,7 @@
 #include "ball_physics/ball.hpp"
 #include "ball_physics/path_prediction.hpp"
 
-namespace swing_planner
+namespace hit_planner
 {
 
 /// Where the racket meets the ball: a line across the table, or behind it. In the table frame, in
@@ -48,4 +48,4 @@ private:
   HitLine line_;
 };
 
-}  // namespace swing_planner
+}  // namespace hit_planner
