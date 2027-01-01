@@ -151,8 +151,13 @@ its answers are more than 0.2 s late it says so in the log. Waiting pictures cos
 a test that froze the observer for 3 seconds, all 90 waiting pictures were answered afterwards,
 in order.
 
-Calibration comes from `ros2/src/controller/config/cameras.yaml`. An observer refuses to
-start if any of it is missing or not a finite number.
+Calibration comes from `ros2/src/controller/config/cameras.yaml`: each camera's lens, pose and
+picture delay, and the ball's color in its pictures. An observer refuses to start if any of it is
+missing or impossible.
+
+The color is four limits under `ball`. They depend on the ball, the light and the camera, so a real
+camera needs its own. The ones in the file were chosen for Gazebo's pictures. There is no
+calibration that measures them yet. To change them, edit the file and start the robot again.
 
 The estimator answers every sight line that found the ball. The planner answers every flight; if it
 ever falls behind, it takes only the newest one. Their settings are in `ros2/src/controller/config`,
@@ -272,4 +277,4 @@ or 14 returns. In the other, the serve was not hit. Most of these hits are **not
 either; see [the first rallies](design/racket-path.md#the-first-rallies-2026-12-30).
 
 These are clean, simulated pictures with a perfect lens and exact calibration. Real cameras
-have not been tried.
+have not been tried, and neither has the ball's color in real light.

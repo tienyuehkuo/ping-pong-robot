@@ -34,6 +34,8 @@ std::vector<rclcpp::Parameter> level_camera()
     {"pose.position", std::vector<double>{-2, 0, 1}},
     {"pose.orientation", std::vector<double>{-0.5, 0.5, -0.5, 0.5}},
     {"picture_delay_s", 0.010},
+    {"ball.min_red", 100}, {"ball.min_green_of_red", 0.20}, {"ball.max_green_of_red", 0.50},
+    {"ball.max_blue_of_green", 0.70},
   };
 }
 
@@ -255,6 +257,7 @@ TEST_F(BallObserverNodeTest, RefusesToStartWithoutGoodCalibration)
   EXPECT_THROW(
     observer(level_camera_with({"pose.orientation", Numbers{0, 0, 0, nan}})),
     std::invalid_argument);
+  EXPECT_THROW(observer(level_camera_with({"ball.min_red", 256})), std::invalid_argument);
   for (const double bad : {nan, infinity, -infinity}) {
     SCOPED_TRACE(bad);
     for (const std::string name : {"lens.fx", "lens.fy", "lens.cx", "lens.cy", "picture_delay_s"}) {

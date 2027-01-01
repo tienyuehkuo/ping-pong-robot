@@ -8,8 +8,18 @@
 namespace ball_observer
 {
 
-BallFinder::BallFinder(const BallLook & look)
-: look_(look) {}
+BallFinder::BallFinder(const BallColor & color, const BallShape & shape)
+: color_(color), shape_(shape)
+{
+  // Written so that a NaN also fails.
+  const bool possible =
+    color.min_red >= 0 && color.min_red <= 255 &&
+    color.min_green_of_red >= 0 && color.min_green_of_red < color.max_green_of_red &&
+    color.max_blue_of_green > 0;
+  if (!possible) {
+    throw std::invalid_argument("no pixel can have the ball's color with these limits");
+  }
+}
 
 BallSighting BallFinder::find(const Picture & picture)
 {
@@ -52,10 +62,10 @@ void BallFinder::mark_orange(const Picture & picture)
     for (int x = 0; x < width_; ++x, pixel += 3) {
       const int red = pixel[0], green = pixel[1], blue = pixel[2];
       orange_[y * width_ + x] =
-        red >= look_.min_red &&
-        green >= look_.min_green_of_red * red &&
-        green <= look_.max_green_of_red * red &&
-        blue <= look_.max_blue_of_green * green;
+        red >= color_.min_red &&
+        green >= color_.min_green_of_red * red &&
+        green <= color_.max_green_of_red * red &&
+        blue <= color_.max_blue_of_green * green;
     }
   }
 }
@@ -102,9 +112,9 @@ bool BallFinder::looks_like_ball(const Spot & spot) const
   const bool whole =
     spot.left > 0 && spot.top > 0 && spot.right < width_ - 1 && spot.bottom < height_ - 1;
   return whole &&
-         spot.pixels >= look_.min_pixels &&
-         std::max(wide, high) <= look_.max_stretch * std::min(wide, high) &&
-         spot.pixels >= look_.min_box_fill * wide * high;
+         spot.pixels >= shape_.min_pixels &&
+         std::max(wide, high) <= shape_.max_stretch * std::min(wide, high) &&
+         spot.pixels >= shape_.min_box_fill * wide * high;
 }
 
 }  // namespace ball_observer

@@ -17,15 +17,20 @@ struct Picture
   std::size_t bytes_per_row;
 };
 
-/// What counts as the ball. The colors depend on the ball, the light and the camera.
-struct BallLook
+/// Which pixels have the ball's color. This depends on the ball, the light and the camera, so
+/// there are no usual values.
+struct BallColor
 {
-  int min_red = 100;  // Darker pixels have no reliable color.
+  int min_red;  // 0 to 255. Darker pixels have no reliable color.
   // Shares of another color stay the same when the light gets brighter or dimmer.
-  double min_green_of_red = 0.20;   // Below this is red, like a racket.
-  double max_green_of_red = 0.50;   // Above this is yellow, like the arm.
-  double max_blue_of_green = 0.70;  // Above this is pale or grey.
+  double min_green_of_red;   // Below this is red, like a racket.
+  double max_green_of_red;   // Above this is yellow.
+  double max_blue_of_green;  // Above this is pale or grey.
+};
 
+/// Which spots of that color have the ball's shape.
+struct BallShape
+{
   int min_pixels = 4;          // Smaller spots have no measurable shape.
   double max_stretch = 1.8;    // Longest side of the spot's box over its shortest.
   double min_box_fill = 0.45;  // Share of the box that is orange. A full disc has 0.79.
@@ -45,7 +50,8 @@ struct BallSighting
 class BallFinder
 {
 public:
-  explicit BallFinder(const BallLook & look = {});
+  /// Throws std::invalid_argument if no pixel could ever have this color.
+  explicit BallFinder(const BallColor & color, const BallShape & shape = {});
 
   BallSighting find(const Picture & picture);
 
@@ -61,7 +67,8 @@ private:
   Spot take_spot(int x, int y);
   bool looks_like_ball(const Spot & spot) const;
 
-  BallLook look_;
+  BallColor color_;
+  BallShape shape_;
   int width_ = 0, height_ = 0;
   // Kept between pictures only to avoid asking for memory each time.
   std::vector<std::uint8_t> orange_;
