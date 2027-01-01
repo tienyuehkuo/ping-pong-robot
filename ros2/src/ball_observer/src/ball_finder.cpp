@@ -8,15 +8,40 @@
 namespace ball_observer
 {
 
+namespace
+{
+
+bool has_ball_color(int red, int green, int blue, const BallColor & color)
+{
+  return red >= color.min_red &&
+         green >= color.min_green_of_red * red &&
+         green <= color.max_green_of_red * red &&
+         blue <= color.max_blue_of_green * green;
+}
+
+/// Tries every red and green, without blue because less blue always fits better.
+bool some_pixel_has(const BallColor & color)
+{
+  for (int red = 1; red <= 255; ++red) {
+    for (int green = 0; green <= 255; ++green) {
+      if (has_ball_color(red, green, 0, color)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 BallFinder::BallFinder(const BallColor & color, const BallShape & shape)
 : color_(color), shape_(shape)
 {
-  // Written so that a NaN also fails.
-  const bool possible =
-    color.min_red >= 0 && color.min_red <= 255 &&
-    color.min_green_of_red >= 0 && color.min_green_of_red < color.max_green_of_red &&
-    color.max_blue_of_green > 0;
-  if (!possible) {
+  // A pixel without red has no shares of it, and black would pass any limits.
+  if (color.min_red < 1) {
+    throw std::invalid_argument("the ball's color needs a min_red of at least 1");
+  }
+  if (!some_pixel_has(color)) {
     throw std::invalid_argument("no pixel can have the ball's color with these limits");
   }
 }
@@ -60,12 +85,7 @@ void BallFinder::mark_orange(const Picture & picture)
   for (int y = 0; y < height_; ++y) {
     const std::uint8_t * pixel = picture.rgb + y * picture.bytes_per_row;
     for (int x = 0; x < width_; ++x, pixel += 3) {
-      const int red = pixel[0], green = pixel[1], blue = pixel[2];
-      orange_[y * width_ + x] =
-        red >= color_.min_red &&
-        green >= color_.min_green_of_red * red &&
-        green <= color_.max_green_of_red * red &&
-        blue <= color_.max_blue_of_green * green;
+      orange_[y * width_ + x] = has_ball_color(pixel[0], pixel[1], pixel[2], color_);
     }
   }
 }

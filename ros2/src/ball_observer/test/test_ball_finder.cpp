@@ -199,12 +199,18 @@ TEST(BallFinder, RejectsLimitsThatNoPixelCanMeet)
 {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   for (const BallColor & color : {
-      BallColor{256, 0.2, 0.5, 0.7}, BallColor{-1, 0.2, 0.5, 0.7}, BallColor{100, 0.5, 0.2, 0.7},
-      BallColor{100, 0.2, 0.5, 0.0}, BallColor{100, nan, 0.5, 0.7}, BallColor{100, 0.2, nan, 0.7},
-      BallColor{100, 0.2, 0.5, nan}})
+      BallColor{256, 0.2, 0.5, 0.7}, BallColor{0, 0.2, 0.5, 0.7}, BallColor{100, 0.5, 0.2, 0.7},
+      BallColor{100, 0.2, 0.5, -0.1}, BallColor{100, nan, 0.5, 0.7}, BallColor{100, 0.2, nan, 0.7},
+      BallColor{100, 0.2, 0.5, nan},
+      BallColor{100, 3.0, 4.0, 0.7},         // Green would have to be at least 300.
+      BallColor{255, 0.5001, 0.5002, 0.7}})  // No whole number lies between 127.53 and 127.55.
   {
-    EXPECT_THROW(BallFinder{color}, std::invalid_argument);
+    EXPECT_THROW(BallFinder{color}, std::invalid_argument)
+      << color.min_red << ", " << color.min_green_of_red << ", " << color.max_green_of_red << ", "
+      << color.max_blue_of_green;
   }
+  // Only one red and green fit, and that is enough.
+  EXPECT_NO_THROW((BallFinder{BallColor{255, 0.5019, 0.5020, 0.7}}));
 }
 
 // The true centres come from the simulator, which knows where the ball was.

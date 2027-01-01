@@ -21,7 +21,7 @@ struct Picture
 /// there are no usual values.
 struct BallColor
 {
-  int min_red;  // 0 to 255. Darker pixels have no reliable color.
+  int min_red;  // 1 to 255. Darker pixels have no reliable color.
   // Shares of another color stay the same when the light gets brighter or dimmer.
   double min_green_of_red;   // Below this is red, like a racket.
   double max_green_of_red;   // Above this is yellow.
@@ -50,7 +50,7 @@ struct BallSighting
 class BallFinder
 {
 public:
-  /// Throws std::invalid_argument if no pixel could ever have this color.
+  /// Throws std::invalid_argument if min_red is below 1 or no pixel could ever have this color.
   explicit BallFinder(const BallColor & color, const BallShape & shape = {});
 
   BallSighting find(const Picture & picture);
