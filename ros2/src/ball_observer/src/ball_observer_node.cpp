@@ -64,20 +64,25 @@ rclcpp::Duration read_picture_delay(rclcpp::Node & node)
   return rclcpp::Duration::from_seconds(seconds);
 }
 
-BallLook read_look(rclcpp::Node & node)
+BallColor read_ball_color(rclcpp::Node & node)
 {
-  BallLook look;
+  return {
+    .min_red = required<int>(node, "ball.min_red"),
+    .min_green_of_red = required<double>(node, "ball.min_green_of_red"),
+    .max_green_of_red = required<double>(node, "ball.max_green_of_red"),
+    .max_blue_of_green = required<double>(node, "ball.max_blue_of_green")};
+}
+
+BallShape read_ball_shape(rclcpp::Node & node)
+{
+  BallShape shape;
   const auto read = [&node](const std::string & name, auto & value) {
       value = node.declare_parameter("ball." + name, value, fixed_after_start());
     };
-  read("min_red", look.min_red);
-  read("min_green_of_red", look.min_green_of_red);
-  read("max_green_of_red", look.max_green_of_red);
-  read("max_blue_of_green", look.max_blue_of_green);
-  read("min_pixels", look.min_pixels);
-  read("max_stretch", look.max_stretch);
-  read("min_box_fill", look.min_box_fill);
-  return look;
+  read("min_pixels", shape.min_pixels);
+  read("max_stretch", shape.max_stretch);
+  read("min_box_fill", shape.min_box_fill);
+  return shape;
 }
 
 /// Whether the message really holds the picture it describes.
@@ -105,7 +110,7 @@ BallObserverNode::BallObserverNode(const rclcpp::NodeOptions & options)
 : Node("ball_observer", options),
   name_(required<std::string>(*this, "camera")),
   camera_(read_lens(*this), read_pose(*this)),
-  finder_(read_look(*this)),
+  finder_(read_ball_color(*this), read_ball_shape(*this)),
   picture_delay_(read_picture_delay(*this))
 {
   // Pictures wait in line while the node is busy, and none is skipped to catch up: an old

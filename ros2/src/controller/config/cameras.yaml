@@ -15,6 +15,11 @@
       position: [-2.25, 0.6, 0.85]  # metres
       orientation: [-0.481549653688, 0.626790637568, -0.485762104262, 0.373200490022]  # x, y, z, w
     picture_delay_s: 0.0  # Gazebo stamps a picture with the moment it shows
+    ball:  # its color in this camera's pictures, which the light changes too
+      min_red: 100  # of 255; darker pixels have no reliable color
+      min_green_of_red: 0.20  # green divided by red; below is red, like the racket
+      max_green_of_red: 0.50  # above is yellow
+      max_blue_of_green: 0.70  # blue divided by green; above is pale or grey
 
 /camera_2_observer:
   ros__parameters:
@@ -29,3 +34,8 @@
       position: [-2.25, -0.6, 0.85]  # metres
       orientation: [-0.626790637568, 0.481549653688, -0.373200490022, 0.485762104262]  # x, y, z, w
     picture_delay_s: 0.0  # Gazebo stamps a picture with the moment it shows
+    ball:  # its color in this camera's pictures, which the light changes too
+      min_red: 100  # of 255; darker pixels have no reliable color
+      min_green_of_red: 0.20  # green divided by red; below is red, like the racket
+      max_green_of_red: 0.50  # above is yellow
+      max_blue_of_green: 0.70  # blue divided by green; above is pale or grey

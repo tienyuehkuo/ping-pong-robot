@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -11,6 +12,7 @@
 
 #include "ball_observer/ball_finder.hpp"
 
+using ball_observer::BallColor;
 using ball_observer::BallFinder;
 using ball_observer::BallSighting;
 using ball_observer::BallStatus;
@@ -21,6 +23,9 @@ namespace
 {
 
 using Color = std::array<std::uint8_t, 3>;
+/// The limits for the Gazebo cameras, as in cameras.yaml.
+constexpr BallColor kBallColor{
+  .min_red = 100, .min_green_of_red = 0.20, .max_green_of_red = 0.50, .max_blue_of_green = 0.70};
 constexpr Color kOrange{200, 76, 20};
 constexpr Color kDimOrange{110, 42, 11};
 constexpr Color kArmYellow{200, 120, 0};
@@ -77,7 +82,10 @@ Canvas close_up(const std::string & name)
   return canvas;
 }
 
-BallStatus status_of(const Canvas & canvas) {return BallFinder().find(canvas.picture()).status;}
+BallStatus status_of(const Canvas & canvas)
+{
+  return BallFinder(kBallColor).find(canvas.picture()).status;
+}
 
 void expect_found(const BallSighting & ball, const Vector2d & centre, double tolerance)
 {
@@ -91,7 +99,7 @@ TEST(BallFinder, FindsTheCentreAndSizeOfADisc)
 {
   Canvas canvas(80, 60);
   canvas.disc(30, 25, 6, kOrange);
-  const BallSighting ball = BallFinder().find(canvas.picture());
+  const BallSighting ball = BallFinder(kBallColor).find(canvas.picture());
   expect_found(ball, {30, 25}, 1e-9);
   EXPECT_NEAR(ball.radius, 6, 0.2);
 }
@@ -122,7 +130,7 @@ TEST(BallFinder, IgnoresOrangeThingsThatAreNotRound)
   }
   EXPECT_EQ(status_of(canvas), BallStatus::kNotFound);
   canvas.disc(65, 40, 5, kOrange);
-  expect_found(BallFinder().find(canvas.picture()), {65, 40}, 1e-9);
+  expect_found(BallFinder(kBallColor).find(canvas.picture()), {65, 40}, 1e-9);
 }
 
 TEST(BallFinder, TwoBallsAreAmbiguous)
@@ -147,7 +155,7 @@ TEST(BallFinder, RemembersNothingFromEarlierPictures)
   Canvas big(80, 60), small(40, 30), empty(80, 60);
   big.disc(60, 45, 6, kOrange);
   small.disc(10, 12, 4, kOrange);
-  BallFinder finder;
+  BallFinder finder(kBallColor);
   expect_found(finder.find(big.picture()), {60, 45}, 1e-9);
   expect_found(finder.find(small.picture()), {10, 12}, 1e-9);
   EXPECT_EQ(finder.find(empty.picture()).status, BallStatus::kNotFound);
@@ -159,7 +167,7 @@ TEST(BallFinder, SkipsPaddingAtTheEndOfRows)
   canvas.disc(30, 25, 6, kOrange);
   Picture left_part = canvas.picture();
   left_part.width = 50;  // The rest of each row now counts as padding.
-  expect_found(BallFinder().find(left_part), {30, 25}, 1e-9);
+  expect_found(BallFinder(kBallColor).find(left_part), {30, 25}, 1e-9);
 }
 
 TEST(BallFinder, HandlesAPictureThatIsAllOrange)
@@ -174,7 +182,35 @@ TEST(BallFinder, RejectsSomethingThatIsNotAPicture)
   Canvas canvas(80, 60);
   Picture broken = canvas.picture();
   broken.bytes_per_row = 80;  // One byte per pixel, so not color.
-  EXPECT_THROW(BallFinder().find(broken), std::invalid_argument);
+  EXPECT_THROW(BallFinder(kBallColor).find(broken), std::invalid_argument);
+}
+
+TEST(BallFinder, FindsABallOfAnotherColorWithItsOwnLimits)
+{
+  Canvas canvas(80, 60);
+  canvas.disc(20, 25, 6, kArmYellow);
+  canvas.disc(50, 25, 6, kOrange);
+  const BallColor yellow{
+    .min_red = 100, .min_green_of_red = 0.55, .max_green_of_red = 0.65, .max_blue_of_green = 0.1};
+  expect_found(BallFinder(yellow).find(canvas.picture()), {20, 25}, 1e-9);
+}
+
+TEST(BallFinder, RejectsLimitsThatNoPixelCanMeet)
+{
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (const BallColor & color : {
+      BallColor{256, 0.2, 0.5, 0.7}, BallColor{0, 0.2, 0.5, 0.7}, BallColor{100, 0.5, 0.2, 0.7},
+      BallColor{100, 0.2, 0.5, -0.1}, BallColor{100, nan, 0.5, 0.7}, BallColor{100, 0.2, nan, 0.7},
+      BallColor{100, 0.2, 0.5, nan},
+      BallColor{100, 3.0, 4.0, 0.7},         // Green would have to be at least 300.
+      BallColor{255, 0.5001, 0.5002, 0.7}})  // No whole number lies between 127.53 and 127.55.
+  {
+    EXPECT_THROW(BallFinder{color}, std::invalid_argument)
+      << color.min_red << ", " << color.min_green_of_red << ", " << color.max_green_of_red << ", "
+      << color.max_blue_of_green;
+  }
+  // Only one red and green fit, and that is enough.
+  EXPECT_NO_THROW((BallFinder{BallColor{255, 0.5019, 0.5020, 0.7}}));
 }
 
 // The true centres come from the simulator, which knows where the ball was.
@@ -188,7 +224,7 @@ TEST(BallFinder, FindsTheBallInGazeboPictures)
   };
   for (const auto & [name, centre] : true_centres) {
     SCOPED_TRACE(name);
-    expect_found(BallFinder().find(close_up(name).picture()), centre, 0.5);
+    expect_found(BallFinder(kBallColor).find(close_up(name).picture()), centre, 0.5);
   }
 }
 
