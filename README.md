@@ -89,3 +89,15 @@ What does not work yet:
 | [`simulation`](simulation) | The simulated table, ball and serves, and the scoring |
 | [`docs`](docs) | [How to run it](docs/running.md), [the goal](docs/goal.md), [code rules](docs/code.md) and the design notes |
 | [`archive`](archive) | The earlier experiments, which this system does not use |
+
+## License
+
+Copyright 2026–2027 Tien-Yueh Kuo (郭典約)
+
+You may read and run this software for **non-commercial purposes**, such as study, research or a hobby. You may not
+change it, build on it, pass it on or use it commercially. The [PolyForm Strict License 1.0.0](LICENSE.md) has the exact
+terms. For anything else, please ask first.
+
+The [Stäubli TX60 model](archive/src/ping_pong_sim/data/models/staubli_tx60) in the archive is not ours. It keeps its own
+[Apache license](archive/src/ping_pong_sim/data/models/staubli_tx60/LICENSE). ROS 2, Gazebo and the other programs
+that the Docker build downloads keep their own licenses too.
