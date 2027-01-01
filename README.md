@@ -4,10 +4,11 @@ A robot arm that plays table tennis from what its own two cameras see. The contr
 now, we test it on a simulated one, **without cheating**: it gets the camera pictures and the arm's joint angles, and
 nothing else from the simulation. It never learns where the ball really is. [What counts as cheating](docs/goal.md).
 
-![The robot's control page. Left: what the controller thinks, with the ball's path, the planned hit and return, and the racket. Right: the pictures of its two cameras, with the other arm across the table.](docs/pictures/console.jpg)
+![Two robot arms in a rally, in a loop. Left: what one controller thinks, with the ball's path, the planned hit and return, the racket and the target. Right: the pictures of its two cameras, with the other arm across the table.](docs/pictures/rally.gif)
 
-Left is what the robot thinks: the ball's path ahead (orange), the planned hit (red) and return (violet), and its racket
-(blue). Right is what its two cameras see.
+Left is what one robot thinks: the ball's path ahead (orange), the planned hit (red) and return (violet), its racket
+(blue) and its target (white). Right is what its two cameras see. The rally is shown at its true speed; simulating it
+took about twice as long.
 
 ## Try it
 
