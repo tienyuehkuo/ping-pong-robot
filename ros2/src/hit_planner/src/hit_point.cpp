@@ -12,52 +12,49 @@ namespace
 {
 constexpr double kStepS = 0.01;
 constexpr int kLongestLook = 200;  // steps
+
+bool is_rising(const ball_physics::Ball & ball)
+{
+  return ball.velocity.z() > 0;
+}
 }  // namespace
 
-HitPointChooser::HitPointChooser(const ball_physics::PathPrediction & path, const HitLine & line)
-: path_(path), line_(line)
+HitPointChooser::HitPointChooser(const ball_physics::PathPrediction & path, double lowest_z)
+: path_(path), lowest_z_(lowest_z)
 {
-  if (!(line.x < 0) || !std::isfinite(line.x) || !std::isfinite(line.lowest_z)) {
-    throw std::invalid_argument("the hit line must be on our side, where x is negative");
+  if (!std::isfinite(lowest_z)) {
+    throw std::invalid_argument("the lowest height for a hit must be finite");
   }
 }
 
 std::variant<HitPoint, NoHit> HitPointChooser::choose(
   ball_physics::Ball ball, int bounces_so_far) const
 {
-  const auto is_before_line = [this](const ball_physics::Ball & at) {
-      return at.position.x() > line_.x;
-    };
-  if (!is_before_line(ball)) {
+  int bounces = bounces_so_far;
+  if (bounces == 1 && !is_rising(ball)) {
     return NoHit::kNeverThere;
   }
-  int bounces = bounces_so_far;
   for (int step = 0; step < kLongestLook; ++step) {
-    auto next = path_.travel(ball, kStepS);
-    const bool crosses = !is_before_line(next.ball);
-    double part = kStepS;
-    if (crosses) {
-      part = ball_physics::time_of_change(
-        kStepS, [&](double time) {return is_before_line(path_.after(ball, time));});
-      next = path_.travel(ball, part);
-    }
-    ball = next.ball;
-    bounces += next.bounces_on_our_side;
     if (bounces > 1) {
       return NoHit::kBouncedTwice;
     }
-    if (!crosses) {
-      continue;
+    const auto next = path_.travel(ball, kStepS);
+    if (bounces == 1 && !is_rising(next.ball)) {
+      const double part = ball_physics::time_of_change(
+        kStepS, [&](double time) {return is_rising(path_.after(ball, time));});
+      const auto top = path_.after(ball, part);
+      if (top.velocity.x() >= 0) {
+        return NoHit::kNeverThere;
+      }
+      if (top.position.z() < lowest_z_) {
+        return NoHit::kTooLow;
+      }
+      return HitPoint{step * kStepS + part, top};
     }
-    if (bounces == 0) {
-      return NoHit::kNoBounce;
-    }
-    if (ball.position.z() < line_.lowest_z) {
-      return NoHit::kTooLow;
-    }
-    return HitPoint{step * kStepS + part, ball};
+    ball = next.ball;
+    bounces += next.bounces_on_our_side;
   }
-  return NoHit::kNeverThere;
+  return NoHit::kNoBounce;
 }
 
 }  // namespace hit_planner

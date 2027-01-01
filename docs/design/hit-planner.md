@@ -10,39 +10,69 @@ topics.
 
 ## Where to hit
 
-The ball is hit where it crosses a fixed line across the table. The planner follows the predicted
-path in steps of 0.01 s until the ball is past the line, then halves that step again and again to
-find the moment. The answer is the time and the ball's position, velocity and spin, or why there is
-no hit:
+The ball is hit at the top of its bounce on our side: where it stops rising. The ball itself gives
+the place, so no place is a setting. There the ball is high above the table and hardly moves up or
+down. The top may be behind the end of the table.
 
-- it never gets to the line
-- it gets there without a bounce on our side
-- it bounces on our side a second time before the line
-- it is too low at the line
+The planner follows the predicted path in steps of 0.01 s until the ball has bounced on our side and
+no longer rises, then halves the last step again and again to find the moment. The answer is the time
+and the ball's position, velocity and spin, or why there is no hit:
+
+- it flies away from us, or is already past the top
+- it does not bounce on our side
+- it has already bounced there twice
+- the top is too low: the ball's middle is less than 10 cm above the table. This is an assumption, to
+  leave room for the racket.
 
 The path ahead does not show whether the ball has already bounced. The estimator knows, as it
 follows the flight from its start, and sends the count with every flight. If it wrongly starts a new
-flight after a bounce, that count is lost, and the planner sees no hit.
+flight after a bounce, that count is lost, and the planner waits for another bounce.
 
-## Where the line is
+## Why the top of the bounce (2027-01-01)
 
-40 cm before the end of the table, with the ball's middle at least 10 cm above it. This was chosen
-to make returning serves work in the demo (2026-12-29). The best line depends on how the ball comes
-in. In saved rallies of the earlier controller, this many balls were playable:
+Before, every ball was hit where it crossed a fixed line, 40 cm before the end of the table. Most random
+balls cannot be hit there: they have not bounced yet, are too low, or have bounced twice.
 
-| Line | 24 serves | 197 shots of the opponent |
+Three rules were compared on 1,000 random pairs of a ball and a target. Half were serves and half were
+rally shots, with bounces spread evenly over our half. This was **calculated** with the controller's own
+code and a simple model of the arm, without a table that could stop the racket:
+
+| Rule | Returned | Returned balls for which the racket went below the table's height |
 |---|---|---|
-| 60 cm before the end | 20 | 26 |
-| 40 cm before | 20 | 62 |
-| 20 cm before | 18 | 87 |
-| At the end | 9 | 133 |
-| 20 cm behind | 4 | 134 |
+| At the line | 20% | 41% |
+| As near to the line as the ball can be hit | 31% | 52% |
+| **At the top of the bounce** | **36%** | **16%** |
 
-Most serves bounce twice before they get behind the table, and most shots of the opponent have not
-bounced yet 40 cm before its end. A rally will need more than one line: 24 and 196 of these balls
-were playable somewhere. The 10 cm is an assumption, to leave room for the racket.
+Then one arm played in **Gazebo** with the line and with the new rule. The serves were the same, but
+each run was scored for the balls that it got to play:
+
+| Balls | At the line | At the top | Touched the table: line | Top |
+|---|---|---|---|---|
+| The project's serves, target in the middle | 57 of 66 | 62 of 69 | 39 | 16 |
+| New serves of the same kinds | 60 of 71 | 69 of 76 | 41 | 17 |
+| The same 185 random balls and targets | 38 | 73 | 49 | 46 |
+
+The returned serves landed 2 cm (median) from the target, and 5 to 6 cm with the line.
+
+What is not solved:
+
+- **Most random balls are still lost**, mainly to the limits of the arm, such as its reach on the right.
+  They are harder than real play, so 73 of 185 is only good for comparing.
+- **More serves of the kind "down the line" are lost**: 5 of 24, all in the net, and 1 of 22 with the
+  earlier rule. Why was not looked into.
+- **The arm locked once** in the 185 random balls: it swung hard to the left and folded, Servo stopped it
+  before it would hit itself, and it never moved again. The test went on with a new start. In an
+  earlier trial it also locked for a hit at the line, but not with these 185 balls.
+
+**Two arms** kept up one rally until the test was stopped after 107 s of simulated time, at 0.6 times real
+time. The two controllers planned 148 hits, strictly in turn. The serve before it was missed. This was one
+rally that settled into an easy pattern, and a rally that has not ended is not in the simulator's
+record, so its hits were counted from the plans.
 
 ## Tested on recorded serves (2026-12-29)
+
+This was with the earlier rule, which hit every ball where it crossed a line 40 cm before the end of the
+table. It was not measured again.
 
 24 serves of the simulated table, seen by the real ball observers. The true ball could be hit in 23
 of them; one was too low. The planner, given only the estimated flight, came to the same answer in

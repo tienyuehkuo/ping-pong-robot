@@ -6,9 +6,7 @@
     racket:  # from the earlier calibration of Gazebo's racket
       bounciness: 0.854499
       friction: 0.3
-    hit_line:
-      x: -0.97  # 40 cm before our end of the table
-      lowest_z: 0.1  # the middle of the ball
+    lowest_hit_z: 0.1  # the middle of the ball, at the top of its bounce
     target:  # until a message on /target says otherwise
       place: [0.685, 0.0]  # the middle of the opponent's half
       flight_time_s: 0.5  # longer if the ball would not clear the net
