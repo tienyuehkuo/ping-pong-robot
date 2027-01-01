@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>Describes a UR15 at the end of the table and the racket it holds.</description>
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
-  <license>TODO: not chosen yet</license>
+  <license>PolyForm-Strict-1.0.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

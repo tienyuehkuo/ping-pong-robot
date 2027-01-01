@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>Stands in for the hardware: a table, a ball, and for one or two robots a UR15 and two cameras.</description>
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
-  <license>TODO: not chosen yet</license>
+  <license>PolyForm-Strict-1.0.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>A web page for watching the controller live.</description>
   <maintainer email="tienyuehkuo@users.noreply.github.com">tienyuehkuo</maintainer>
-  <license>TODO: not chosen yet</license>
+  <license>PolyForm-Strict-1.0.0</license>
 
   <depend>geometry_msgs</depend>
   <depend>ping_pong_interfaces</depend>
