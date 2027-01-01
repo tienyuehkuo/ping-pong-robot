@@ -8,10 +8,11 @@ std_msgs/Header header
 
 uint8 PLANNED=0
 uint8 NO_FLIGHT=1      # It is not known what the ball is doing.
-uint8 NEVER_THERE=2    # The ball does not come to the place where it could be hit, or was there.
-uint8 NO_BOUNCE=3      # It would get there without a bounce on our side,
-uint8 BOUNCED_TWICE=4  # after a second one,
-uint8 TOO_LOW=5        # or too low.
+# The ball should be hit at the top of its bounce on our side, but
+uint8 NEVER_THERE=2    # it flies away from us, or is already past the top,
+uint8 NO_BOUNCE=3      # it does not bounce on our side,
+uint8 BOUNCED_TWICE=4  # it has already bounced there twice,
+uint8 TOO_LOW=5        # or the top is too low.
 uint8 NO_SHOT=6        # No hit would send the ball over the net to the target.
 uint8 status
 

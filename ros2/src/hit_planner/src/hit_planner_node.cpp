@@ -26,9 +26,7 @@ HitPointChooser read_hit_points(
   rclcpp::Node & node, const ball_physics::FlightModel & flight)
 {
   const ball_physics::ContactModel table(node_tools::read_material(node, "table"));
-  return {{flight, table},
-    {.x = required<double>(node, "hit_line.x"),
-      .lowest_z = required<double>(node, "hit_line.lowest_z")}};
+  return {{flight, table}, required<double>(node, "lowest_hit_z")};
 }
 
 ShotPlanner read_shots(rclcpp::Node & node, const ball_physics::FlightModel & flight)

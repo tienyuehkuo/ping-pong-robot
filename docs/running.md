@@ -161,8 +161,8 @@ and they refuse to start without them:
 - `physics.yaml`: two numbers for the air and two for the table, measured in earlier experiments with this table.
   Both nodes read this one file, so they cannot disagree.
 - `flight_estimator.yaml`: the usual camera error and the floor's height.
-- `hit_planner.yaml`: the racket's rubber, the hit line, the clearance over the net, and the target until one
-  arrives on `/target`.
+- `hit_planner.yaml`: the racket's rubber, the lowest height for a hit, the clearance over the net, and the target
+  until one arrives on `/target`.
 - `racket_path_planner.yaml`: the racket's home, and how far ahead a new path starts.
 
 How they work: [planning a hit](design/hit-planner.md),
@@ -186,7 +186,7 @@ line in the 3D view, and as a circle where the ball was in the picture.
 - The red rectangle is the racket at the planned moment of the hit, tilted as planned, with two edges
   level. Its arrow is its velocity, as long as the ball's would be. The violet curve is where the ball should go from there, and the ring is
   where it should land. Each has a switch. They change with every new plan, and disappear when there
-  is no hit planned, also once the ball has passed the hit line.
+  is no hit planned, also once the ball is past the top of its bounce.
 - The blue rectangle is where the arm measured its racket last, from `/racket_state`. The blue curve
   is the plan: the way the racket still has to go to the hit and back home, from `/racket_path`. When
   the arm keeps up, the rectangle stays on the curve. One switch hides both. The tabletop hides the parts below it: there, the racket

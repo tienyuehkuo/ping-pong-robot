@@ -27,7 +27,7 @@ const PathPrediction kSimple(
 const PathPrediction kReal(
   FlightModel({.drag = 0.134, .curve = 0.00342}),
   ContactModel({.bounciness = 0.85, .friction = 0.3}));
-constexpr hit_planner::HitLine kLine{.x = -0.97, .lowest_z = 0.1};
+constexpr double kLowestZ = 0.1;
 
 /// A ball that starts level, 0.3 metres above the height at which it touches the table.
 Ball level_ball(double x, double speed)
@@ -37,32 +37,35 @@ Ball level_ball(double x, double speed)
 
 NoHit reason(const Ball & ball, int bounces_so_far = 0)
 {
-  return std::get<NoHit>(HitPointChooser(kSimple, kLine).choose(ball, bounces_so_far));
+  return std::get<NoHit>(HitPointChooser(kSimple, kLowestZ).choose(ball, bounces_so_far));
 }
 
-TEST(HitPointChooser, FindsWhenAndHowTheBallCrossesTheLine)
+TEST(HitPointChooser, FindsTheTopOfTheBounce)
 {
   const auto hit = std::get<HitPoint>(
-    HitPointChooser(kSimple, kLine).choose(level_ball(0.5, 4), 0));
-  EXPECT_NEAR(hit.seconds_ahead, 1.47 / 4, 1e-7);
-  EXPECT_NEAR(hit.ball.position.x(), -0.97, 1e-7);
-  EXPECT_NEAR(hit.ball.position.y(), 0.1, 1e-9);
-
+    HitPointChooser(kSimple, kLowestZ).choose(level_ball(0.5, 4), 0));
   const double fall_s = std::sqrt(2 * 0.3 / kG);
-  const double since_bounce_s = 1.47 / 4 - fall_s;
-  const double up = 0.85 * kG * fall_s;
-  EXPECT_NEAR(
-    hit.ball.position.z(),
-    kRadius + up * since_bounce_s - kG / 2 * since_bounce_s * since_bounce_s, 1e-6);
+  const double rise_s = 0.85 * fall_s;
+  EXPECT_NEAR(hit.seconds_ahead, fall_s + rise_s, 1e-6);
+  EXPECT_NEAR(hit.ball.position.x(), 0.5 - 4 * (fall_s + rise_s), 1e-5);
+  EXPECT_NEAR(hit.ball.position.y(), 0.1, 1e-9);
+  EXPECT_NEAR(hit.ball.position.z(), kRadius + 0.85 * 0.85 * 0.3, 1e-6);
   EXPECT_NEAR(hit.ball.velocity.x(), -4, 1e-9);
-  EXPECT_NEAR(hit.ball.velocity.z(), up - kG * since_bounce_s, 1e-6);
+  EXPECT_NEAR(hit.ball.velocity.z(), 0, 1e-6);
+}
+
+TEST(HitPointChooser, TheTopMayBeBehindTheTable)
+{
+  const auto hit = std::get<HitPoint>(
+    HitPointChooser(kSimple, kLowestZ).choose(level_ball(0.5, 5), 0));
+  EXPECT_LT(hit.ball.position.x(), -1.37);
 }
 
 TEST(HitPointChooser, TheAnswerStaysTheSameAsTheBallComesCloser)
 {
   // Also once the bounce is over and only the count still tells of it.
   const Ball start{{1.2, 0.1, 0.35}, {-4.5, -0.3, 1.5}, {10, -60, 30}};
-  const HitPointChooser chooser(kReal, kLine);
+  const HitPointChooser chooser(kReal, kLowestZ);
   const auto first = std::get<HitPoint>(chooser.choose(start, 0));
   bool after_bounce = false;
   for (double time = 0.05; time < first.seconds_ahead; time += 0.05) {
@@ -78,34 +81,46 @@ TEST(HitPointChooser, TheAnswerStaysTheSameAsTheBallComesCloser)
 
 TEST(HitPointChooser, TheBallMustHaveBouncedOnce)
 {
-  const Ball rising{{-0.5, 0, 0.2}, {-4, 0, 1}, Vector3d::Zero()};  // No bounce before the line.
-  EXPECT_EQ(reason(rising, 0), NoHit::kNoBounce);
-  EXPECT_TRUE(
-    std::holds_alternative<HitPoint>(HitPointChooser(kSimple, kLine).choose(rising, 1)));
+  const Ball rising{{-0.5, 0, 0.2}, {-2, 0, 1}, Vector3d::Zero()};
+  // Without a bounce before, it first has to fall to the table.
+  const HitPointChooser chooser(kSimple, kLowestZ);
+  EXPECT_GT(std::get<HitPoint>(chooser.choose(rising, 0)).seconds_ahead, 0.3);
+  EXPECT_NEAR(std::get<HitPoint>(chooser.choose(rising, 1)).seconds_ahead, 1 / kG, 1e-6);
   EXPECT_EQ(reason(rising, 2), NoHit::kBouncedTwice);
-  EXPECT_EQ(reason(level_ball(0.4, 1.7)), NoHit::kBouncedTwice);
+  EXPECT_EQ(reason({{-0.5, 0, 0.2}, {-8, 0, 1}, Vector3d::Zero()}), NoHit::kNoBounce);
 }
 
 TEST(HitPointChooser, ABounceOnTheOtherSideDoesNotCount)
 {
-  // Bounces at x = 0.6 and then beyond the line.
-  EXPECT_EQ(reason(level_ball(1.55, 4)), NoHit::kNoBounce);
+  // Bounces at x = 0.3 and then beyond the table.
+  EXPECT_EQ(reason(level_ball(1.55, 5)), NoHit::kNoBounce);
 }
 
-TEST(HitPointChooser, TheBallMustGetThereHighEnough)
+TEST(HitPointChooser, TheTopMustBeHighEnough)
 {
-  EXPECT_EQ(reason(level_ball(-0.05, 3.6)), NoHit::kTooLow);  // It has only just bounced.
-  EXPECT_EQ(reason({{0.5, 0, 0.3}, {4, 0, 0}, Vector3d::Zero()}), NoHit::kNeverThere);
-  EXPECT_EQ(reason({{-1, 0, 0.3}, {-4, 0, 0}, Vector3d::Zero()}, 1), NoHit::kNeverThere);
+  const Ball low{{-0.5, 0, 0.05}, {-4, 0, 0.9}, Vector3d::Zero()};  // Rises by 4 cm.
+  EXPECT_EQ(reason(low, 1), NoHit::kTooLow);
+  const Ball high{{-0.5, 0, 0.05}, {-4, 0, 1.1}, Vector3d::Zero()};  // Rises by 6 cm.
+  EXPECT_TRUE(
+    std::holds_alternative<HitPoint>(HitPointChooser(kSimple, kLowestZ).choose(high, 1)));
+  // Hardly bounces any more.
+  EXPECT_EQ(reason({{-0.5, 0, 0.0201}, {-1, 0, 0}, Vector3d::Zero()}), NoHit::kTooLow);
 }
 
-TEST(HitPointChooser, RejectsALineThatCannotBeRight)
+TEST(HitPointChooser, TheBallMustStillComeToTheTop)
+{
+  const Ball falling{{-1, 0, 0.3}, {-4, 0, -0.1}, Vector3d::Zero()};
+  EXPECT_EQ(reason(falling, 1), NoHit::kNeverThere);
+  // Our own return that landed on our side, now on its way to the opponent.
+  const Ball away{{-0.5, 0, 0.1}, {4, 0, 2}, Vector3d::Zero()};
+  EXPECT_EQ(reason(away, 1), NoHit::kNeverThere);
+}
+
+TEST(HitPointChooser, RejectsAHeightThatIsNotFinite)
 {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double infinity = std::numeric_limits<double>::infinity();
-  for (const hit_planner::HitLine & bad :
-    {hit_planner::HitLine{0, 0.1}, {0.97, 0.1}, {nan, 0.1}, {-infinity, 0.1}, {-0.97, nan}})
-  {
+  for (const double bad : {nan, infinity, -infinity}) {
     EXPECT_THROW(HitPointChooser(kSimple, bad), std::invalid_argument);
   }
 }

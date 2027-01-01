@@ -60,25 +60,23 @@ Each step is a ROS 2 node. The reasoning and tests behind them, in order: [ball 
 
 ## How well it plays
 
-**One arm returned 13 of 18 legal serves**, in real time, on 2026-12-31. They start behind the end of the table and
-bounce on both halves, as the rules ask. Half of the returns landed within 5 cm of the target. Two came back into the
-net and three were missed. This is a small test; a longer one is still to be done.
+**One arm returned 131 of 145 legal serves**, at about real time, on 2027-01-01. They start behind the end of the table and
+bounce on both halves, as the rules ask. Half of the returns landed within about 2 cm of the target. The other 14 serves
+were missed, or went into the net or off the table.
 
-**It returned 48 of 62 easier balls** the day before. Those started above the table and bounced only on the robot's
-half. Half of the returns landed within about 1 cm of the target, and 42 of the 48 within 6 cm. The other 14 balls:
-
-- 10 went wide to the right, out of the arm's reach.
-- 3 were so low that the table's end stopped the racket.
-- 1 was too low to plan a swing.
+**Harder balls often get past it.** Of 185 random serves and shots, spread evenly over its half and sent back to random
+targets, it returned 73. [How this was tested](docs/design/hit-planner.md#why-the-top-of-the-bounce-2027-01-01).
 
 **Two arms kept one rally going for 1,025 hits**, on 2026-12-30. It was still going when we stopped it, after 11 minutes
-of simulated time. That was one rally at 0.6 times real time, and it started with one of the easier balls.
+of simulated time. That was one rally at 0.6 times real time, with an earlier way to choose where to hit, and it started with
+an easier ball than today's serves.
 
 What does not work yet:
 
 - **Two arms are too slow to simulate.** They run at 0.6 to 0.7 times real time on our computer, so this does not prove
   that they could play in real time.
-- **The racket often touches the table**, in 10 of the 18 legal serves. A real arm must not do that.
+- **The racket or arm still touches the table**, in 33 of the 145 legal serves. A real arm must not do that.
+- **The arm can lock.** Once in the 185 random balls, it folded so far that it stopped for good.
 - **Nothing was tried on real hardware.** The simulated cameras are perfect and their calibration is exact.
   [Where the simulation is kinder than reality](docs/goal.md#where-the-simulation-is-kinder-than-reality).
 

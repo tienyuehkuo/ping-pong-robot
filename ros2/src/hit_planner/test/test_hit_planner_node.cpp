@@ -25,7 +25,7 @@ const ball_physics::FlightModel kAir({.drag = 0.134, .curve = 0.00342});
 const ball_physics::ContactModel kTable({.bounciness = 0.85, .friction = 0.3});
 const ball_physics::ContactModel kRacket({.bounciness = 0.8, .friction = 0.4});
 const ball_physics::PathPrediction kPath(kAir, kTable);
-/// It bounces on our side, and is 16 cm high at the hit line.
+/// It bounces on our side, and then rises to about 21 cm.
 const Ball kServe{{0.5, 0.1, 0.3}, {-4, -0.2, 0}, {0, -50, 0}};
 constexpr std::int64_t kStampNs = 1'700'000'000'000'000'000;
 
@@ -35,7 +35,7 @@ std::vector<rclcpp::Parameter> settings()
     {"air.drag", 0.134}, {"air.curve", 0.00342},
     {"table.bounciness", 0.85}, {"table.friction", 0.3},
     {"racket.bounciness", 0.8}, {"racket.friction", 0.4},
-    {"hit_line.x", -0.97}, {"hit_line.lowest_z", 0.1},
+    {"lowest_hit_z", 0.1},
     {"net.clearance", 0.05}, {"net.longest_flight_s", 1.0},
     {"target.place", std::vector<double>{0.7, 0.2}},
     {"target.flight_time_s", 0.5},
@@ -152,7 +152,8 @@ TEST_F(HitPlannerNodeTest, AHitAsDescribedSendsTheBallToTheTarget)
 
   // The racket touches the ball where the ball is at that moment.
   const Ball arriving = kPath.after(kServe, seconds_after_stamp(hit.hit_time));
-  EXPECT_NEAR(arriving.position.x(), -0.97, 1e-4);
+  EXPECT_LT(arriving.position.x(), -0.5);  // After the bounce,
+  EXPECT_NEAR(arriving.velocity.z(), 0, 1e-4);  // at the top.
   EXPECT_NEAR(vector(hit.facing).norm(), 1, 1e-9);
   EXPECT_LT((vector(hit.position) + 0.02 * vector(hit.facing) - arriving.position).norm(), 1e-4);
 
@@ -260,13 +261,14 @@ TEST_F(HitPlannerNodeTest, SaysWhyThereIsNoHit)
   Flight unknown = to_message(kServe);
   unknown.known = false;
   EXPECT_EQ(answer(unknown).status, Hit::NO_FLIGHT);
-  // It already bounced once, so the next bounce is one too many.
-  EXPECT_EQ(answer(to_message(kServe, 1)).status, Hit::BOUNCED_TWICE);
-  const Ball away{{-0.5, 0, 0.3}, {4, 0, 0}, {0, 0, 0}};
+  EXPECT_EQ(answer(to_message(kServe, 2)).status, Hit::BOUNCED_TWICE);
+  // It already bounced once and falls again, so it is past the top.
+  EXPECT_EQ(answer(to_message(kServe, 1)).status, Hit::NEVER_THERE);
+  const Ball away{{-0.5, 0, 0.3}, {4, 0, 1}, {0, 0, 0}};
   EXPECT_EQ(answer(to_message(away, 1)).status, Hit::NEVER_THERE);
   const Ball smash{{0.5, 0, 0.3}, {-15, 0, 0}, {0, 0, 0}};
   EXPECT_EQ(answer(to_message(smash)).status, Hit::NO_BOUNCE);
-  const Ball low{{-0.9, 0, 0.05}, {-4, 0, 0}, {0, 0, 0}};
+  const Ball low{{-0.9, 0, 0.05}, {-4, 0, 0.5}, {0, 0, 0}};
   EXPECT_EQ(answer(to_message(low, 1)).status, Hit::TOO_LOW);
   // After all that it still plans.
   EXPECT_EQ(answer(to_message(kServe)).status, Hit::PLANNED);
